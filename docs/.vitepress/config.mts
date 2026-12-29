@@ -1,5 +1,7 @@
 import { defineConfig } from "vitepress";
 
+// Render serves the site from the root, GitHub Pages from /Recur/. home/vite.config.ts has the same line.
+const base = process.env.RENDER ? "/" : "/Recur/";
 const repo = "https://github.com/Mifuyuu/Recur";
 
 const searchWords = {
@@ -67,10 +69,10 @@ const edit = `${repo}/edit/main/docs/:path`;
 
 export default defineConfig({
   title: "Recur",
-  base: "/Recur/",
+  base,
   // The plan is for whoever works on Recur itself.
   srcExclude: ["PLAN.md"],
-  head: [["link", { rel: "icon", type: "image/svg+xml", href: "/Recur/icon.svg" }]],
+  head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}icon.svg` }]],
   // The font of the apps lies outside of this folder.
   vite: { server: { fs: { allow: [".."] } } },
   markdown: {

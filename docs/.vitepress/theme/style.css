@@ -14,8 +14,6 @@
 :root {
   --vp-font-family-base: Sarabun, system-ui, sans-serif;
   --vp-font-family-mono: "Cascadia Code", Consolas, ui-monospace, Menlo, monospace, Sarabun;
-  --recur-blue: #1f4bd8;
-  --recur-quiet: #c5cfe8;
   --vp-c-brand-1: #1f4bd8;
   --vp-c-brand-2: #2c59ea;
   --vp-c-brand-3: #1f4bd8;
@@ -29,7 +27,6 @@
   --vp-nav-logo-height: 22px;
 }
 .dark {
-  --recur-quiet: #3a4870;
   --vp-c-brand-1: #9db5ff;
   --vp-c-brand-2: #7d9dff;
   --vp-c-brand-3: #2c59ea;
@@ -56,89 +53,6 @@
 /* Pictures of windows keep the corners that Windows 11 gives them. */
 .vp-doc img { border-radius: 8px; box-shadow: 0 0 0 1px #101a3322, 0 14px 34px -12px #101a3366; }
 
-/* The front page */
-.home { overflow-x: clip; }
-.home .wide { max-width: 1296px; margin: 0 auto; padding-inline: 24px; }
-.home h1, .home h2, .home h3 { margin: 0; padding: 0; border: 0; }
-.home h2 { max-width: 18em; font-size: clamp(30px, 4vw, 50px); line-height: 1.3; }
-.home h3 { font-size: clamp(22px, 2.2vw, 28px); }
-.home .lead { max-width: 36em; margin: 16px 0 0; font-size: 18px; }
-.home a { text-decoration-thickness: 1px; }
-.home a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.home img { display: block; height: auto; margin: 0; }
-.home .lead p, .home .fine p, .home .stage p, .home .step > p:last-child { margin: 0; }
-.home .part { padding-top: clamp(88px, 11vw, 160px); }
-/* Browsers do not know this Thai word and break it in the middle. */
-.home .whole { white-space: nowrap; }
-
-/* Blue at the top and at the end, plain in between. */
-.home .blue { background: var(--recur-blue); color: white; }
-.home .blue h1, .home .blue h2, .home .blue h3, .home .blue strong { color: white; }
-.home .blue a { color: white; }
-.home .blue code { background: #ffffff26; color: white; }
-.home .go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
-.home .go p { display: contents; }
-.home .go a { padding: 10px 22px; border: 1px solid #ffffff80; border-radius: 6px; font-weight: 400; text-decoration: none; }
-.home .go a:first-child { background: white; border-color: white; color: #1f4bd8; font-weight: 700; }
-.home .go a:hover { border-color: white; }
-
-/* flow-root, or the windows push the blue down with them. */
-.home .top { display: flow-root; padding-top: clamp(40px, 5vw, 72px); }
-.home .top h1 { font-size: clamp(38px, 6vw, 80px); line-height: 1.22; }
-.home .words { display: grid; gap: 24px; }
-.home .words .lead { margin: 0; }
-/* Three windows on a desk. They stand on the edge between the blue and the page. */
-.home .stage { display: grid; margin-top: clamp(32px, 4vw, 56px); margin-bottom: calc(-1 * clamp(40px, 9vw, 130px)); }
-.home .stage img { width: 100%; animation: open 180ms ease-out backwards; }
-.home .stage p { grid-area: 1 / 1; }
-.home .stage p:nth-child(1) { width: 68%; }
-.home .stage p:nth-child(2) { width: 60%; margin: 5% 0 0 40%; }
-.home .stage p:nth-child(3) { width: 50%; margin: 27% 0 0 14%; }
-.home .stage p:nth-child(1) img { animation-delay: 150ms; }
-.home .stage p:nth-child(2) img { animation-delay: 330ms; }
-.home .stage p:nth-child(3) img { animation-delay: 510ms; }
-@keyframes open { from { opacity: 0; transform: scale(0.96); } }
-.home .top + .part { padding-top: clamp(120px, 19vw, 270px); }
-
-/* Code on one side. On the other, each window slides over the one before it. */
-.home .steps { margin-top: 48px; }
-.home .step { display: grid; gap: 24px; align-items: start; padding-bottom: 64px; }
-.home .step > * { min-width: 0; }
-.home .step div[class*="language-"] { margin: 20px 0 0; }
-.home .step .lead { margin-top: 8px; }
-.home .file { display: flex; flex-direction: column; justify-content: center; aspect-ratio: 562 / 492; box-sizing: border-box; padding: 8%; border-radius: 8px; background: var(--recur-blue); color: white; }
-.home .file p { margin: 0; }
-.home .file .size { font-size: clamp(56px, 7vw, 96px); font-weight: 700; line-height: 1.1; }
-.home .file .name { font-family: var(--vp-font-family-mono); }
-
-.home .compare { margin-top: 40px; }
-.home .fine { max-width: 48em; margin-top: 32px; color: var(--vp-c-text-2); }
-
-.home .list { display: grid; gap: 32px 64px; margin-top: 48px; }
-.home .list h3 { font-size: 20px; }
-.home .list p { margin: 4px 0 0; color: var(--vp-c-text-2); }
-
-.home .end { margin-top: clamp(88px, 11vw, 160px); padding: clamp(56px, 7vw, 96px) 0; }
-.home .end .wide { display: grid; gap: 40px; align-items: center; }
-.home .end .wide > * { min-width: 0; }
-.home .end div[class*="language-"] { margin: 0; background: #17379f; }
-.home .end pre code { background: none; }
-.home .end pre span { color: white !important; }
-
-@media (min-width: 960px) {
-  .home .wide { padding-inline: 48px; }
-  .home .words > :last-child { display: flex; gap: 64px; align-items: center; justify-content: space-between; }
-  .home .words .go { flex: none; margin: 0; }
-  .home .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, auto); column-gap: clamp(32px, 5vw, 72px); margin-top: 0; }
-  .home .step { display: contents; }
-  .home .step > :first-child { display: flex; flex-direction: column; justify-content: center; grid-column: 1; min-height: 88vh; }
-  /* Down to the last row, so that it stays until the next one covers it. */
-  .home .step > :last-child { position: sticky; top: calc(50vh - 220px); grid-column: 2; align-self: start; }
-  .home .step:nth-child(1) > :last-child { grid-row: 1 / -1; }
-  .home .step:nth-child(2) > :last-child { grid-row: 2 / -1; }
-  .home .step:nth-child(3) > :last-child { grid-row: 3 / -1; }
-  .home .step:nth-child(4) > :last-child { grid-row: 4 / -1; }
-  .home .list { grid-template-columns: 1fr 1fr; }
-  .home .end .wide { grid-template-columns: 1fr 1fr; gap: 72px; }
-}
-@media (prefers-reduced-motion: reduce) { .home .stage img { animation: none; } }
+/* Thin, and only as dark as it needs to be to be found. */
+* { scrollbar-width: thin; scrollbar-color: #8794b84d transparent; }
+:is(.VPSidebar, .vp-code, .VPDoc .aside-container, .vp-doc table):not(:hover) { scrollbar-color: transparent transparent; }

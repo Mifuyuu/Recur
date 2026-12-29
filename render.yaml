@@ -1,0 +1,18 @@
+# The website on Render: New > Blueprint, then pick this repository.
+services:
+  - type: web
+    name: recur-docs
+    runtime: static
+    # From the root, because the site uses the font in crates/.
+    buildCommand: cd docs && npm ci && npm run build
+    staticPublishPath: docs/.vitepress/dist
+    buildFilter:
+      paths:
+        - docs/**
+        - crates/recur-runtime/assets/Sarabun-*
+        - render.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
