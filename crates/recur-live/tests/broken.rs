@@ -95,7 +95,7 @@ fn run(app: &str, times: usize, seed: u64) {
                 s.ui_check();
             }
             Err(e) => e.diags.iter().for_each(|d| {
-                assert!(!d.message.contains("recur dev ยังรันโค้ดนี้ไม่ได้"), "{}", d.message);
+                assert!(!d.message.contains("recur dev cannot run this code yet"), "{}", d.message);
                 d.short(&dir);
             }),
         }

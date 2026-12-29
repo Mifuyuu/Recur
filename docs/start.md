@@ -6,10 +6,6 @@ Recur compiles React-style `.tsx` and `.css` files into a single desktop program
 It runs on Windows 11 and Linux (X11), and supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. See [platform support](SUPPORT.md).
 :::
 
-::: tip Messages are in Thai
-The `recur` command prints its messages in Thai for now. Each error also shows the file, the line and the code it is about, so you can still find the spot.
-:::
-
 ## Install
 
 You need [Rust](https://rustup.rs) 1.97 or later and [Git](https://git-scm.com). On Windows, the Rust installer tells you if you also need the Visual Studio Build Tools.

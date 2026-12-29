@@ -80,7 +80,7 @@ impl<'a> Compiler<'a> {
                         let site = self.next();
                         Ok(format!("{{ let a = {c}; for (i, e) in a.iter().enumerate() {{ cx.keyed({site}, i as f64, |cx| e(cx)); }} }}\n"))
                     }
-                    Ty::Bool => self.fail_hint(x.span(), "true/false ไม่แสดงอะไรบนหน้าจอ", "ใช้ {เงื่อนไข && <div>...</div>} หรือ {String(ค่า)}"),
+                    Ty::Bool => self.fail_hint(x.span(), "true/false shows nothing on the screen", "Use {condition && <div>...</div>} or {String(value)}"),
                     Ty::Str | Ty::Num => {
                         let site = self.next();
                         let p = self.part(c, t, x.span())?;
@@ -88,7 +88,7 @@ impl<'a> Compiler<'a> {
                     }
                     _ => {
                         let s = self.show(&t);
-                        self.fail(x.span(), format!("แสดง {s} บนหน้าจอโดยตรงไม่ได้"))
+                        self.fail(x.span(), format!("{s} cannot be shown on the screen directly"))
                     }
                 }
             }
@@ -106,7 +106,7 @@ impl<'a> Compiler<'a> {
         let (l, t) = self.expr(list, None)?;
         let Ty::Array(item) = t else {
             let s = self.show(&t);
-            return self.fail(list.span(), format!("{s} ไม่มี .map()"));
+            return self.fail(list.span(), format!("{s} has no .map()"));
         };
         let row = self.scoped(|c| c.row(f, &item, false))?;
         let Row { start, key, body, site } = row;
@@ -117,23 +117,23 @@ impl<'a> Compiler<'a> {
 
     /// `<VirtualList items={...}>{(item) => <Row key={item.id} />}</VirtualList>`
     fn virtual_list(&mut self, e: &'a JSXElement<'a>, span: Span) -> R<String> {
-        let like = "เช่น <VirtualList items={rows}>{(r) => <Row key={r.id} row={r} />}</VirtualList>";
+        let like = "Such as <VirtualList items={rows}>{(r) => <Row key={r.id} row={r} />}</VirtualList>";
         let Some(JSXAttributeValue::ExpressionContainer(items)) = attribute(e, "items").and_then(|a| a.value.as_ref()) else {
-            return self.fail_hint(span, "<VirtualList> ขาด items", like);
+            return self.fail_hint(span, "<VirtualList> is missing items", like);
         };
-        let Some(items) = items.expression.as_expression() else { return self.fail_hint(span, "<VirtualList> ขาด items", like) };
+        let Some(items) = items.expression.as_expression() else { return self.fail_hint(span, "<VirtualList> is missing items", like) };
         let (l, t) = self.expr(items, None)?;
         let Ty::Array(item) = t else {
             let s = self.show(&t);
-            return self.fail(items.span(), format!("items ต้องเป็นรายการ แต่ได้ {s}"));
+            return self.fail(items.span(), format!("items must be a list, but it is {s}"));
         };
         let mut inside = e.children.iter().filter(|c| !blank(c));
         let f = match (inside.next(), inside.next()) {
             (Some(JSXChild::ExpressionContainer(x)), None) => match x.expression.as_expression().map(|x| x.without_parentheses()) {
                 Some(Expression::ArrowFunctionExpression(f)) => &**f,
-                _ => return self.fail_hint(span, "ข้างใน <VirtualList> ต้องเป็นฟังก์ชันที่วาดหนึ่งแถว", like),
+                _ => return self.fail_hint(span, "What is inside <VirtualList> must be a function that draws one row", like),
             },
-            _ => return self.fail_hint(span, "ข้างใน <VirtualList> ต้องเป็นฟังก์ชันที่วาดหนึ่งแถว", like),
+            _ => return self.fail_hint(span, "What is inside <VirtualList> must be a function that draws one row", like),
         };
         let (clones, Row { start, key, body, site }) = self.owning("cx.store", Ret::Render, true, |c| c.row(f, &item, true))?;
         // The rows are drawn later as well, so both closures keep what they use.
@@ -153,14 +153,14 @@ impl<'a> Compiler<'a> {
             let out = match like.body {
                 Body::Expr(x) => x,
                 Body::Block(s) => {
-                    let Some((Statement::ReturnStatement(r), rest)) = s.split_last() else { return c.fail(f.span, "ฟังก์ชันใน map ต้องจบด้วย return") };
+                    let Some((Statement::ReturnStatement(r), rest)) = s.split_last() else { return c.fail(f.span, "The function in map must end with return") };
                     for x in rest {
                         if contains_return(x) {
-                            return c.fail_hint(x.span(), "ใน map ที่คืน JSX มี return ได้ที่เดียว คือบรรทัดสุดท้าย", "ถ้าซับซ้อนกว่านี้ ให้แยกเป็นคอมโพเนนต์");
+                            return c.fail_hint(x.span(), "A map that returns JSX can only have one return, on its last line", "If it needs more than this, move it into a component");
                         }
                         before += &c.statement(x)?;
                     }
-                    match &r.argument { Some(x) => x, None => return c.fail(r.span, "ฟังก์ชันใน map ต้องคืน JSX") }
+                    match &r.argument { Some(x) => x, None => return c.fail(r.span, "The function in map must return JSX") }
                 }
             };
             let key = match out.without_parentheses() {
@@ -169,9 +169,9 @@ impl<'a> Compiler<'a> {
             };
             let key = match key {
                 Some(k) => k,
-                None if must_have_key => return c.fail_hint(Span::new(out.span().start, out.span().start + 1), "แถวใน <VirtualList> ต้องมี key", "ใส่ key ที่ไม่ซ้ำกัน เช่น key={item.id}"),
+                None if must_have_key => return c.fail_hint(Span::new(out.span().start, out.span().start + 1), "Rows in <VirtualList> need a key", "Add a key that is different for each one, such as key={item.id}"),
                 None => {
-                    c.warn(Span::new(out.span().start, out.span().start + 1), "รายการนี้ไม่มี key", Some("ใส่ key ที่ไม่ซ้ำกัน เช่น key={item.id} ไม่อย่างนั้น state ของแต่ละแถวอาจสลับกันเมื่อรายการเปลี่ยน"));
+                    c.warn(Span::new(out.span().start, out.span().start + 1), "This list has no key", Some("Add a key that is different for each one, such as key={item.id}. Without it, rows may swap their state when the list changes"));
                     "p1".into()
                 }
             };
@@ -188,7 +188,7 @@ impl<'a> Compiler<'a> {
         let (c, t) = self.attribute_value(a, None)?;
         match t {
             Ty::Num | Ty::Str => Ok(c),
-            _ => self.fail(a.span, "key ต้องเป็น string หรือ number"),
+            _ => self.fail(a.span, "key must be a string or a number"),
         }
     }
 
@@ -203,9 +203,9 @@ impl<'a> Compiler<'a> {
             }
             Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
                 Some(e) => self.expr(e, want),
-                None => self.fail(c.span, "ในปีกกายังไม่มีค่า"),
+                None => self.fail(c.span, "There is no value in the braces"),
             },
-            Some(v) => self.fail_hint(v.span(), "ครอบ JSX ด้วยปีกกา", "เช่น icon={<span>...</span>}"),
+            Some(v) => self.fail_hint(v.span(), "Wrap JSX in braces", "Such as icon={<span>...</span>}"),
         }
     }
 
@@ -231,7 +231,7 @@ impl<'a> Compiler<'a> {
             };
             match ch {
                 Some(c) => out.push(c),
-                None => return self.fail_hint(span, format!("ยังไม่รองรับ &{name};"), "พิมพ์ตัวอักษรนั้นลงไปตรง ๆ ได้เลย"),
+                None => return self.fail_hint(span, format!("&{name}; is not supported yet"), "Just type the character itself"),
             }
             rest = &rest[name.len() + 2..];
         }
@@ -259,8 +259,8 @@ impl<'a> Compiler<'a> {
         }
         for a in &e.opening_element.attributes {
             match a {
-                JSXAttributeItem::SpreadAttribute(s) => return self.fail_hint(s.span, "ยังไม่รองรับ {...props}", "ส่งทีละตัว เช่น title={title}"),
-                JSXAttributeItem::Attribute(a) if matches!(a.name, JSXAttributeName::NamespacedName(_)) => return self.fail(a.span, "ยังไม่รองรับชื่อที่มี :"),
+                JSXAttributeItem::SpreadAttribute(s) => return self.fail_hint(s.span, "{...props} is not supported yet", "Pass them one by one, such as title={title}"),
+                JSXAttributeItem::Attribute(a) if matches!(a.name, JSXAttributeName::NamespacedName(_)) => return self.fail(a.span, "Names with a : are not supported yet"),
                 _ => {}
             }
         }
@@ -268,7 +268,7 @@ impl<'a> Compiler<'a> {
             JSXElementName::Identifier(i) => self.host(e, i.name.as_str(), i.span),
             JSXElementName::IdentifierReference(i) if self.is_hook(&i.name, "VirtualList") => self.host(e, "VirtualList", i.span),
             JSXElementName::IdentifierReference(i) => self.use_component(e, i.name.as_str(), i.span),
-            n => self.fail(n.span(), "ยังไม่รองรับชื่อแบบนี้"),
+            n => self.fail(n.span(), "This kind of name is not supported yet"),
         }
     }
 
@@ -291,19 +291,19 @@ impl<'a> Compiler<'a> {
         let long = tag == "VirtualList";
         let Some((_, variant)) = [("VirtualList", "List")].iter().filter(|_| long).chain(TAGS.iter()).find(|t| t.0 == tag && tag != "body") else {
             let hint = match tag {
-                "ul" | "ol" | "li" => "ใช้ div แทน".to_string(),
-                "a" => "ใช้ button แทน (ยังเปิดลิงก์ไม่ได้)".to_string(),
-                "u" | "s" | "mark" | "kbd" | "sub" | "sup" => "ใช้ span แล้วแต่งด้วย CSS".to_string(),
-                "select" | "option" => "ใช้ปุ่มหลายปุ่มแทน".to_string(),
-                t if t == "g" || crate::svg::SHAPES.contains(&t) => "ใช้ได้เฉพาะข้างใน <svg>".to_string(),
-                "canvas" => "ใช้ <svg> หรือ <img> แทน".to_string(),
-                "video" | "picture" => "ใช้ <img> กับไฟล์ .png, .jpg หรือ .svg".to_string(),
+                "ul" | "ol" | "li" => "Use div instead".to_string(),
+                "a" => "Use button instead (links cannot be opened yet)".to_string(),
+                "u" | "s" | "mark" | "kbd" | "sub" | "sup" => "Use span and style it with CSS".to_string(),
+                "select" | "option" => "Use several buttons instead".to_string(),
+                t if t == "g" || crate::svg::SHAPES.contains(&t) => "It only works inside an <svg>".to_string(),
+                "canvas" => "Use <svg> or <img> instead".to_string(),
+                "video" | "picture" => "Use <img> with a .png, .jpg or .svg file".to_string(),
                 _ => match closest(tag, TAGS.iter().map(|t| t.0)) {
-                    Some(k) => format!("หมายถึง {k} หรือเปล่า"),
-                    None => "คอมโพเนนต์ของคุณเองต้องขึ้นต้นด้วยตัวใหญ่".to_string(),
+                    Some(k) => format!("Did you mean {k}?"),
+                    None => "The name of your own component must start with a capital letter".to_string(),
                 },
             };
-            return self.fail_hint(span, format!("ยังไม่รองรับ <{tag}>"), hint);
+            return self.fail_hint(span, format!("<{tag}> is not supported yet"), hint);
         };
         let mut variant = *variant;
         let mut rest = String::new();
@@ -311,7 +311,7 @@ impl<'a> Compiler<'a> {
 
         // The kind of field decides what else it may have, so look at that first.
         if let (Some(a), true) = (attribute(e, "type"), matches!(tag, "input" | "button")) {
-            let Some(JSXAttributeValue::StringLiteral(s)) = &a.value else { return self.fail(a.span, "type ต้องเขียนเป็นข้อความตรง ๆ เช่น type=\"text\"") };
+            let Some(JSXAttributeValue::StringLiteral(s)) = &a.value else { return self.fail(a.span, "type must be written as plain text, such as type=\"text\"") };
             match (tag, s.value.as_str().unwrap_or("")) {
                 ("input", "text" | "search" | "email" | "url" | "tel") | ("button", "submit") => {}
                 ("input", "password") => rest += "cx.password();\n",
@@ -319,29 +319,29 @@ impl<'a> Compiler<'a> {
                 ("button", "button") => rest += "cx.plain_button();\n",
                 ("input", t) => {
                     let hint = match t {
-                        "number" => "ใช้ type=\"text\" แล้วแปลงด้วย Number(...)",
-                        "submit" | "button" | "reset" => "ใช้ <button>",
-                        "radio" => "ใช้ checkbox หรือปุ่มหลายปุ่ม",
-                        _ => "ใช้ได้: text, search, email, url, tel, password และ checkbox",
+                        "number" => "Use type=\"text\" and convert it with Number(...)",
+                        "submit" | "button" | "reset" => "Use <button>",
+                        "radio" => "Use checkboxes or several buttons",
+                        _ => "Available: text, search, email, url, tel, password and checkbox",
                     };
-                    return self.fail_hint(a.span, format!("ยังไม่รองรับ type=\"{t}\""), hint);
+                    return self.fail_hint(a.span, format!("type=\"{t}\" is not supported yet"), hint);
                 }
-                (_, t) => return self.fail_hint(a.span, format!("ยังไม่รองรับ type=\"{t}\""), "ปุ่มใช้ได้: submit และ button"),
+                (_, t) => return self.fail_hint(a.span, format!("type=\"{t}\" is not supported yet"), "A button can be submit or button"),
             }
         }
         let check = variant == "Checkbox";
         let field = matches!(tag, "input" | "textarea") && !check;
 
         if matches!(tag, "img" | "input" | "textarea" | "br") && e.children.iter().any(|c| !blank(c)) {
-            let hint = if tag == "textarea" { "ใส่ข้อความเริ่มต้นด้วย value หรือ defaultValue" } else { "เขียนแบบปิดในตัว เช่น <img ... />" };
-            return self.fail_hint(span, format!("<{tag}> มีเนื้อหาข้างในไม่ได้"), hint);
+            let hint = if tag == "textarea" { "Set the first text with value or defaultValue" } else { "Write it closed, such as <img ... />" };
+            return self.fail_hint(span, format!("<{tag}> cannot have anything in it"), hint);
         }
         for (a, b) in [("value", "defaultValue"), ("checked", "defaultChecked")] {
             if (field || check) && given(a) && given(b) {
-                return self.fail_hint(span, format!("ใช้ {a} กับ {b} พร้อมกันไม่ได้"), format!("ใช้ {a} ถ้าเก็บค่าใน state หรือ {b} ถ้าให้ช่องเก็บเอง"));
+                return self.fail_hint(span, format!("{a} and {b} cannot be used together"), format!("Use {a} if the value is kept in state, or {b} if the field keeps it"));
             }
             if (field || check) && given(a) && !given("onChange") {
-                self.warn(span, format!("มี {a} แต่ไม่มี onChange ผู้ใช้จะแก้ค่านี้ไม่ได้"), Some(if check { "เติม onChange={(e) => setOk(e.target.checked)}" } else { "เติม onChange={(e) => setText(e.target.value)}" }));
+                self.warn(span, format!("There is {a} but no onChange, so people cannot change this value"), Some(if check { "Add onChange={(e) => setOk(e.target.checked)}" } else { "Add onChange={(e) => setText(e.target.value)}" }));
             }
         }
 
@@ -367,8 +367,8 @@ impl<'a> Compiler<'a> {
                                 match self.class_names.binary_search_by(|x| x.as_str().cmp(n)) {
                                     Ok(i) => ids.push(i.to_string()),
                                     Err(_) => {
-                                        let near = closest(n, self.class_names.iter().map(|s| s.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
-                                        self.warn(s.span, format!("ไม่มี .{n} ใน CSS"), near.as_deref());
+                                        let near = closest(n, self.class_names.iter().map(|s| s.as_str())).map(|k| format!("Did you mean {k}?"));
+                                        self.warn(s.span, format!("There is no .{n} in the CSS"), near.as_deref());
                                     }
                                 }
                             }
@@ -386,7 +386,7 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &event(Ev::Change))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::Change, h); }}\n");
                 }
-                "onInput" if field => return self.fail(n.span, "ใช้ onChange แทน onInput"),
+                "onInput" if field => return self.fail(n.span, "Use onChange instead of onInput"),
                 "onSubmit" if tag == "form" => {
                     let c = self.typed(a, &event(Ev::Form))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::Submit, h); }}\n");
@@ -412,8 +412,8 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &Ty::Bool)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.{}(v); }}\n", if x == "checked" { "checked" } else { "default_checked" });
                 }
-                "checked" | "defaultChecked" if field => return self.fail_hint(n.span, format!("ช่องข้อความไม่มี {}", n.name), "เติม type=\"checkbox\" ถ้าต้องการกล่องติ๊ก"),
-                "value" | "defaultValue" if check => return self.fail_hint(n.span, format!("กล่องติ๊กไม่มี {}", n.name), "ใช้ checked หรือ defaultChecked"),
+                "checked" | "defaultChecked" if field => return self.fail_hint(n.span, format!("A text field has no {}", n.name), "Add type=\"checkbox\" to make it a checkbox"),
+                "value" | "defaultValue" if check => return self.fail_hint(n.span, format!("A checkbox has no {}", n.name), "Use checked or defaultChecked"),
                 "maxLength" if field => {
                     let c = self.number(a)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.max_length(v); }}\n");
@@ -427,17 +427,17 @@ impl<'a> Compiler<'a> {
                     let _ = write!(rest, "if {c} {{ cx.auto_focus(); }}\n");
                 }
                 "windowButton" if tag == "button" => {
-                    let like = "ใช้ได้: \"minimize\", \"maximize\" และ \"close\" เช่น <button windowButton=\"close\">";
-                    let Some(which) = self.fixed(a).and_then(|v| ["minimize", "maximize", "close"].iter().position(|n| *n == v)) else { return self.fail_hint(a.span, "windowButton ต้องเขียนเป็นข้อความตรง ๆ", like) };
+                    let like = "Available: \"minimize\", \"maximize\" and \"close\", such as <button windowButton=\"close\">";
+                    let Some(which) = self.fixed(a).and_then(|v| ["minimize", "maximize", "close"].iter().position(|n| *n == v)) else { return self.fail_hint(a.span, "windowButton must be written as plain text", like) };
                     self.closes |= which == 2;
                     let _ = write!(rest, "cx.window_button({}f64);\n", which + 1);
                 }
-                "windowButton" => return self.fail_hint(a.span, format!("ใช้ windowButton กับ <{tag}> ไม่ได้"), "ใช้กับ <button> เท่านั้น"),
+                "windowButton" => return self.fail_hint(a.span, format!("windowButton cannot be used on <{tag}>"), "It only works on <button>"),
                 "ref" => {
                     let (c, t) = self.attribute_value(a, None)?;
                     if t != Ty::NodeRef {
                         let s = self.show(&t);
-                        return self.fail_hint(a.span, format!("ref ต้องเป็นของที่ได้จาก useRef<HTMLElement>(null) แต่ตรงนี้เป็น {s}"), "เช่น const box = useRef<HTMLInputElement>(null) แล้วเขียน ref={box}");
+                        return self.fail_hint(a.span, format!("ref must come from useRef<HTMLElement>(null), but this is {s}"), "Such as const box = useRef<HTMLInputElement>(null), then ref={box}");
                     }
                     let _ = write!(rest, "{{ let r = {c}; cx.mark(r); }}\n");
                 }
@@ -454,7 +454,7 @@ impl<'a> Compiler<'a> {
                         let level = match s.value.as_str() { Some("polite") => 1, Some("assertive") => 2, _ => 0 };
                         let _ = write!(rest, "cx.live({level});\n");
                     }
-                    _ => return self.fail(a.span, "aria-live ใช้ได้: \"polite\", \"assertive\" และ \"off\""),
+                    _ => return self.fail(a.span, "aria-live can be \"polite\", \"assertive\" or \"off\""),
                 },
                 "alt" if tag == "img" => {
                     let c = self.typed(a, &Ty::Str)?;
@@ -488,44 +488,44 @@ impl<'a> Compiler<'a> {
                 x if tag == "svg" && !matches!(x, "width" | "height") && (matches!(x, "viewBox" | "preserveAspectRatio" | "xmlns" | "version" | "focusable") || svg_paint(x).is_some()) => {}
                 "aria-hidden" if tag == "svg" => {
                     if !matches!(self.fixed(a), Some(v) if v == "true") {
-                        return self.fail_hint(a.span, "aria-hidden บน <svg> ใช้ได้แค่ true", "ลบออก รูปที่ไม่มี aria-label ถูกข้ามอยู่แล้ว");
+                        return self.fail_hint(a.span, "aria-hidden on an <svg> can only be true", "Remove it. An image without aria-label is already skipped");
                     }
                     if given("aria-label") {
-                        self.warn(a.span, "มีทั้ง aria-hidden และ aria-label โปรแกรมอ่านหน้าจอจะอ่าน aria-label", None);
+                        self.warn(a.span, "There is both aria-hidden and aria-label. Screen readers will read the aria-label", None);
                     }
                 }
                 "role" if tag == "svg" => {
                     if !matches!(self.fixed(a), Some(v) if v == "img") {
-                        return self.fail(a.span, "role บน <svg> ใช้ได้แค่ \"img\"");
+                        return self.fail(a.span, "role on an <svg> can only be \"img\"");
                     }
                 }
                 "width" if matches!(tag, "img" | "svg") => size[0] = Some(self.number(a)?),
                 "height" if matches!(tag, "img" | "svg") => size[1] = Some(self.number(a)?),
-                "class" => return self.fail(n.span, "ใช้ className แทน class"),
-                "style" => return self.fail_hint(n.span, "ยังไม่รองรับ style={{...}}", "เขียนเป็น class ในไฟล์ .css แล้วเลือกด้วย className"),
-                "htmlFor" => return self.fail_hint(n.span, "ยังไม่รองรับ htmlFor", "ครอบช่องไว้ใน <label> แทน เช่น <label>ชื่อ <input /></label>"),
-                "autoComplete" | "spellCheck" | "name" => return self.fail_hint(n.span, format!("{} ไม่มีผลใน Recur", n.name), "ลบออกได้เลย"),
-                x if x.starts_with("on") => return self.fail_hint(n.span, format!("ยังไม่รองรับ {x} บน <{tag}>"), "ใช้ได้ทุกแท็ก: onClick, onContextMenu, onKeyDown, onFocus, onBlur ส่วน onChange ใช้กับช่องกรอก และ onSubmit ใช้กับ form"),
+                "class" => return self.fail(n.span, "Use className instead of class"),
+                "style" => return self.fail_hint(n.span, "style={{...}} is not supported yet", "Write a class in a .css file and choose it with className"),
+                "htmlFor" => return self.fail_hint(n.span, "htmlFor is not supported yet", "Put the field inside the <label> instead, such as <label>Name <input /></label>"),
+                "autoComplete" | "spellCheck" | "name" => return self.fail_hint(n.span, format!("{} has no effect in Recur", n.name), "You can remove it"),
+                x if x.starts_with("on") => return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), "Every tag has: onClick, onContextMenu, onKeyDown, onFocus and onBlur. Fields also have onChange, and form has onSubmit"),
                 x => {
                     let has = match tag {
-                        "img" => "<img> มี src, alt, width, height, onLoad และ onError",
-                        "svg" => "<svg> มี viewBox, width, height, fill, stroke, strokeWidth, className และ aria-label",
-                        "input" if check => "กล่องติ๊กมี checked, defaultChecked, onChange, disabled และ autoFocus",
-                        "input" => "<input> มี type, value, defaultValue, onChange, placeholder, maxLength, disabled และ autoFocus",
-                        "textarea" => "<textarea> มี value, defaultValue, onChange, placeholder, rows, maxLength, disabled และ autoFocus",
-                        "VirtualList" => "<VirtualList> มี items, className, tabIndex, aria-label และเหตุการณ์แบบเดียวกับ div",
-                        "button" => "<button> มี type, disabled และ autoFocus",
-                        _ => "ใช้ได้ทุกแท็ก: className, key, tabIndex, aria-label และ aria-live",
+                        "img" => "<img> has src, alt, width, height, onLoad and onError",
+                        "svg" => "<svg> has viewBox, width, height, fill, stroke, strokeWidth, className and aria-label",
+                        "input" if check => "A checkbox has checked, defaultChecked, onChange, disabled and autoFocus",
+                        "input" => "<input> has type, value, defaultValue, onChange, placeholder, maxLength, disabled and autoFocus",
+                        "textarea" => "<textarea> has value, defaultValue, onChange, placeholder, rows, maxLength, disabled and autoFocus",
+                        "VirtualList" => "<VirtualList> has items, className, tabIndex, aria-label and the same events as div",
+                        "button" => "<button> has type, disabled and autoFocus",
+                        _ => "Every tag has: className, key, tabIndex, aria-label and aria-live",
                     };
-                    return self.fail_hint(n.span, format!("ยังไม่รองรับ {x} บน <{tag}>"), has);
+                    return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), has);
                 }
             }
         }
         let [w, h] = size.map(|v| v.map_or("None".to_string(), |v| format!("Some({v})")));
         if tag == "img" {
-            let Some(src) = src else { return self.fail_hint(span, "<img> ต้องมี src", "เช่น <img src={photo} alt=\"...\" />") };
+            let Some(src) = src else { return self.fail_hint(span, "<img> needs src", "Such as <img src={photo} alt=\"...\" />") };
             if !given("alt") {
-                self.warn(span, "<img> นี้ไม่มี alt", Some("บอกว่าในรูปมีอะไร เพื่อให้โปรแกรมอ่านหน้าจออ่านได้ ถ้าเป็นรูปตกแต่งใช้ alt=\"\""));
+                self.warn(span, "This <img> has no alt", Some("Say what the image shows, so that screen readers can read it. For decoration, use alt=\"\""));
             }
             let _ = write!(rest, "{{ let s = {src}; let (w, h) = ({w}, {h}); cx.image(s, w, h); }}\n");
         }
@@ -591,7 +591,7 @@ impl<'a> Compiler<'a> {
             let a = match a {
                 JSXAttributeItem::Attribute(a) => a,
                 JSXAttributeItem::SpreadAttribute(s) => {
-                    self.report(s.span, "ยังไม่รองรับ {...} ใน <svg>", None);
+                    self.report(s.span, "{...} in an <svg> is not supported yet", None);
                     *ok = false;
                     continue;
                 }
@@ -603,7 +603,7 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if tag != "svg" && (matches!(name, "className" | "class" | "style" | "key" | "ref") || name.starts_with("on")) {
-                self.report(a.span, format!("ใช้ {name} กับแท็กข้างใน <svg> ไม่ได้"), Some("ใส่ที่ <svg> ทั้งรูปแทน ส่วนสีใช้ fill หรือ stroke เป็น currentColor แล้วตั้ง color ใน CSS".into()));
+                self.report(a.span, format!("{name} cannot be used on the tags inside an <svg>"), Some("Put it on the <svg> instead. For color, set fill or stroke to currentColor and set color in CSS".into()));
                 *ok = false;
                 continue;
             }
@@ -612,7 +612,7 @@ impl<'a> Compiler<'a> {
                 // The size of the whole picture may change while the app runs.
                 None if tag == "svg" && matches!(name, "width" | "height") => {}
                 None => {
-                    self.report(a.span, format!("{name} ใน <svg> ต้องเป็นค่าที่เขียนไว้ตรง ๆ"), Some("ถ้าสีต้องเปลี่ยนได้ ใช้ currentColor แล้วเปลี่ยน className ของ <svg> ถ้ารูปทรงต้องเปลี่ยน ใช้ <svg> คนละรูปแล้วเลือกด้วยเงื่อนไข".into()));
+                    self.report(a.span, format!("{name} in an <svg> must be a value written right there"), Some("For a color that changes, use currentColor and change the className of the <svg>. For a shape that changes, use different <svg>s and choose with a condition".into()));
                     *ok = false;
                 }
             }
@@ -623,7 +623,7 @@ impl<'a> Compiler<'a> {
             match c {
                 JSXChild::Element(k) => {
                     let Some(t) = tag_of(k).filter(|t| t.starts_with(|c: char| c.is_lowercase())) else {
-                        self.report(k.opening_element.span, "ใน <svg> ใช้คอมโพเนนต์ไม่ได้", Some("เขียนรูปทรงไว้ใน <svg> ตรง ๆ".into()));
+                        self.report(k.opening_element.span, "Components cannot be used in an <svg>", Some("Write the shapes in the <svg> directly".into()));
                         *ok = false;
                         continue;
                     };
@@ -631,11 +631,11 @@ impl<'a> Compiler<'a> {
                     kids.push(el);
                 }
                 JSXChild::Text(t) => {
-                    self.report(t.span, "ยังไม่รองรับข้อความใน <svg>", Some("วางข้อความนอก <svg>".into()));
+                    self.report(t.span, "Text in an <svg> is not supported yet", Some("Put the text outside the <svg>".into()));
                     *ok = false;
                 }
                 c => {
-                    self.report(c.span(), "ข้างใน <svg> เปลี่ยนไปตามค่าตอนแอปทำงานไม่ได้", Some("ใช้ <svg> คนละรูปแล้วเลือกด้วยเงื่อนไข เช่น {open ? <Up /> : <Down />}".into()));
+                    self.report(c.span(), "What is inside an <svg> cannot change while the app runs", Some("Use different <svg>s and choose with a condition, such as {open ? <Up /> : <Down />}".into()));
                     *ok = false;
                 }
             }
@@ -646,11 +646,11 @@ impl<'a> Compiler<'a> {
     fn use_component(&mut self, e: &'a JSXElement<'a>, name: &'a str, span: Span) -> R<String> {
         let Some(g) = self.global(name) else {
             let names = self.value_names();
-            let near = closest(name, names.iter().map(|s| s.as_str()).filter(|n| n.starts_with(|c: char| c.is_uppercase()))).map(|k| format!("หมายถึง {k} หรือเปล่า"));
-            self.report(span, format!("ไม่พบคอมโพเนนต์ {name}"), near.or(Some("import เข้ามาก่อน หรือประกาศไว้นอกคอมโพเนนต์อื่น".into())));
+            let near = closest(name, names.iter().map(|s| s.as_str()).filter(|n| n.starts_with(|c: char| c.is_uppercase()))).map(|k| format!("Did you mean {k}?"));
+            self.report(span, format!("Cannot find the component {name}"), near.or(Some("Import it first, or declare it outside of other components".into())));
             return Err(());
         };
-        let Sig::Component { rust, props } = self.signature(g)? else { return self.fail(span, format!("{name} ไม่ใช่คอมโพเนนต์")) };
+        let Sig::Component { rust, props } = self.signature(g)? else { return self.fail(span, format!("{name} is not a component")) };
         let mut values: Vec<Option<String>> = vec![None; props.len()];
         for a in &e.opening_element.attributes {
             let JSXAttributeItem::Attribute(a) = a else { continue };
@@ -659,8 +659,8 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let Some(i) = props.iter().position(|p| p.name == n.name.as_str()) else {
-                let near = closest(&n.name, props.iter().map(|p| p.name.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
-                self.report(n.span, format!("{name} ไม่มี prop ชื่อ {}", n.name), near);
+                let near = closest(&n.name, props.iter().map(|p| p.name.as_str())).map(|k| format!("Did you mean {k}?"));
+                self.report(n.span, format!("{name} has no prop named {}", n.name), near);
                 return Err(());
             };
             let ty = props[i].ty.clone();
@@ -671,13 +671,13 @@ impl<'a> Compiler<'a> {
             match props.iter().position(|p| p.name == "children") {
                 Some(i) if matches!(&props[i].ty, Ty::Opt(t, _) if **t == Ty::Element) => values[i] = Some(format!("Some({})", self.element_closure(|c| c.children(&e.children))?.0)),
                 Some(i) if props[i].ty == Ty::Element => values[i] = Some(self.element_closure(|c| c.children(&e.children))?.0),
-                Some(_) => return self.fail(span, format!("children ของ {name} ต้องมีชนิด ReactNode")),
-                None => return self.fail_hint(span, format!("{name} ไม่รับเนื้อหาข้างใน"), "เพิ่ม children: ReactNode ใน props"),
+                Some(_) => return self.fail(span, format!("The children of {name} must have the type ReactNode")),
+                None => return self.fail_hint(span, format!("{name} does not take anything inside it"), "Add children: ReactNode to its props"),
             }
         }
         let missing: Vec<&str> = props.iter().zip(&values).filter(|(p, v)| v.is_none() && !p.optional).map(|(p, _)| p.name.as_str()).collect();
         if !missing.is_empty() {
-            return self.fail(span, format!("<{name}> ขาด {}", missing.join(", ")));
+            return self.fail(span, format!("<{name}> is missing {}", missing.join(", ")));
         }
         let (mut lets, mut args) = (String::new(), String::new());
         for (i, (p, v)) in props.iter().zip(values).enumerate() {
@@ -714,7 +714,7 @@ impl<'a> Compiler<'a> {
                         let yes = self.proves(&l.left).0;
                         let r = self.shown_condition(&l.left).and_then(|t| Ok((t, self.with(yes, |c| c.text_part(&l.right))?)));
                         match r {
-                            Ok((_, Part::Bool(_))) => self.fail_hint(e.span(), "true/false ไม่แสดงอะไรบนหน้าจอ", "ใช้ {เงื่อนไข && <div>...</div>} หรือ {String(ค่า)}"),
+                            Ok((_, Part::Bool(_))) => self.fail_hint(e.span(), "true/false shows nothing on the screen", "Use {condition && <div>...</div>} or {String(value)}"),
                             Ok((t, p)) => {
                                 run.push(Part::Str(format!("(if {t} {{ {} }} else {{ Str::EMPTY }})", join(vec![p]))));
                                 continue;
@@ -742,7 +742,7 @@ impl<'a> Compiler<'a> {
                 }
                 JSXChild::Element(e) => self.node(e, false),
                 JSXChild::Fragment(f) => self.children(&f.children),
-                JSXChild::Spread(s) => self.fail(s.span, "ยังไม่รองรับ {...}"),
+                JSXChild::Spread(s) => self.fail(s.span, "{...} is not supported yet"),
             };
             self.flush(&mut run, &mut out);
             match code {

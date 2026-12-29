@@ -19,38 +19,38 @@ const NOT_AN_ID: [&str; 6] = ["programs", "microsoft", "packages", "temp", "goog
 pub fn make(mut o: Options) -> Made {
     if !o.windows() {
         if o.target.is_some() {
-            fail("ตัวติดตั้งทำได้เฉพาะ Windows");
+            fail("Installers can only be made for Windows");
         }
         o.target = Some("x86_64-pc-windows-gnu".into());
     }
     if !o.target.as_ref().map_or(cfg!(target_arch = "x86_64"), |t| t.starts_with("x86_64")) {
-        fail("ตัวติดตั้งทำได้เฉพาะ Windows แบบ x64 (Windows บน ARM น่าจะเปิดโปรแกรม x64 ได้ แต่ยังไม่ได้ลอง)");
+        fail("Installers can only be made for Windows on x64 (Windows on ARM can probably run x64 programs, but this has not been tried)");
     }
     if o.debug {
-        fail("--debug ใช้กับ installer ไม่ได้ เพราะโปรแกรมจะใหญ่และเปิดหน้าต่างดำ");
+        fail("--debug cannot be used with installer, because the program would be large and open a black window");
     }
     let out = compile(&o.dir);
     let c = &out.config;
     let missing: Vec<&str> = [("id", c.id.is_empty()), ("version", c.version.is_empty())].iter().filter(|m| m.1).map(|m| m.0).collect();
     if !missing.is_empty() {
-        fail(format!("ตัวติดตั้งต้องมี {} ใน recur.json เช่น \"id\": \"com.example.notes\", \"version\": \"1.0.0\"", missing.join(" และ ")));
+        fail(format!("An installer needs {} in recur.json, such as \"id\": \"com.example.notes\", \"version\": \"1.0.0\"", missing.join(" and ")));
     }
     if NOT_AN_ID.contains(&c.id.as_str()) {
-        fail(format!("ใช้ id \"{}\" ทำตัวติดตั้งไม่ได้ เพราะเป็นชื่อโฟลเดอร์ของ Windows หรือโปรแกรมอื่น", c.id));
+        fail(format!("The id \"{}\" cannot be used for an installer, because it is the name of a folder that belongs to Windows or another program", c.id));
     }
     if c.publisher.is_empty() {
-        eprintln!("คำเตือน: ไม่มี publisher ใน recur.json ตัวติดตั้งจะบอกว่าไม่ได้ระบุผู้พัฒนา");
+        eprintln!("warning: there is no publisher in recur.json, so the installer will say that the publisher is not given");
     }
 
     let name = app_name(&o.dir);
     let exe = format!("{name}.exe");
     if exe.eq_ignore_ascii_case(recur_installer::UNINSTALLER) {
-        fail("โฟลเดอร์แอปชื่อ uninstall ไม่ได้ เพราะซ้ำกับชื่อตัวถอนการติดตั้ง");
+        fail("The app folder cannot be named uninstall, because the uninstaller has that name");
     }
     let work = work_folder(&o, &name).join("installer");
     let pack = work.join("pack");
     for d in [&pack, &work.join("src/bin")] {
-        std::fs::create_dir_all(d).unwrap_or_else(|e| fail(format!("สร้าง {} ไม่ได้: {e}", d.display())));
+        std::fs::create_dir_all(d).unwrap_or_else(|e| fail(format!("Cannot create {}: {e}", d.display())));
     }
 
     // Cargo's own copies stay unsigned, so that it does not see a change and build again.
@@ -75,8 +75,8 @@ pub fn make(mut o: Options) -> Made {
     let make = |bin: &str, title: &str| {
         let about = About { title, publisher: &c.publisher, version: &c.version, file: &format!("{bin}.exe"), dialogs: true };
         let r = Resources::new(c.icon.as_deref(), &about).unwrap_or_else(|e| fail(e));
-        eprintln!("กำลังทำ {bin}.exe");
-        cargo(&o, &Program { from: &work, name: bin, features: "", group: "installer", resources: Some(&r), blame: &|_| "ทำตัวติดตั้งไม่สำเร็จ เป็นบั๊กของ Recur ไม่ใช่โค้ดของคุณ" })
+        eprintln!("Making {bin}.exe");
+        cargo(&o, &Program { from: &work, name: bin, features: "", group: "installer", resources: Some(&r), blame: &|_| "The installer could not be made. This is a bug in Recur, not in your code" })
     };
 
     let uninstaller = place(&make("uninstall", &format!("Uninstall {}", c.title)), pack.join(recur_installer::UNINSTALLER));
@@ -110,8 +110,8 @@ fn check(exe: &Path) {
     let bytes = std::fs::read(exe).unwrap_or_default();
     match pe::foreign(&bytes) {
         Some(f) if f.is_empty() => {}
-        Some(f) => fail(format!("แอปต้องใช้ {} ซึ่งหลายเครื่องไม่มี จึงยังทำตัวติดตั้งให้ไม่ได้ ถ้าตั้ง RUSTFLAGS ไว้ ให้เอาออกแล้วลองใหม่", f.join(", "))),
-        None => fail(format!("{} ไม่ใช่โปรแกรม Windows แบบ 64 บิต", exe.display())),
+        Some(f) => fail(format!("The app needs {}, which many computers do not have, so an installer cannot be made for it. If RUSTFLAGS is set, remove it and try again", f.join(", "))),
+        None => fail(format!("{} is not a 64-bit Windows program", exe.display())),
     }
 }
 
@@ -119,7 +119,7 @@ fn check(exe: &Path) {
 fn squeeze(file: &Path) -> (usize, Vec<u8>) {
     use lzma_rust2::{CheckType, XzOptions, XzWriter};
     use std::io::Write;
-    let bytes = std::fs::read(file).unwrap_or_else(|e| fail(format!("อ่าน {} ไม่ได้: {e}", file.display())));
+    let bytes = std::fs::read(file).unwrap_or_else(|e| fail(format!("Cannot read {}: {e}", file.display())));
     let mut o = XzOptions::with_preset(9);
     o.set_check_sum_type(CheckType::Crc32);
     // Programs pack better when jumps to the same place look the same.
@@ -128,7 +128,7 @@ fn squeeze(file: &Path) -> (usize, Vec<u8>) {
         w.write_all(&bytes)?;
         w.finish()
     });
-    (bytes.len(), packed.unwrap_or_else(|e| fail(format!("บีบอัด {} ไม่ได้: {e}", file.display()))))
+    (bytes.len(), packed.unwrap_or_else(|e| fail(format!("Cannot compress {}: {e}", file.display()))))
 }
 
 /// Splits a command at its spaces. Double quotes keep words together; there is no shell in between.
@@ -159,19 +159,19 @@ fn words(command: &str) -> Vec<String> {
 pub fn sign(command: &str, file: &Path) {
     let all = words(command);
     if all.is_empty() || !all.iter().skip(1).any(|w| w.contains("{file}")) {
-        fail("คำสั่งเซ็นชื่อต้องมี {file} ตรงที่เป็นชื่อไฟล์ เช่น --sign \"signtool sign /fd SHA256 {file}\"");
+        fail("The signing command needs {file} where the name of the file goes, such as --sign \"signtool sign /fd SHA256 {file}\"");
     }
     let shown = file.file_name().unwrap_or_default().to_string_lossy().to_string();
-    eprintln!("กำลังเซ็น {shown}");
+    eprintln!("Signing {shown}");
     // The command itself is not shown anywhere: it may hold a password.
     let r = Command::new(&all[0]).args(all[1..].iter().map(|w| w.replace("{file}", &file.display().to_string()))).output();
-    let r = r.unwrap_or_else(|e| fail(format!("เรียก {} ไม่ได้: {e}", all[0])));
+    let r = r.unwrap_or_else(|e| fail(format!("Cannot run {}: {e}", all[0])));
     if !r.status.success() {
         eprintln!("{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
-        fail(format!("เซ็น {shown} ไม่สำเร็จ ดูข้อความของโปรแกรมที่ใช้เซ็นด้านบน"));
+        fail(format!("{shown} could not be signed. See what the signing program says above"));
     }
     if !pe::signed(&std::fs::read(file).unwrap_or_default()) {
-        fail(format!("คำสั่งเซ็นจบโดยไม่มี error แต่ {shown} ยังไม่มีลายเซ็น"));
+        fail(format!("The signing command ended without an error, but {shown} still has no signature"));
     }
 }
 

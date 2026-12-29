@@ -231,7 +231,7 @@ impl<'a> Compiler<'a> {
             Statement::WhileStatement(w) => (&w.body, Some(&w.test)),
             Statement::DoWhileStatement(w) => (&w.body, Some(&w.test)),
             Statement::ForStatement(f) => (&f.body, f.test.as_ref()),
-            _ => return self.fail_hint(Span::new(s.span().start, s.span().start + 3), "ยังไม่รองรับ for...in", "ใช้ for (const x of list) กับรายการ หรือเขียนชื่อฟิลด์ตรง ๆ"),
+            _ => return self.fail_hint(Span::new(s.span().start, s.span().start + 3), "for...in is not supported yet", "Use for (const x of list) with a list, or write the names of the fields"),
         };
         self.scoped(|c| {
             let (mut start, mut next) = (String::new(), String::new());
@@ -302,10 +302,10 @@ impl<'a> Compiler<'a> {
     }
 
     pub fn each(&mut self, f: &'a ForOfStatement<'a>) -> R<Each<'a>> {
-        let like = "เช่น for (const item of items) { ... }";
-        let ForStatementLeft::VariableDeclaration(v) = &f.left else { return self.fail_hint(f.left.span(), "ตรงนี้ต้องประกาศชื่อใหม่", like) };
+        let like = "Such as for (const item of items) { ... }";
+        let ForStatementLeft::VariableDeclaration(v) = &f.left else { return self.fail_hint(f.left.span(), "This must declare a new name", like) };
         if f.r#await || v.kind == VariableDeclarationKind::Var {
-            return self.fail_hint(v.span, "ยังไม่รองรับ for แบบนี้", like);
+            return self.fail_hint(v.span, "This kind of for is not supported yet", like);
         }
         let id = &v.declarations[0].id;
         let (mut name, mut index, mut list) = (Some(id), None, &f.right);
@@ -325,7 +325,7 @@ impl<'a> Compiler<'a> {
             Ty::Opt(..) => return self.perhaps_nothing(list.span(), &t),
             _ => {
                 let s = self.show(&t);
-                return self.fail(list.span(), format!("วนลูปใน {s} ไม่ได้ ใช้ได้กับรายการและ string"));
+                return self.fail(list.span(), format!("Cannot loop over {s}. Lists and strings work"));
             }
         };
         Ok(Each { list, item, kind: v.kind, name, index })
@@ -356,7 +356,7 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(&s.discriminant, None)?;
         if !matches!(match &t { Ty::Opt(t, _) => &**t, t => t }, Ty::Num | Ty::Str | Ty::Bool) {
             let n = self.show(&t);
-            return self.fail(s.discriminant.span(), format!("switch ใช้กับ {n} ไม่ได้ ใช้ได้กับ string, number และ boolean"));
+            return self.fail(s.discriminant.span(), format!("Cannot switch on {n}. string, number and boolean work"));
         }
         let v = format!("o{}", self.next());
         let (mut out, mut other) = (format!("let {v} = {code};\n    "), None);
@@ -371,7 +371,7 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             if !last && !always_returns(&c.consequent) {
-                return self.fail_hint(Span::new(c.span.start, c.span.start + 4), "case นี้ไม่มี break จึงจะทำ case ถัดไปต่อ", "เติม break หรือ return ท้าย case");
+                return self.fail_hint(Span::new(c.span.start, c.span.start + 4), "This case has no break, so it would go on into the next case", "Add break or return at the end of the case");
             }
             let b = self.with(Vec::new(), |x| x.scoped(|x| body(x, &c.consequent)))?;
             if std::mem::take(&mut default) { other = Some(b) } else { out += &format!("if {} {{\n{b}    }} else ", tests.join(" || ")) }
@@ -387,11 +387,11 @@ impl<'a> Compiler<'a> {
             _ => unreachable!(),
         };
         if label.is_some() {
-            return self.fail_hint(s.span(), format!("ยังไม่รองรับ {word} แบบมีชื่อ"), "แยกลูปข้างในเป็นฟังก์ชันแล้วใช้ return");
+            return self.fail_hint(s.span(), format!("{word} with a label is not supported yet"), "Move the inner loop into a function and use return");
         }
         let at = self.frame.loops.iter().rev().find(|l| !goes_on || !matches!(l, Around::Switch(_) | Around::Later { again: None, .. })).cloned();
         match at {
-            None => self.fail(s.span(), format!("{word} ใช้ได้ในลูปเท่านั้น")),
+            None => self.fail(s.span(), format!("{word} only works inside a loop")),
             Some(Around::Loop(l) | Around::Switch(l)) => Ok(format!("    {word} '{l};\n")),
             Some(Around::Later { again, done, finals }) => go_back(self, if goes_on { again } else { done }, finals),
         }
@@ -408,7 +408,7 @@ impl<'a> Compiler<'a> {
                 ChainElement::CallExpression(c) => self.call(c, false),
                 ChainElement::StaticMemberExpression(m) => self.member(m),
                 ChainElement::ComputedMemberExpression(m) => self.index(m),
-                e => self.fail(e.span(), "ยังไม่รองรับ ?. แบบนี้"),
+                e => self.fail(e.span(), "This use of ?. is not supported yet"),
             };
         };
         let checked = self.is_known(o);
@@ -426,13 +426,13 @@ impl<'a> Compiler<'a> {
                     return Ok((format!("(match {code} {{ Some({v}) => {{ let _ = {inside}; }} None => {{}} }})"), Ty::Void));
                 }
                 let (some, r) = match r { Ty::Opt(t, n) => (inside, Ty::Opt(t, n.and(Nil::Undefined))), t => (format!("Some({inside})"), t.opt(Nil::Undefined)) };
-                let Ty::Opt(kept, _) = &r else { return self.fail(e.span(), format!("ยังใช้ ?. เพื่อหยิบ {} ไม่ได้", self.show(&r))) };
+                let Ty::Opt(kept, _) = &r else { return self.fail(e.span(), format!("?. cannot be used to get {} yet", self.show(&r))) };
                 Ok((format!("(match {code} {{ Some({v}) => {some}, None => {} }})", self.nothing(kept)), r))
             }
             _ if checked => self.chained(e, rest),
             t => {
                 let s = self.show(&t);
-                self.fail_hint(o.span(), format!("ไม่ต้องใส่ ?. หลังค่านี้ เพราะเป็น {s} ซึ่งมีค่าเสมอ"), "ใช้ . แทน")
+                self.fail_hint(o.span(), format!("This does not need ?. after it, because it is {s}, which always has a value"), "Use . instead")
             }
         }
     }

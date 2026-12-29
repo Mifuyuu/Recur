@@ -16,7 +16,7 @@ Leave the app open and edit `.tsx` and `.css` files, images or `recur.json`. Whe
 | `recur.json` | The whole app restarts in the same window |
 
 - **Ctrl+Shift+R** in the app's window restarts the app.
-- **If you make a mistake**, the app stays as it was. A red bar at the bottom shows the line, and goes away when you fix it. Its text is in Thai for now.
+- **If you make a mistake**, the app stays as it was. A red bar at the bottom shows the line, and goes away when you fix it.
 - **A loop that never ends** is stopped after 10 seconds, and the red bar tells you. This does not cover loops with `await`.
 - **The app's data** is kept in a separate folder, `<id>.dev`, while you develop, so it does not mix with real data.
 - **Not possible yet:** Rust commands in `native/` (you get `not_in_dev`). Try apps that use them with `recur run`.

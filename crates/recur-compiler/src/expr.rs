@@ -40,7 +40,7 @@ impl<'a> Compiler<'a> {
             Ty::Num => self.coerce(c, &t, &Ty::Bool, e.span()),
             Ty::Opt(i, _) if **i == Ty::Num => {
                 let s = self.show(&t);
-                self.fail_hint(e.span(), format!("ตรงนี้ต้องเป็น boolean แต่ได้ {s}"), "ถ้าเป็น 0 React จะแสดงเลข 0 บนหน้าจอ เขียนให้ชัด เช่น n != null && n > 0")
+                self.fail_hint(e.span(), format!("This must be boolean, but it is {s}"), "React would show a 0 on the screen here. Write the condition out, such as n != null && n > 0")
             }
             t => self.truth(c, t, e.span()),
         }
@@ -59,7 +59,7 @@ impl<'a> Compiler<'a> {
             _ if self.is_known(&l.left) => Ok((a, t)),
             _ => {
                 let s = self.show(&t);
-                self.fail_hint(l.span, format!("ไม่ต้องใส่ ?? หลังค่านี้ เพราะเป็น {s} ซึ่งมีค่าเสมอ"), "ลบ ?? และค่าหลังออก")
+                self.fail_hint(l.span, format!("This does not need ?? after it, because it is {s}, which always has a value"), "Remove ?? and the value after it")
             }
         }
     }
@@ -99,7 +99,7 @@ impl<'a> Compiler<'a> {
             Expression::NumericLiteral(n) => Ok((number(n.value), Ty::Num)),
             Expression::BooleanLiteral(b) => Ok((b.value.to_string(), Ty::Bool)),
             Expression::StringLiteral(s) => {
-                let Some(t) = s.value.as_str() else { return self.fail(span, "ข้อความนี้มีรหัสตัวอักษรที่ไม่สมบูรณ์") };
+                let Some(t) = s.value.as_str() else { return self.fail(span, "This text has an incomplete character code") };
                 self.check_glyphs(t, span);
                 Ok((literal(t), Ty::Str))
             }
@@ -124,7 +124,7 @@ impl<'a> Compiler<'a> {
                 U::LogicalNot => Ok((format!("(!{})", self.condition(&u.argument)?), Ty::Bool)),
                 U::UnaryNegation => Ok((format!("(-{})", self.expr_as(&u.argument, &Ty::Num)?), Ty::Num)),
                 U::UnaryPlus => Ok((self.expr_as(&u.argument, &Ty::Num)?, Ty::Num)),
-                _ => self.fail(span, format!("ยังไม่รองรับ {}", u.operator.as_str())),
+                _ => self.fail(span, format!("{} is not supported yet", u.operator.as_str())),
             },
             Expression::BinaryExpression(b) => self.binary(b),
             Expression::LogicalExpression(l) => {
@@ -201,7 +201,7 @@ impl<'a> Compiler<'a> {
                 let known = self.is_there(&p);
                 let (now, t) = self.now(&p, known);
                 if t != Ty::Num {
-                    return self.fail(span, "++ และ -- ใช้ได้กับ number");
+                    return self.fail(span, "++ and -- only work on number");
                 }
                 self.put(p, format!("({now} {op} 1f64)"), &Ty::Num, known, span)
             }
@@ -218,7 +218,7 @@ impl<'a> Compiler<'a> {
                 }
                 if t != w {
                     let (a, b) = (self.show(&t), self.show(&w));
-                    return self.fail_hint(span, format!("ใช้ as เปลี่ยน {a} เป็น {b} ไม่ได้"), "as บอกได้แค่ชนิดที่ตรงอยู่แล้ว บอกชนิดที่ตัวแปรหรือที่ useState<...> แทน");
+                    return self.fail_hint(span, format!("as cannot turn {a} into {b}"), "as can only name a type that already fits. Put the type on the variable or on useState<...> instead");
                 }
                 Ok((c, t))
             }
@@ -226,18 +226,18 @@ impl<'a> Compiler<'a> {
                 (c, Ty::Spot) => Ok((c, Ty::Spot)),
                 (c, Ty::Opt(t, _)) => Ok((format!("known({c})"), (*t).clone())),
                 (c, t) if self.is_known(&x.expression) => Ok((c, t)),
-                _ => self.fail_hint(span, "ไม่ต้องใส่ !", "ค่านี้ไม่มีทางเป็น null อยู่แล้ว"),
+                _ => self.fail_hint(span, "This does not need !", "This value can never be null"),
             },
-            Expression::RegExpLiteral(_) => self.fail(span, "ยังไม่รองรับ regular expression"),
+            Expression::RegExpLiteral(_) => self.fail(span, "Regular expressions are not supported yet"),
             Expression::TSSatisfiesExpression(_) | Expression::TSTypeAssertion(_) => {
-                self.fail_hint(span, "ยังไม่รองรับ satisfies และ <ชนิด>ค่า", "บอกชนิดที่ตัวแปรหรือที่ useState<...> แทน")
+                self.fail_hint(span, "satisfies and <type>value are not supported yet", "Put the type on the variable or on useState<...> instead")
             }
-            _ => self.fail(span, "ยังไม่รองรับโค้ดแบบนี้"),
+            _ => self.fail(span, "This kind of code is not supported yet"),
         }
     }
 
     fn no_change<T>(&mut self, span: Span) -> R<T> {
-        self.fail_hint(span, "เปลี่ยนค่านี้ไม่ได้", "เปลี่ยนได้เฉพาะตัวแปรที่ประกาศด้วย let และ ref.current ส่วนรายการและ object ให้สร้างอันใหม่ เช่น [...items, x] หรือ { ...item, done: true }")
+        self.fail_hint(span, "This value cannot be changed", "Only variables declared with let and ref.current can change. For lists and objects, make a new one, such as [...items, x] or { ...item, done: true }")
     }
     fn null(&self, n: Nil, want: Option<&Ty>) -> (String, Ty) {
         match want {
@@ -250,16 +250,16 @@ impl<'a> Compiler<'a> {
         let name = i.name.as_str();
         let Some(l) = self.local(name) else {
             return match self.global(name) {
-                Some(_) => self.fail_hint(span, format!("เปลี่ยนค่า {name} ไม่ได้ เพราะประกาศไว้นอกฟังก์ชัน"), "ค่าที่เปลี่ยนได้ให้เก็บด้วย useState หรือ useRef ในคอมโพเนนต์"),
+                Some(_) => self.fail_hint(span, format!("`{name}` cannot be changed, because it is declared outside of a function"), "Keep values that change in useState or useRef in a component"),
                 None => self.name(name, span).map(|_| unreachable!()),
             };
         };
         if !l.cell {
             let state = self.frame.scopes.iter().any(|s| s.values().any(|x| matches!(&x.ty, Ty::Setter(t) if **t == l.ty) && l.drawn && x.drawn));
-            return self.fail_hint(span, format!("เปลี่ยนค่า {name} ไม่ได้ เพราะไม่ได้ประกาศด้วย let"), if state { "ถ้าเป็น state ให้เรียกตัวตั้งค่า เช่น setCount(count + 1) ถ้าไม่ใช่ให้ประกาศด้วย let" } else { "ประกาศด้วย let เช่น let total = 0" });
+            return self.fail_hint(span, format!("`{name}` cannot be changed, because it is not declared with let"), if state { "If it is state, call its setter, such as setCount(count + 1). If not, declare it with let" } else { "Declare it with let, such as let total = 0" });
         }
         if l.drawn && !self.frame.drawing {
-            self.warn(span, format!("เปลี่ยน {name} แล้วหน้าจอจะไม่วาดใหม่ และค่าจะกลับไปเริ่มใหม่ทุกครั้งที่วาด"), Some("ค่าที่แสดงบนหน้าจอให้เก็บด้วย useState ค่าที่แค่ต้องจำไว้ให้เก็บด้วย useRef"));
+            self.warn(span, format!("Changing `{name}` does not draw the screen again, and it goes back to its first value at every render"), Some("Keep values shown on the screen in useState, and values that only need remembering in useRef"));
         }
         Ok(Place { code: l.rust, ty: l.ty, late: l.late, of: Of::Name(i) })
     }
@@ -287,12 +287,12 @@ impl<'a> Compiler<'a> {
         match t {
             Ty::Ref(t) if m.property.name == "current" => {
                 if self.frame.drawing {
-                    return self.fail_hint(span, "เปลี่ยน ref ระหว่างวาดหน้าจอไม่ได้", "เปลี่ยนใน useEffect หรือในปุ่ม");
+                    return self.fail_hint(span, "A ref cannot be changed while rendering", "Change it in useEffect or in a button");
                 }
                 Ok(Place { code: o.strip_suffix(".clone()").unwrap_or(&o).into(), ty: (*t).clone(), late: false, of: Of::Current(m) })
             }
-            Ty::NodeRef => self.fail_hint(span, "ref ของแท็กเปลี่ยนเองไม่ได้", "ใส่ ref={...} ที่แท็ก แล้ว Recur จะตั้งให้"),
-            Ty::Object(_) => self.fail_hint(span, "แก้ฟิลด์ของ object โดยตรงไม่ได้", "สร้างอันใหม่ เช่น setItem({ ...item, done: true })"),
+            Ty::NodeRef => self.fail_hint(span, "The ref of a tag cannot be changed", "Put ref={...} on the tag, and Recur sets it"),
+            Ty::Object(_) => self.fail_hint(span, "A field of an object cannot be changed directly", "Make a new object, such as setItem({ ...item, done: true })"),
             _ => self.no_change(span),
         }
     }
@@ -301,7 +301,7 @@ impl<'a> Compiler<'a> {
         let p = match &a.left {
             AssignmentTarget::AssignmentTargetIdentifier(i) => self.name_target(i, a.span)?,
             AssignmentTarget::StaticMemberExpression(m) => self.ref_target(m, a.span)?,
-            AssignmentTarget::ComputedMemberExpression(m) => return self.fail_hint(m.span, "แก้รายการโดยตรงไม่ได้", "สร้างรายการใหม่ เช่น items.map((x, i) => (i === n ? value : x))"),
+            AssignmentTarget::ComputedMemberExpression(m) => return self.fail_hint(m.span, "A list cannot be changed directly", "Make a new list, such as items.map((x, i) => (i === n ? value : x))"),
             _ => return self.no_change(a.span),
         };
         if a.operator == A::Assign {
@@ -311,7 +311,7 @@ impl<'a> Compiler<'a> {
         }
         let known = self.is_there(&p);
         let (now, t) = self.now(&p, known);
-        let op = match a.operator { A::Addition => "+", A::Subtraction => "-", A::Multiplication => "*", A::Division => "/", A::Remainder => "%", o => return self.fail(a.span, format!("ยังไม่รองรับ {}", o.as_str())) };
+        let op = match a.operator { A::Addition => "+", A::Subtraction => "-", A::Multiplication => "*", A::Division => "/", A::Remainder => "%", o => return self.fail(a.span, format!("{} is not supported yet", o.as_str())) };
         let v = match (&t, op) {
             (Ty::Str, "+") => {
                 let more = self.text_part(&a.right)?;
@@ -321,7 +321,7 @@ impl<'a> Compiler<'a> {
             (Ty::Opt(..), _) => return self.perhaps_nothing(a.left.span(), &t),
             _ => {
                 let s = self.show(&t);
-                return self.fail(a.span, format!("ใช้ {} กับ {s} ไม่ได้", a.operator.as_str()));
+                return self.fail(a.span, format!("{} cannot be used on {s}", a.operator.as_str()));
             }
         };
         self.put(p, v, &t, known, a.span)
@@ -336,10 +336,10 @@ impl<'a> Compiler<'a> {
                 Ok(self.maybe_item(format!("{{ let a = {o}; let i = {n}; item_at(&a, i) }}"), i))
             }
             Ty::Opt(..) => self.perhaps_nothing(m.object.span(), &t),
-            Ty::Str => self.fail_hint(m.span, "ยังไม่รองรับการหยิบตัวอักษรด้วย [ ]", "ใช้ text.charAt(i) หรือ text.slice(i, i + 1)"),
+            Ty::Str => self.fail_hint(m.span, "Getting a character with [ ] is not supported yet", "Use text.charAt(i) or text.slice(i, i + 1)"),
             _ => {
                 let s = self.show(&t);
-                self.fail_hint(m.span, format!("หยิบค่าจาก {s} ด้วย [ ] ไม่ได้"), "[ ] ใช้ได้กับรายการ ส่วน object ใช้ .ชื่อฟิลด์")
+                self.fail_hint(m.span, format!("[ ] cannot get a value from {s}"), "[ ] works on lists. For an object, use .field")
             }
         }
     }
@@ -350,12 +350,12 @@ impl<'a> Compiler<'a> {
     }
     /// `inputRef.current?.focus()`
     fn spot(&mut self, o: &str, name: &str, args: &'a [Argument<'a>], span: Span) -> R<(String, Ty)> {
-        let w = match name { "focus" => "Focus", "blur" => "Blur", "select" => "Select", "scrollIntoView" => "Show", _ => return self.fail_hint(span, format!("ref ของแท็กยังไม่มี {name}"), "ใช้ได้: focus(), blur(), select() และ scrollIntoView()") };
+        let w = match name { "focus" => "Focus", "blur" => "Blur", "select" => "Select", "scrollIntoView" => "Show", _ => return self.fail_hint(span, format!("The ref of a tag has no {name} yet"), "Available: focus(), blur(), select() and scrollIntoView()") };
         if !args.is_empty() {
-            return self.fail(args[0].span(), format!("{name} ตรงนี้ไม่รับค่า"));
+            return self.fail(args[0].span(), format!("{name} takes no values here"));
         }
         if self.frame.drawing {
-            return self.fail_hint(span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้"), "เรียกใน useEffect หรือในปุ่ม");
+            return self.fail_hint(span, format!("{name} cannot be called while rendering"), "Call it in useEffect or in a button");
         }
         Ok((format!("{{ let r = {o}; r.wish({}, Wish::{w}) }}", self.frame.st), Ty::Void))
     }
@@ -363,7 +363,7 @@ impl<'a> Compiler<'a> {
     fn name(&mut self, name: &str, span: Span) -> R<(String, Ty)> {
         if let Some(l) = self.local(name) {
             if l.ty.is_event() && l.depth < self.frame.captures.len() {
-                return self.fail_hint(span, format!("ใช้ {name} ได้เฉพาะระหว่างที่จัดการเหตุการณ์เท่านั้น"), "เก็บค่าที่ต้องใช้ไว้ใน const ก่อน เช่น const text = e.target.value");
+                return self.fail_hint(span, format!("{name} can only be used while the event is being handled"), "Keep the value in a const first, such as const text = e.target.value");
             }
             if l.cell {
                 let get = format!("{}.get()", l.rust);
@@ -377,15 +377,15 @@ impl<'a> Compiler<'a> {
                 Sig::Const { rust, ty } => Ok((format!("{rust}({st})"), ty)),
                 Sig::Func { rust, params, ret } => {
                     if params.iter().any(|p| p.optional) {
-                        return self.fail_hint(span, format!("ส่ง {name} ต่อเป็นค่าไม่ได้ เพราะมีพารามิเตอร์ที่ไม่บังคับ"), format!("ครอบด้วย (x) => {name}(x)"));
+                        return self.fail_hint(span, format!("{name} cannot be passed on as a value, because it has optional parameters"), format!("Wrap it: (x) => {name}(x)"));
                     }
                     let t = Ty::func(params.iter().map(|p| p.ty.clone()).collect(), ret);
                     let ps: String = params.iter().enumerate().map(|(i, p)| format!(", a{i}: {}", self.rust(&p.ty))).collect();
                     let args: String = (0..params.len()).map(|i| format!(", a{i}")).collect();
                     Ok((format!("{{ let f: {} = Rc::new(|st: &mut Store{ps}| {rust}(st{args})); f }}", self.rust(&t)), t))
                 }
-                Sig::Component { .. } => self.fail_hint(span, format!("{name} เป็นคอมโพเนนต์"), format!("เขียนเป็น <{name} />")),
-                Sig::Command(_) => self.fail_hint(span, format!("{name} เป็นคำสั่ง native ใช้เป็นค่าไม่ได้"), format!("เริ่มงานด้วย startTask({name}, {{ ... }}, {{ onDone, onError }})")),
+                Sig::Component { .. } => self.fail_hint(span, format!("{name} is a component"), format!("Write it as <{name} />")),
+                Sig::Command(_) => self.fail_hint(span, format!("{name} is a native command and cannot be used as a value"), format!("Start it with startTask({name}, {{ ... }}, {{ onDone, onError }})")),
             };
         }
         if self.is_hook(name, "noFile") {
@@ -400,19 +400,19 @@ impl<'a> Compiler<'a> {
         match name {
             "NaN" => Ok(("f64::NAN".into(), Ty::Num)),
             "Infinity" => Ok(("f64::INFINITY".into(), Ty::Num)),
-            "localStorage" | "sessionStorage" => self.fail_hint(span, format!("ไม่มี {name} เพราะแอปไม่ได้รันในเบราว์เซอร์"), "เก็บข้อมูลด้วย saveData และอ่านด้วย loadData จาก \"recur\""),
-            "fetch" => self.fail_hint(span, "ไม่มี fetch เพราะแอปไม่ได้รันในเบราว์เซอร์", "ใช้ fetchJson หรือ fetchText จาก \"recur\" เช่น fetchJson<City[]>(\"https://...\", { onDone: (cities) => ..., onError: (e) => ... })"),
+            "localStorage" | "sessionStorage" => self.fail_hint(span, format!("There is no {name}, because the app does not run in a browser"), "Keep data with saveData and read it with loadData from \"recur\""),
+            "fetch" => self.fail_hint(span, "There is no fetch, because the app does not run in a browser", "Use fetchJson or fetchText from \"recur\", such as fetchJson<City[]>(\"https://...\", { onDone: (cities) => ..., onError: (e) => ... })"),
             "window" | "document" | "requestAnimationFrame" | "alert" | "Date" | "JSON" => {
-                self.fail(span, format!("ไม่มี {name} เพราะแอปไม่ได้รันในเบราว์เซอร์"))
+                self.fail(span, format!("There is no {name}, because the app does not run in a browser"))
             }
             _ if crate::native::FUNCTIONS.contains(&name) => {
-                let like = if name.ends_with("Window") { format!("เช่น onClick={{() => {name}()}}") } else { format!("เช่น () => {name}(...)") };
-                self.fail_hint(span, format!("ใช้ {name} ได้แบบเรียกเท่านั้น ส่งต่อเป็นค่าไม่ได้"), like)
+                let like = if name.ends_with("Window") { format!("Such as onClick={{() => {name}()}}") } else { format!("Such as () => {name}(...)") };
+                self.fail_hint(span, format!("{name} can only be called, not passed on as a value"), like)
             }
             _ => {
                 let names = self.value_names();
-                let near = closest(name, names.iter().map(|s| s.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
-                self.report(span, format!("ไม่พบชื่อ {name}"), near);
+                let near = closest(name, names.iter().map(|s| s.as_str())).map(|k| format!("Did you mean {k}?"));
+                self.report(span, format!("Cannot find the name `{name}`"), near);
                 Err(())
             }
         }
@@ -443,7 +443,7 @@ impl<'a> Compiler<'a> {
                     return Ok((join(vec![a, c]), Ty::Str));
                 }
                 let (x, y) = (self.show(&tl), self.show(&tr));
-                return self.fail(b.span, format!("บวก {x} กับ {y} ไม่ได้"));
+                return self.fail(b.span, format!("Cannot add {x} and {y}"));
             }
             B::StrictEquality | B::StrictInequality | B::Equality | B::Inequality if is_null(&b.left).or(is_null(&b.right)).is_some() => {
                 let (x, n) = match is_null(&b.right) { Some(n) => (&b.left, n), None => (&b.right, is_null(&b.left).unwrap()) };
@@ -455,14 +455,14 @@ impl<'a> Compiler<'a> {
                     Ty::Spot => Ok((format!("({}{l}.is_there())", if equal { "!" } else { "" }), Ty::Bool)),
                     Ty::Opt(_, m) if strict && m != n => {
                         let s = self.show(&t);
-                        self.fail_hint(b.span, format!("ค่านี้เป็น {s} การเทียบกับ {word} อย่างเดียวจึงไม่พอ"), format!("เขียน {} ซึ่งครอบคลุมทั้ง null และ undefined", if equal { "== null" } else { "!= null" }))
+                        self.fail_hint(b.span, format!("This is {s}, so comparing it only with {word} is not enough"), format!("Write {}, which covers both null and undefined", if equal { "== null" } else { "!= null" }))
                     }
                     Ty::Opt(..) => Ok((format!("{}.{}()", l.strip_suffix(".clone()").unwrap_or(&l), if equal { "is_none" } else { "is_some" }), Ty::Bool)),
                     // It was looked at before.
                     _ if checked => Ok(((!equal).to_string(), Ty::Bool)),
                     _ => {
                         let s = self.show(&t);
-                        self.fail_hint(b.span, format!("{s} ไม่มีทางเป็น {word}"), format!("ถ้าไม่มีค่าได้ ให้บอกในชนิด เช่น {s} | {word}"))
+                        self.fail_hint(b.span, format!("{s} can never be {word}"), format!("If it can be empty, say so in the type, such as {s} | {word}"))
                     }
                 };
             }
@@ -477,16 +477,16 @@ impl<'a> Compiler<'a> {
                 };
                 if tl != tr {
                     let (x, y) = (self.show(&tl), self.show(&tr));
-                    return self.fail(b.span, format!("เทียบ {x} กับ {y} ไม่ได้ เพราะไม่มีทางเท่ากัน"));
+                    return self.fail(b.span, format!("Cannot compare {x} with {y}, because they can never be equal"));
                 }
                 if !matches!(tl, Ty::Num | Ty::Str | Ty::Bool) {
-                    return self.fail_hint(b.span, format!("ยังเทียบ {} ตรง ๆ ไม่ได้", self.show(&tl)), "เทียบทีละฟิลด์ เช่น a.id === b.id");
+                    return self.fail_hint(b.span, format!("{} cannot be compared directly yet", self.show(&tl)), "Compare the fields, such as a.id === b.id");
                 }
                 let op = if b.operator == B::StrictEquality { "==" } else { "!=" };
                 return Ok((format!("({l} {op} {r})"), Ty::Bool));
             }
-            B::Equality => return self.fail(b.span, "ใช้ === แทน =="),
-            B::Inequality => return self.fail(b.span, "ใช้ !== แทน !="),
+            B::Equality => return self.fail(b.span, "Use === instead of =="),
+            B::Inequality => return self.fail(b.span, "Use !== instead of !="),
             B::Subtraction => "-",
             B::Multiplication => "*",
             B::Division => "/",
@@ -499,7 +499,7 @@ impl<'a> Compiler<'a> {
                 let (l, r) = (self.expr_as(&b.left, &Ty::Num)?, self.expr_as(&b.right, &Ty::Num)?);
                 return Ok((format!("f64::powf({l}, {r})"), Ty::Num));
             }
-            _ => return self.fail(b.span, format!("ยังไม่รองรับ {}", b.operator.as_str())),
+            _ => return self.fail(b.span, format!("{} is not supported yet", b.operator.as_str())),
         };
         let (l, tl) = self.expr(&b.left, None)?;
         if tl == Ty::Str && op.contains(['<', '>']) {
@@ -518,7 +518,7 @@ impl<'a> Compiler<'a> {
                 return match name {
                     "PI" => Ok(("std::f64::consts::PI".into(), Ty::Num)),
                     "E" => Ok(("std::f64::consts::E".into(), Ty::Num)),
-                    _ => self.fail(m.span, format!("ยังไม่มี Math.{name}")),
+                    _ => self.fail(m.span, format!("There is no Math.{name} yet")),
                 };
             }
         }
@@ -541,14 +541,14 @@ impl<'a> Compiler<'a> {
                     let clone = if ft.is_copy() { "" } else { ".clone()" };
                     return Ok((format!("{base}.f_{}{clone}", ident(name)), ft.clone()));
                 }
-                let near = closest(name, fields.iter().map(|f| f.0.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
+                let near = closest(name, fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
                 let s = self.show(&t);
-                self.report(m.property.span, format!("{s} ไม่มี {name}"), near);
+                self.report(m.property.span, format!("{s} has no {name}"), near);
                 Err(())
             }
             _ => {
                 let s = self.show(&t);
-                self.fail(m.property.span, format!("{s} ไม่มี .{name} หรือยังไม่รองรับ"))
+                self.fail(m.property.span, format!("{s} has no .{name}, or it is not supported yet"))
             }
         }
     }
@@ -567,14 +567,14 @@ impl<'a> Compiler<'a> {
             (Ty::Event(Ev::Key), "repeat") => ("repeat", Ty::Bool),
             _ => {
                 let has = match t {
-                    Ty::Event(Ev::Mouse) => "MouseEvent มี stopPropagation() และ preventDefault()",
-                    Ty::Event(Ev::Form) => "FormEvent มี preventDefault() และ stopPropagation() ค่าในช่องให้อ่านจาก state",
-                    Ty::Event(Ev::Key) => "KeyboardEvent มี key, shiftKey, ctrlKey, altKey, metaKey, repeat และ target.value",
-                    Ty::Event(Ev::Change) => "ChangeEvent มี target.value และ target.checked",
-                    Ty::Event(Ev::Focus) => "FocusEvent มี target.value",
-                    _ => "e.target มี value และ checked",
+                    Ty::Event(Ev::Mouse) => "MouseEvent has stopPropagation() and preventDefault()",
+                    Ty::Event(Ev::Form) => "FormEvent has preventDefault() and stopPropagation(). Read the values of the fields from state",
+                    Ty::Event(Ev::Key) => "KeyboardEvent has key, shiftKey, ctrlKey, altKey, metaKey, repeat and target.value",
+                    Ty::Event(Ev::Change) => "ChangeEvent has target.value and target.checked",
+                    Ty::Event(Ev::Focus) => "FocusEvent has target.value",
+                    _ => "e.target has value and checked",
                 };
-                return self.fail_hint(span, format!("ยังไม่รองรับ .{name} ของเหตุการณ์"), has);
+                return self.fail_hint(span, format!(".{name} of an event is not supported yet"), has);
             }
         };
         Ok((format!("{code}.{field}"), ty))
@@ -587,7 +587,7 @@ impl<'a> Compiler<'a> {
         for a in &c.arguments {
             match a.as_expression() {
                 Some(x) => args.push(x),
-                None => return self.fail(a.span(), "ยังไม่รองรับ ... ในการเรียกฟังก์ชัน"),
+                None => return self.fail(a.span(), "... in a function call is not supported yet"),
             }
         }
         if self.given.iter().any(|g| g.0 == c.callee.span()) {
@@ -612,7 +612,7 @@ impl<'a> Compiler<'a> {
                     return self.native_call(f, c, &args, keep);
                 }
                 if crate::native::FUNCTIONS.contains(&name) {
-                    return self.fail_hint(c.span, format!("ยังไม่ได้ import {name}"), format!("เติม import {{ {name} }} from \"recur\" ด้านบน"));
+                    return self.fail_hint(c.span, format!("{name} is not imported"), format!("Add import {{ {name} }} from \"recur\" at the top"));
                 }
                 match (name, &args[..]) {
                     ("String", [x]) => {
@@ -624,7 +624,7 @@ impl<'a> Compiler<'a> {
                         return match t {
                             Ty::Num => Ok((c, Ty::Num)),
                             Ty::Str => Ok((format!("to_number(&{c})"), Ty::Num)),
-                            _ => self.fail(x.span(), "Number() ใช้ได้กับ string และ number"),
+                            _ => self.fail(x.span(), "Number() works on string and number"),
                         };
                     }
                     ("encodeURIComponent", [x]) => return Ok((format!("encode_part(&{})", self.expr_as(x, &Ty::Str)?), Ty::Str)),
@@ -634,7 +634,7 @@ impl<'a> Compiler<'a> {
                     ("isNaN", [x]) => return Ok((format!("f64::is_nan({})", self.expr_as(x, &Ty::Num)?), Ty::Bool)),
                     ("setTimeout" | "setInterval", [f, ..]) if args.len() <= 2 => {
                         if self.frame.drawing {
-                            return self.fail_hint(c.span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้"), "เรียกใน useEffect หรือในปุ่ม");
+                            return self.fail_hint(c.span, format!("{name} cannot be called while rendering"), "Call it in useEffect or in a button");
                         }
                         let f = self.expr_as(f, &Ty::func(Vec::new(), Ty::Void))?;
                         let ms = match args.get(1) { Some(m) => self.expr_as(m, &Ty::Num)?, None => "0f64".into() };
@@ -646,21 +646,21 @@ impl<'a> Compiler<'a> {
                         let st = self.frame.st;
                         return Ok((format!("{{ let id = {id}; {st}.clear_timer(id) }}"), Ty::Void));
                     }
-                    _ if self.is_hook(name, "useEffect") => return self.fail_hint(c.span, "useEffect ต้องอยู่บนสุดของคอมโพเนนต์", "ห้ามอยู่ใน if, ในฟังก์ชันย่อย หรือหลัง return"),
-                    ("useEffect", _) => return self.fail_hint(c.span, "ยังไม่ได้ import useEffect", "เติม import { useEffect } from \"recur\" ด้านบน"),
-                    _ if self.is_use_state(name) => return self.fail_hint(c.span, "ใช้ useState แบบนี้ไม่ได้", "เขียนเป็น const [value, setValue] = useState(...) ที่บนสุดของคอมโพเนนต์"),
-                    ("useState", _) => return self.fail_hint(c.span, "ยังไม่ได้ import useState", "เติม import { useState } from \"recur\" ด้านบน"),
+                    _ if self.is_hook(name, "useEffect") => return self.fail_hint(c.span, "useEffect must be at the top level of the component", "It cannot be in an if, in an inner function or after a return"),
+                    ("useEffect", _) => return self.fail_hint(c.span, "useEffect is not imported", "Add import { useEffect } from \"recur\" at the top"),
+                    _ if self.is_use_state(name) => return self.fail_hint(c.span, "useState cannot be used like this", "Write const [value, setValue] = useState(...) at the top level of the component"),
+                    ("useState", _) => return self.fail_hint(c.span, "useState is not imported", "Add import { useState } from \"recur\" at the top"),
                     _ if self.is_hook(name, "useWindow") => {
                         if !args.is_empty() || !self.hooks_allowed() {
-                            return self.fail_hint(c.span, "useWindow ต้องอยู่บนสุดของคอมโพเนนต์ และไม่รับค่า", "เขียนแบบ const { maximized, focused } = useWindow()");
+                            return self.fail_hint(c.span, "useWindow must be at the top level of the component, and it takes no values", "Write const { maximized, focused } = useWindow()");
                         }
                         let t = self.object_type(Some("WindowState".into()), vec![("maximized".into(), Ty::Bool), ("focused".into(), Ty::Bool)], Vec::new());
                         return Ok((format!("{} {{ f_maximized: cx.store.window_is(0f64), f_focused: cx.store.window_is(1f64) }}", self.rust(&t)), t));
                     }
-                    ("useWindow", _) => return self.fail_hint(c.span, "ยังไม่ได้ import useWindow", "เติม import { useWindow } from \"recur\" ด้านบน"),
-                    _ if self.is_hook(name, "useRef") => return self.fail_hint(c.span, "ใช้ useRef แบบนี้ไม่ได้", "เขียนเป็น const timer = useRef(0) ที่บนสุดของคอมโพเนนต์"),
-                    ("useRef", _) => return self.fail_hint(c.span, "ยังไม่ได้ import useRef", "เติม import { useRef } from \"recur\" ด้านบน"),
-                    (n, _) if n.starts_with("use") && n[3..].starts_with(|c: char| c.is_uppercase()) => return self.fail_hint(c.span, format!("ยังไม่มี {n}"), "ใช้ได้: useState, useEffect, useRef และ useWindow"),
+                    ("useWindow", _) => return self.fail_hint(c.span, "useWindow is not imported", "Add import { useWindow } from \"recur\" at the top"),
+                    _ if self.is_hook(name, "useRef") => return self.fail_hint(c.span, "useRef cannot be used like this", "Write const timer = useRef(0) at the top level of the component"),
+                    ("useRef", _) => return self.fail_hint(c.span, "useRef is not imported", "Add import { useRef } from \"recur\" at the top"),
+                    (n, _) if n.starts_with("use") && n[3..].starts_with(|c: char| c.is_uppercase()) => return self.fail_hint(c.span, format!("There is no {n} yet"), "Available: useState, useEffect, useRef and useWindow"),
                     _ => {}
                 }
             }
@@ -672,12 +672,12 @@ impl<'a> Compiler<'a> {
     fn call_value(&mut self, span: Span, f: String, t: Ty, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         let st = self.frame.st;
         if matches!(&t, Ty::Func(f) if self.frame.drawing && matches!(f.ret, Ty::Promise(_))) {
-            return self.fail_hint(span, "เรียกฟังก์ชัน async ระหว่างวาดหน้าจอไม่ได้", "เรียกใน useEffect หรือในปุ่ม");
+            return self.fail_hint(span, "An async function cannot be called while rendering", "Call it in useEffect or in a button");
         }
         match &t {
             Ty::Func(ft) => {
                 if ft.params.len() != args.len() {
-                    return self.fail(span, format!("ต้องส่ง {} ค่า แต่ส่งมา {}", ft.params.len(), args.len()));
+                    return self.fail(span, format!("Expected {} values, but got {}", ft.params.len(), args.len()));
                 }
                 let mut lets = format!("let f = {f}; ");
                 for (i, a) in args.iter().enumerate() {
@@ -688,12 +688,12 @@ impl<'a> Compiler<'a> {
             }
             Ty::Setter(v) => {
                 let v = v.clone();
-                self.set(&f, &v, args, span, "ตัวตั้งค่า state")
+                self.set(&f, &v, args, span, "The state setter")
             }
-            Ty::Opt(..) => self.fail_hint(span, "ฟังก์ชันนี้อาจไม่มีค่า", "เรียกด้วย ?.() เช่น onPick?.(id)"),
+            Ty::Opt(..) => self.fail_hint(span, "This function may have no value", "Call it with ?.(), such as onPick?.(id)"),
             _ => {
                 let s = self.show(&t);
-                self.fail(span, format!("{s} ไม่ใช่ฟังก์ชัน จึงเรียกไม่ได้"))
+                self.fail(span, format!("{s} is not a function, so it cannot be called"))
             }
         }
     }
@@ -701,11 +701,11 @@ impl<'a> Compiler<'a> {
     fn call_named(&mut self, span: Span, name: &str, rust: &str, params: &[crate::ui::Param], ret: Ty, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         let need = params.iter().filter(|p| !p.optional).count();
         if args.len() < need || args.len() > params.len() {
-            let want = if need == params.len() { need.to_string() } else { format!("{need} ถึง {}", params.len()) };
-            return self.fail(span, format!("{name} ต้องการ {want} ค่า แต่ส่งมา {}", args.len()));
+            let want = if need == params.len() { need.to_string() } else { format!("{need} to {}", params.len()) };
+            return self.fail(span, format!("{name} expects {want} values, but got {}", args.len()));
         }
         if self.frame.drawing && matches!(ret, Ty::Promise(_)) {
-            return self.fail_hint(span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้ เพราะเป็นฟังก์ชัน async"), "เรียกใน useEffect หรือในปุ่ม");
+            return self.fail_hint(span, format!("{name} cannot be called while rendering, because it is an async function"), "Call it in useEffect or in a button");
         }
         let st = self.frame.st;
         let mut lets = String::new();
@@ -724,9 +724,9 @@ impl<'a> Compiler<'a> {
 
     fn set(&mut self, setter: &str, t: &Ty, args: &[&'a Expression<'a>], span: Span, name: &str) -> R<(String, Ty)> {
         if self.frame.drawing {
-            return self.fail_hint(span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้"), format!("เรียกจากปุ่มแทน เช่น onClick={{() => {name}(...)}}"));
+            return self.fail_hint(span, format!("{name} cannot be called while rendering"), format!("Call it from a button instead, such as onClick={{() => {name}(...)}}"));
         }
-        let [arg] = args else { return self.fail(span, format!("{name} ต้องการ 1 ค่า")) };
+        let [arg] = args else { return self.fail(span, format!("{name} expects 1 value")) };
         let st = self.frame.st;
         let f = match arg.without_parentheses() {
             Expression::ArrowFunctionExpression(f) => Some(self.arrow_like(f)?),
@@ -749,8 +749,8 @@ impl<'a> Compiler<'a> {
             match i.name.as_str() {
                 "Math" if free => return self.math(span, name, args),
                 "Number" if free => {
-                    let [x] = args else { return self.fail(span, format!("Number.{name} ต้องการ 1 ค่า")) };
-                    let f = match name { "isNaN" => "f64::is_nan", "isFinite" => "f64::is_finite", "isInteger" => "is_whole", "parseFloat" => return self.fail_hint(span, "ใช้ parseFloat(...) ได้เลย", "ไม่ต้องมี Number. ข้างหน้า"), _ => return self.fail(span, format!("ยังไม่มี Number.{name}")) };
+                    let [x] = args else { return self.fail(span, format!("Number.{name} expects 1 value")) };
+                    let f = match name { "isNaN" => "f64::is_nan", "isFinite" => "f64::is_finite", "isInteger" => "is_whole", "parseFloat" => return self.fail_hint(span, "Just use parseFloat(...)", "It does not need Number. in front"), _ => return self.fail(span, format!("There is no Number.{name} yet")) };
                     return Ok((format!("{f}({})", self.expr_as(x, &Ty::Num)?), Ty::Bool));
                 }
                 "Date" if free && name == "now" && args.is_empty() => return Ok(("date_now()".into(), Ty::Num)),
@@ -774,7 +774,7 @@ impl<'a> Compiler<'a> {
         let (o, t) = self.expr(&m.object, None)?;
         let st = self.frame.st;
         let count = |c: &mut Self, n: usize| -> R<()> {
-            if args.len() == n { Ok(()) } else { c.fail(span, format!("{name} ต้องการ {n} ค่า แต่ส่งมา {}", args.len())) }
+            if args.len() == n { Ok(()) } else { c.fail(span, format!("{name} expects {n} values, but got {}", args.len())) }
         };
         match (&t, name) {
             (Ty::Opt(..), _) => self.perhaps_nothing(m.object.span(), &t),
@@ -783,7 +783,7 @@ impl<'a> Compiler<'a> {
             (Ty::Task, "cancel") => {
                 count(self, 0)?;
                 if self.frame.drawing {
-                    return self.fail_hint(span, "ยกเลิกงานระหว่างวาดหน้าจอไม่ได้", "เรียกในปุ่มหรือใน useEffect");
+                    return self.fail_hint(span, "A task cannot be cancelled while rendering", "Call it in a button or in useEffect");
                 }
                 Ok((format!("{{ let j = {o}; {st}.cancel(j) }}"), Ty::Void))
             }
@@ -795,7 +795,7 @@ impl<'a> Compiler<'a> {
                         count(self, 1)?;
                         let (f, r) = self.callback(args[0], &[item, Ty::Num], None)?;
                         if r == Ty::Void || r.is_vague() {
-                            return self.fail(args[0].span(), "ฟังก์ชันใน map ต้องคืนค่า");
+                            return self.fail(args[0].span(), "The function in map must return a value");
                         }
                         let rr = self.rust(&r);
                         Ok((format!("{{ let a = {o}; let mut f = {f}; let mut out: Vec<{rr}> = Vec::with_capacity(a.len()); for (i, x) in a.iter().enumerate() {{ out.push(f({st}, x.clone(), i as f64)); }} Rc::new(out) }}"), Ty::array(r)))
@@ -826,7 +826,7 @@ impl<'a> Compiler<'a> {
                             (init, ti) = (self.coerce(init, &ti, &t, args[1].span())?, t);
                         }
                         if ti.is_vague() {
-                            return self.fail_hint(args[1].span(), "ไม่รู้ว่าค่าเริ่มต้นนี้เก็บอะไร", "บอกชนิดด้วย เช่น [] as string[]");
+                            return self.fail_hint(args[1].span(), "This does not say what the initial value holds", "Name the type too, such as [] as string[]");
                         }
                         let (f, _) = self.callback(args[0], &[ti.clone(), item, Ty::Num], Some(&ti))?;
                         Ok((format!("{{ let a = {o}; let mut r = {init}; let mut f = {f}; for (i, x) in a.iter().enumerate() {{ r = f({st}, r, x.clone(), i as f64); }} r }}"), ti))
@@ -849,7 +849,7 @@ impl<'a> Compiler<'a> {
                     "flatMap" => {
                         count(self, 1)?;
                         let (f, r) = self.callback(args[0], &[item, Ty::Num], None)?;
-                        let Ty::Array(inside) = &r else { return self.fail_hint(args[0].span(), "ฟังก์ชันใน flatMap ต้องคืนรายการ", "ถ้าคืนรายการว่าง ให้บอกชนิด เช่น [] as string[]") };
+                        let Ty::Array(inside) = &r else { return self.fail_hint(args[0].span(), "The function in flatMap must return a list", "If it returns an empty list, name the type, such as [] as string[]") };
                         let rr = self.rust(inside);
                         Ok((format!("{{ let a = {o}; let mut f = {f}; let mut out: Vec<{rr}> = Vec::new(); for (i, x) in a.iter().enumerate() {{ out.extend(f({st}, x.clone(), i as f64).iter().cloned()); }} out.shrink_to_fit(); Rc::new(out) }}"), r))
                     }
@@ -860,7 +860,7 @@ impl<'a> Compiler<'a> {
                     "includes" | "indexOf" => {
                         count(self, 1)?;
                         if !matches!(item, Ty::Num | Ty::Str | Ty::Bool) {
-                            return self.fail_hint(span, format!("ยังใช้ {name} กับรายการของ {} ไม่ได้", self.show(&item)), "ใช้ some(x => x.id === id)");
+                            return self.fail_hint(span, format!("{name} cannot be used on a list of {} yet", self.show(&item)), "Use some(x => x.id === id)");
                         }
                         let v = self.expr_as(args[0], &item)?;
                         Ok(if name == "includes" {
@@ -889,7 +889,7 @@ impl<'a> Compiler<'a> {
                             count(self, 1)?;
                         }
                         if !matches!(item, Ty::Num | Ty::Str) {
-                            return self.fail(span, "join ใช้ได้กับ string[] และ number[]");
+                            return self.fail(span, "join works on string[] and number[]");
                         }
                         let v = match args { [] => literal(","), _ => self.expr_as(args[0], &Ty::Str)? };
                         let each = if item == Ty::Num { "s.push_str(&num(*x));" } else { "s.push_str(x);" };
@@ -897,16 +897,16 @@ impl<'a> Compiler<'a> {
                     }
                     "push" | "pop" | "shift" | "unshift" | "splice" | "sort" | "reverse" | "fill" => {
                         let hint = match name {
-                            "push" => "ใช้ [...items, x]",
-                            "unshift" => "ใช้ [x, ...items]",
-                            "splice" | "pop" | "shift" => "ใช้ filter หรือ slice",
-                            "sort" => "ใช้ items.toSorted((a, b) => a - b) หรือ [...items].sort((a, b) => a - b)",
-                            "reverse" => "ใช้ items.toReversed() หรือ [...items].reverse()",
-                            _ => "ใช้ map",
+                            "push" => "Use [...items, x]",
+                            "unshift" => "Use [x, ...items]",
+                            "splice" | "pop" | "shift" => "Use filter or slice",
+                            "sort" => "Use items.toSorted((a, b) => a - b) or [...items].sort((a, b) => a - b)",
+                            "reverse" => "Use items.toReversed() or [...items].reverse()",
+                            _ => "Use map",
                         };
-                        self.fail_hint(m.property.span, format!("{name} แก้รายการเดิมโดยตรง ซึ่งใช้ไม่ได้"), hint)
+                        self.fail_hint(m.property.span, format!("{name} changes the list itself, which is not allowed"), hint)
                     }
-                    _ => self.fail(m.property.span, format!("ยังไม่รองรับ .{name}() ของรายการ")),
+                    _ => self.fail(m.property.span, format!(".{name}() on a list is not supported yet")),
                 }
             }
             (Ty::Str, _) => {
@@ -950,11 +950,11 @@ impl<'a> Compiler<'a> {
                         Ok((format!("{{ let s = {o}; let n = {n}; let w = {with}; pad(&s, n, &w, {}) }}", name == "padStart"), Ty::Str))
                     }
                     "toString" => { count(self, 0)?; Ok((o, Ty::Str)) }
-                    _ => self.fail(m.property.span, format!("ยังไม่รองรับ .{name}() ของข้อความ")),
+                    _ => self.fail(m.property.span, format!(".{name}() on a string is not supported yet")),
                 }
             }
             (Ty::Num, "toFixed") => {
-                let d = match args { [] => "0f64".to_string(), [d] => self.expr_as(d, &Ty::Num)?, _ => return self.fail(span, "toFixed รับได้ค่าเดียว") };
+                let d = match args { [] => "0f64".to_string(), [d] => self.expr_as(d, &Ty::Num)?, _ => return self.fail(span, "toFixed takes one value") };
                 Ok((format!("to_fixed({o}, {d})"), Ty::Str))
             }
             (Ty::Num, "toString") => { count(self, 0)?; Ok((format!("Str::from(num({o}))"), Ty::Str)) }
@@ -967,7 +967,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {
                 let s = self.show(&t);
-                self.fail(m.property.span, format!("{s} ไม่มี .{name}() หรือยังไม่รองรับ"))
+                self.fail(m.property.span, format!("{s} has no .{name}(), or it is not supported yet"))
             }
         }
     }
@@ -986,7 +986,7 @@ impl<'a> Compiler<'a> {
             ("round", [x]) => format!("round({x})"),
             ("min" | "max", [first, rest @ ..]) => rest.iter().fold(first.clone(), |acc, x| format!("{name}({acc}, {x})")),
             ("pow", [x, y]) => format!("f64::powf({x}, {y})"),
-            _ => return self.fail(span, format!("ยังไม่รองรับ Math.{name} แบบนี้")),
+            _ => return self.fail(span, format!("Math.{name} cannot be used like this yet")),
         };
         Ok((code, Ty::Num))
     }
@@ -995,19 +995,19 @@ impl<'a> Compiler<'a> {
         let t = Ty::array(item.clone());
         match args {
             [] if *item == Ty::Str => Ok((format!("sorted(&{o}, |x, y| text_order(&x, &y))"), t)),
-            [] => self.fail_hint(span, "ตรงนี้ต้องบอกว่าเรียงอย่างไร", "เช่น (a, b) => a - b ถ้าไม่บอก JavaScript จะเรียงตัวเลขแบบตัวอักษร"),
+            [] => self.fail_hint(span, "This must say how to sort", "Such as (a, b) => a - b. Without it, JavaScript sorts numbers as if they were text"),
             [f] => {
                 let (f, _) = self.callback(f, &[item.clone(), item.clone()], Some(&Ty::Num))?;
                 let st = self.frame.st;
                 Ok((format!("{{ let a = {o}; let mut f = {f}; sorted(&a, |x, y| f({st}, x, y)) }}"), t))
             }
-            _ => self.fail(span, "sort รับได้ค่าเดียว"),
+            _ => self.fail(span, "sort takes one value"),
         }
     }
 
     /// `Array.from({ length: n }, (_, i) => ...)`
     fn array_from(&mut self, span: Span, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
-        let usage = "เขียนแบบ Array.from({ length: 10 }, (_, i) => ...)";
+        let usage = "Write Array.from({ length: 10 }, (_, i) => ...)";
         let [Expression::ObjectExpression(o), f] = args else { return self.fail(span, usage) };
         let [ObjectPropertyKind::ObjectProperty(p)] = &o.properties[..] else { return self.fail(span, usage) };
         if key_name(&p.key).as_deref() != Some("length") {
@@ -1017,7 +1017,7 @@ impl<'a> Compiler<'a> {
         // The first argument is `undefined` in JavaScript, so the code cannot sensibly read it.
         let (f, r) = self.callback(f, &[Ty::Num, Ty::Num], None)?;
         if r == Ty::Void || r.is_vague() {
-            return self.fail(args[1].span(), "ฟังก์ชันนี้ต้องคืนค่า");
+            return self.fail(args[1].span(), "This function must return a value");
         }
         let (st, rr) = (self.frame.st, self.rust(&r));
         Ok((format!("{{ let n = array_len({n}); let mut f = {f}; let mut out: Vec<{rr}> = Vec::with_capacity(n); for i in 0..n {{ out.push(f({st}, f64::NAN, i as f64)); }} Rc::new(out) }}"), Ty::array(r)))
@@ -1032,10 +1032,10 @@ impl<'a> Compiler<'a> {
             Expression::FunctionExpression(f) => self.fn_like(f)?,
             _ => {
                 let (code, t) = self.expr(e, None)?;
-                let Ty::Func(ft) = &t else { return self.fail(e.span(), "ตรงนี้ต้องเป็นฟังก์ชัน") };
+                let Ty::Func(ft) = &t else { return self.fail(e.span(), "This must be a function") };
                 if !params.starts_with(&ft.params) || ret.map_or(false, |r| *r != ft.ret) {
                     let s = self.show(&t);
-                    return self.fail(e.span(), format!("ใช้ฟังก์ชัน {s} ตรงนี้ไม่ได้ เพราะชนิดไม่ตรง"));
+                    return self.fail(e.span(), format!("The function {s} cannot be used here, because the types do not match"));
                 }
                 let ps: String = params.iter().enumerate().map(|(i, p)| format!(", p{i}: {}", self.rust(p))).collect();
                 let args: String = (0..ft.params.len()).map(|i| format!(", p{i}")).collect();
@@ -1091,7 +1091,7 @@ impl<'a> Compiler<'a> {
         let (clones, (args, start, body, params, ret)) = self.owning("st", mode, false, |c| {
             let (ps, args, start) = c.params(f, ft.as_ref().map(|f| &f.params[..]))?;
             if let Some(p) = ps.iter().position(|p| p.optional) {
-                return c.fail(f.params.items[p].span, "พารามิเตอร์แบบไม่บังคับใช้ได้เฉพาะฟังก์ชันที่ประกาศนอกคอมโพเนนต์");
+                return c.fail(f.params.items[p].span, "Optional parameters only work in functions declared outside of a component");
             }
             let (body, ret) = c.fn_body(f)?;
             let params = match &ft { Some(f) => f.params.clone(), None => ps.into_iter().map(|p| p.ty).collect() };
@@ -1126,18 +1126,18 @@ impl<'a> Compiler<'a> {
                         }
                         _ => {
                             let s_ = self.show(&t);
-                            return self.fail(s.span, format!("กระจาย {s_} ลงในรายการไม่ได้"));
+                            return self.fail(s.span, format!("{s_} cannot be spread into a list"));
                         }
                     };
                     code += &format!("out.extend({c}.iter().cloned()); ");
                 }
-                ArrayExpressionElement::Elision(x) => return self.fail(x.span, "มีช่องว่างในรายการ"),
+                ArrayExpressionElement::Elision(x) => return self.fail(x.span, "The list has an empty place"),
                 _ => {
                     let x = e.to_expression();
                     let (c, t) = self.expr(x, item.as_ref())?;
                     let c = match &item {
                         Some(w) => self.coerce(c, &t, &w.clone(), x.span())?,
-                        None if matches!(t, Ty::EmptyArray | Ty::Nil(_) | Ty::Void | Ty::Event(_) | Ty::Target(_)) => return self.fail_hint(x.span(), "ไม่รู้ชนิดของค่านี้", "บอกชนิดของรายการ เช่น const list: (string | null)[] = ..."),
+                        None if matches!(t, Ty::EmptyArray | Ty::Nil(_) | Ty::Void | Ty::Event(_) | Ty::Target(_)) => return self.fail_hint(x.span(), "The type of this value is not known", "Name the type of the list, such as const list: (string | null)[] = ..."),
                         None => {
                             item = Some(t);
                             c
@@ -1160,26 +1160,26 @@ impl<'a> Compiler<'a> {
             match p {
                 ObjectPropertyKind::SpreadProperty(s) => {
                     if n > 0 {
-                        return self.fail_hint(s.span, "... ต้องอยู่เป็นตัวแรก", "เช่น { ...item, done: true }");
+                        return self.fail_hint(s.span, "... must come first", "Such as { ...item, done: true }");
                     }
                     let (c, t) = self.expr(&s.argument, None)?;
-                    let Ty::Object(i) = t else { return self.fail(s.span, "หลัง ... ต้องเป็น object") };
+                    let Ty::Object(i) = t else { return self.fail(s.span, "An object must follow ...") };
                     base = Some((c, i));
                 }
                 ObjectPropertyKind::ObjectProperty(p) => {
                     if p.computed || p.method || p.kind != PropertyKind::Init {
-                        return self.fail(p.span, "ตรงนี้ใส่ได้เฉพาะ ชื่อ: ค่า");
+                        return self.fail(p.span, "Only name: value can go here");
                     }
-                    let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "ชื่อฟิลด์ต้องเป็นคำธรรมดา") };
+                    let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "The name of a field must be a plain word") };
                     if fields.iter().any(|f| f.0 == key) {
-                        return self.fail(p.span, format!("มี {key} ซ้ำ"));
+                        return self.fail(p.span, format!("{key} is here twice"));
                     }
                     let shape = want.or(base.as_ref().map(|b| b.1));
                     let ft = shape.and_then(|i| self.objects[i].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()));
                     if let (Some(i), None) = (shape, &ft) {
-                        let near = closest(&key, self.objects[i].fields.iter().map(|f| f.0.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
+                        let near = closest(&key, self.objects[i].fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
                         let s = self.show(&Ty::Object(i));
-                        self.report(p.key.span(), format!("{s} ไม่มี {key}"), near);
+                        self.report(p.key.span(), format!("{s} has no {key}"), near);
                         return Err(());
                     }
                     let (c, t) = self.expr(&p.value, ft.as_ref())?;
@@ -1188,7 +1188,7 @@ impl<'a> Compiler<'a> {
                         None => (c, t),
                     };
                     if t.is_vague() || t.is_event() || t == Ty::Void {
-                        return self.fail(p.value.span(), format!("ไม่รู้ชนิดของ {key}"));
+                        return self.fail(p.value.span(), format!("The type of {key} is not known"));
                     }
                     fields.push((key, c, t, p.span));
                 }
@@ -1211,7 +1211,7 @@ impl<'a> Compiler<'a> {
                 }
                 let missing: Vec<String> = self.objects[i].fields.iter().filter(|f| !fields.iter().any(|x| x.0 == f.0)).map(|f| f.0.clone()).collect();
                 if !missing.is_empty() {
-                    return self.fail(o.span, format!("ขาด {} ที่ {} ต้องมี", missing.join(", "), self.show(&Ty::Object(i))));
+                    return self.fail(o.span, format!("Missing {}, which {} needs", missing.join(", "), self.show(&Ty::Object(i))));
                 }
                 Ty::Object(i)
             }
@@ -1273,11 +1273,11 @@ impl<'a> Compiler<'a> {
             Ty::Bool => Ok(Part::Bool(code)),
             Ty::Opt(..) => {
                 let s = self.show(&t);
-                self.fail_hint(span, format!("ค่านี้เป็น {s} จึงอาจไม่มีค่าให้แปลงเป็นข้อความ"), "ใส่ค่าแทนด้วย ?? เช่น ${name ?? \"\"}")
+                self.fail_hint(span, format!("This is {s}, so it may have no value to turn into text"), "Give another value with ??, such as ${name ?? \"\"}")
             }
             t => {
                 let s = self.show(&t);
-                self.fail(span, format!("แปลง {s} เป็นข้อความไม่ได้"))
+                self.fail(span, format!("{s} cannot be turned into text"))
             }
         }
     }
@@ -1288,7 +1288,7 @@ impl<'a> Compiler<'a> {
         // written from right to left is not dealt with yet.
         let left = |c: char| matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}');
         if s.chars().any(left) {
-            self.warn(span, "ยังไม่รองรับภาษาที่เขียนจากขวาไปซ้าย ลำดับคำจะผิด", None);
+            self.warn(span, "Languages written from right to left are not supported yet, so the words will be in the wrong order", None);
         }
     }
 }

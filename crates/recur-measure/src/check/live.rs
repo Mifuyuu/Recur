@@ -59,7 +59,7 @@ pub fn check(c: &mut Check, from: &Path) {
             wait(&|| lines().len() > before, 5);
             let l = lines().get(before).cloned().unwrap_or_default();
             if l.starts_with(starts) {
-                took.extend(l.split("เห็นผลใน ").nth(1).and_then(|r| r.split(' ').next()?.parse::<u32>().ok()));
+                took.extend(l.split("on screen ").nth(1).and_then(|r| r.split(' ').next()?.parse::<u32>().ok()));
             }
             // Not in step with the program's own rhythm.
             sleep(Duration::from_millis(60 + (i as u64 * 37) % 50));
@@ -68,7 +68,7 @@ pub fn check(c: &mut Check, from: &Path) {
         took
     };
     let css = save("app.css", "CSS", &|old, i| format!("{old}\n.title {{ letter-spacing: {}px; }}\n", (i + 1) as f32 / 10.0));
-    let code = save("App.tsx", "โค้ด", &|old, i| old.replace("เริ่มใหม่", &format!("เริ่มใหม่ {}", i + 1)));
+    let code = save("App.tsx", "Code", &|old, i| old.replace("เริ่มใหม่", &format!("เริ่มใหม่ {}", i + 1)));
     for (name, t) in [(" CSS ", &css), ("โค้ด", &code)] {
         c.is(&format!("แก้{name}แล้วแอปที่เปิดอยู่เปลี่ยนตาม"), t.len() == TIMES, format!("{} จาก {TIMES} ครั้ง: {:?}", t.len(), lines().last()));
         if !t.is_empty() {

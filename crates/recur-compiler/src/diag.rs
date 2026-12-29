@@ -31,14 +31,14 @@ impl Diag {
         let source = std::fs::read_to_string(&self.file).unwrap_or_default();
         let (line, _) = self.position(source.trim_start_matches('\u{feff}'));
         let full = crate::full_path(base).unwrap_or(base.to_path_buf());
-        format!("{} บรรทัด {line}: {}", self.file.strip_prefix(&full).or(self.file.strip_prefix(base)).unwrap_or(&self.file).display(), self.message)
+        format!("{} line {line}: {}", self.file.strip_prefix(&full).or(self.file.strip_prefix(base)).unwrap_or(&self.file).display(), self.message)
     }
 
     pub fn render(&self, source: &str, base: &Path) -> String {
         let (line, col) = self.position(source);
         let text = source.lines().nth(line - 1).unwrap_or("");
         let name = self.file.strip_prefix(base).unwrap_or(&self.file).display();
-        let kind = if self.level == Level::Error { "ผิดพลาด" } else { "คำเตือน" };
+        let kind = if self.level == Level::Error { "error" } else { "warning" };
         let mut out = format!("{kind}: {}\n  --> {name}:{line}:{col}\n", self.message);
         if !text.trim().is_empty() {
             let gutter = line.to_string();
@@ -51,7 +51,7 @@ impl Diag {
             out += &format!(" {pad} |\n {gutter} | {text}\n {pad} | {lead}{marks}\n");
         }
         if let Some(h) = &self.hint {
-            out += &format!("  แนะนำ: {h}\n");
+            out += &format!("  help: {h}\n");
         }
         out
     }

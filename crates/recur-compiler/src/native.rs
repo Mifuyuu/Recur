@@ -127,9 +127,9 @@ impl<'a> Compiler<'a> {
     fn need(&mut self, permission: &str, what: &str, span: Span) {
         self.native.used.insert(permission.into());
         if !self.native.permissions.iter().any(|p| p == permission) {
-            self.report(span, format!("{what} ต้องมีสิทธิ์ {permission}"), Some(format!("เติม \"permissions\": [\"{permission}\"] ใน recur.json ถ้าต้องการให้แอปทำสิ่งนี้ได้")));
+            self.report(span, format!("{what} needs the permission {permission}"), Some(format!("Add \"permissions\": [\"{permission}\"] to recur.json if the app should be able to do this")));
         } else if permission.starts_with("files:") && !self.native.has_id {
-            self.report(span, "แอปที่เก็บไฟล์ต้องมี id ใน recur.json", Some("เช่น \"id\": \"my-notes\" ชื่อนี้คือโฟลเดอร์เก็บข้อมูล จึงไม่ควรเปลี่ยนทีหลัง".into()));
+            self.report(span, "An app that keeps files needs an id in recur.json", Some("Such as \"id\": \"my-notes\". It names the folder that holds the app's data, so do not change it later".into()));
         }
     }
 
@@ -144,7 +144,7 @@ impl<'a> Compiler<'a> {
                     return Ok(());
                 }
                 if !json && self.holds_itself(*i) {
-                    return self.fail_hint(span, "ส่งชนิดที่มีตัวเองอยู่ข้างในให้คำสั่ง Rust ไม่ได้", "ใช้รายการแทน เช่น children: Node[]");
+                    return self.fail_hint(span, "A type that contains itself cannot be sent to a Rust command", "Use a list instead, such as children: Node[]");
                 }
                 for (_, t) in self.objects[*i].fields.clone() {
                     self.portable(&t, json, span)?;
@@ -153,7 +153,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {
                 let s = self.show(t);
-                self.fail_hint(span, format!("ใช้ {s} ตรงนี้ไม่ได้"), "ใช้ได้: number, string, boolean, รายการ และ { ... } ของสิ่งเหล่านี้")
+                self.fail_hint(span, format!("{s} cannot be used here"), "Available: number, string, boolean, and lists and { ... } of these")
             }
         }
     }
@@ -174,17 +174,17 @@ impl<'a> Compiler<'a> {
         if let Some(e) = arg {
             let names: Vec<&str> = extra.iter().copied().chain(known.iter().map(|k| k.0)).collect();
             let Expression::ObjectExpression(o) = e.without_parentheses() else {
-                return self.fail_hint(e.span(), format!("ตัวสุดท้ายของ {name} ต้องเป็น {{ ... }}"), format!("ใส่ได้: {}", names.join(", ")));
+                return self.fail_hint(e.span(), format!("The last value of {name} must be {{ ... }}"), format!("It can have: {}", names.join(", ")));
             };
             for p in &o.properties {
-                let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "ยังไม่รองรับ ... ตรงนี้") };
+                let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "... is not supported here yet") };
                 if p.computed || p.method || p.kind != PropertyKind::Init {
-                    return self.fail_hint(p.span, "เขียนแบบ ชื่อ: ฟังก์ชัน", "เช่น onDone: () => setSaved(true)");
+                    return self.fail_hint(p.span, "Write it as name: function", "Such as onDone: () => setSaved(true)");
                 }
                 let key = crate::types::key_name(&p.key).unwrap_or_default();
                 let Some(i) = names.iter().position(|n| *n == key) else {
-                    let near = closest(&key, names.iter().copied()).map(|k| format!("หมายถึง {k} หรือเปล่า")).unwrap_or(format!("ใส่ได้: {}", names.join(", ")));
-                    return self.fail_hint(p.key.span(), format!("{name} ไม่มี {key}"), near);
+                    let near = closest(&key, names.iter().copied()).map(|k| format!("Did you mean {k}?")).unwrap_or(format!("It can have: {}", names.join(", ")));
+                    return self.fail_hint(p.key.span(), format!("{name} has no {key}"), near);
                 };
                 let Some(i) = i.checked_sub(extra.len()) else {
                     settings.push((extra[i], &p.value));
@@ -217,7 +217,7 @@ impl<'a> Compiler<'a> {
             }
             self.native.promised = Some((l, t));
         } else if !has_error {
-            self.warn(call, format!("{name} นี้ไม่มี onError ถ้าทำไม่สำเร็จ คนใช้แอปจะไม่รู้"), Some("เติม onError: (e) => ... แล้วแสดง e.message"));
+            self.warn(call, format!("This {name} has no onError, so people using the app will not know if it fails"), Some("Add onError: (e) => ... and show e.message"));
         }
         Ok((out, settings))
     }
@@ -229,16 +229,16 @@ impl<'a> Compiler<'a> {
         let (need, usage) = match name {
             "openFile" => (0, "openFile({ types: [\".txt\"], onDone: (file, text) => ..., onError: (e) => ... })"),
             "saveFile" => (2, "saveFile(file, text, { onDone: () => ..., onError: (e) => ... })"),
-            _ => (2, "saveFileAs(\"ชื่อที่แนะนำ.txt\", text, { onDone: (file) => ..., onError: (e) => ... })"),
+            _ => (2, "saveFileAs(\"suggested-name.txt\", text, { onDone: (file) => ..., onError: (e) => ... })"),
         };
         if args.len() < need || args.len() > need + 1 {
-            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+            return self.fail_hint(c.span, format!("{name} expects {need} to {} values, but got {}", need + 1, args.len()), format!("Write {usage}"));
         }
         let mut lets = String::new();
         if need > 0 {
             if let (Expression::StringLiteral(s), "saveFileAs") = (args[0].without_parentheses(), name) {
                 if s.value.as_str().map_or(true, |s| !recur_native::name::check(s).is_ok_and(|p| p.len() == 1)) {
-                    return self.fail_hint(args[0].span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใส่แค่ชื่อ เช่น \"note.txt\" ผู้ใช้จะเลือกโฟลเดอร์เอง");
+                    return self.fail_hint(args[0].span(), "This file name cannot be used", "Give only a name, such as \"note.txt\". The person using the app chooses the folder");
                 }
             }
             let first = self.expr_as(args[0], &if name == "saveFile" { Ty::File } else { Ty::Str })?;
@@ -255,12 +255,12 @@ impl<'a> Compiler<'a> {
                 overwrite = self.expr_as(v, &Ty::Bool)?;
                 continue;
             }
-            let like = "เช่น types: [\".txt\", \".md\"]";
-            let Expression::ArrayExpression(a) = v.without_parentheses() else { return self.fail_hint(v.span(), "types ต้องเป็นรายการของนามสกุลไฟล์", like) };
+            let like = "Such as types: [\".txt\", \".md\"]";
+            let Expression::ArrayExpression(a) = v.without_parentheses() else { return self.fail_hint(v.span(), "types must be a list of file extensions", like) };
             for x in &a.elements {
                 match x.as_expression().map(|x| x.without_parentheses()) {
                     Some(Expression::StringLiteral(s)) if s.value.as_str().is_some_and(recur_native::dialog::is_type) => types.push(s.value.as_str().unwrap().to_string()),
-                    _ => return self.fail_hint(x.span(), "นามสกุลไฟล์ต้องเขียนตรง ๆ และขึ้นต้นด้วยจุด", like),
+                    _ => return self.fail_hint(x.span(), "A file extension must be written right here and start with a dot", like),
                 }
             }
         }
@@ -292,7 +292,7 @@ impl<'a> Compiler<'a> {
         let (start, all) = self.known_start(e, self.module, 0);
         if let Some(n) = start.strip_prefix(recur_native::pictures::OWN) {
             if all && recur_native::name::check(n).is_err() {
-                return self.fail_hint(e.span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "หลัง app: คือชื่อไฟล์ในโฟลเดอร์ของแอป เช่น \"app:photos/cat.jpg\"");
+                return self.fail_hint(e.span(), "This file name cannot be used", "After app: comes the name of a file in the app's folder, such as \"app:photos/cat.jpg\"");
             }
             self.native.pictures = true;
             self.need("files:read", name, head);
@@ -304,7 +304,7 @@ impl<'a> Compiler<'a> {
             return self.place(name, e, head);
         }
         if all {
-            return self.fail_hint(e.span(), "src ต้องเป็นรูปที่ import มา หรือที่อยู่เว็บเต็ม ๆ", "ไฟล์ในโฟลเดอร์แอปเขียน import photo from \"./photo.png\" แล้วใช้ src={photo} ส่วนรูปจากเน็ตขึ้นต้นด้วย https://");
+            return self.fail_hint(e.span(), "src must be an imported image or a full web address", "For a file in the app folder, write import photo from \"./photo.png\" and use src={photo}. An image from the web starts with https://");
         }
         self.native.unknown_picture = true;
         Ok(())
@@ -315,17 +315,17 @@ impl<'a> Compiler<'a> {
         use recur_native::net::address::{can_declare, Address};
         if let Some(n) = text.strip_prefix(recur_native::pictures::OWN) {
             if recur_native::name::check(n).is_err() {
-                return self.fail_hint(span, "ใช้ชื่อไฟล์นี้ไม่ได้", "หลัง app: คือชื่อไฟล์ในโฟลเดอร์ของแอป เช่น \"app:photos/cat.jpg\"");
+                return self.fail_hint(span, "This file name cannot be used", "After app: comes the name of a file in the app's folder, such as \"app:photos/cat.jpg\"");
             }
             self.native.pictures = true;
             self.need("files:read", "<img>", span);
             return Ok(());
         }
         if !text.contains("://") {
-            return self.fail_hint(span, "src ต้องเป็นรูปที่ import มา หรือที่อยู่เว็บเต็ม ๆ", "ไฟล์ในโฟลเดอร์แอปเขียน import photo from \"./photo.png\" แล้วใช้ src={photo} ส่วนรูปจากเน็ตขึ้นต้นด้วย https://");
+            return self.fail_hint(span, "src must be an imported image or a full web address", "For a file in the app folder, write import photo from \"./photo.png\" and use src={photo}. An image from the web starts with https://");
         }
         let o = Address::parse(text).map(|a| a.origin()).filter(|o| can_declare(o));
-        let Some(o) = o else { return self.fail_hint(span, "ที่อยู่รูปนี้ใช้ไม่ได้", "ต้องเริ่มด้วย https:// ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น") };
+        let Some(o) = o else { return self.fail_hint(span, "This image address cannot be used", "It must start with https://. http:// works only with localhost and 127.0.0.1") };
         (self.native.pictures, self.native.network) = (true, true);
         self.need(&format!("network:{o}"), "<img>", span);
         Ok(())
@@ -338,7 +338,7 @@ impl<'a> Compiler<'a> {
         let open = name == "openImage";
         let (need, usage) = if open { (0, "openImage({ onDone: (image) => setPhoto(image.src), onError: (e) => ... })") } else { (2, "keepImage(image.src, \"photos/1.jpg\", { onDone: (src) => ..., onError: (e) => ... })") };
         if args.len() < need || args.len() > need + 1 {
-            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+            return self.fail_hint(c.span, format!("{name} expects {need} to {} values, but got {}", need + 1, args.len()), format!("Write {usage}"));
         }
         let error = self.error_type();
         let (st, fail) = (self.frame.st, self.fail_code("fail"));
@@ -358,12 +358,12 @@ impl<'a> Compiler<'a> {
         self.need("files:write", name, head);
         self.need("files:read", name, head);
         if self.built_in(args[0]) {
-            return self.fail_hint(args[0].span(), "รูปนี้ติดมากับแอปอยู่แล้ว ไม่ต้องเก็บ", "keepImage ใช้กับรูปที่ผู้ใช้เลือกหรือรูปจากเน็ต");
+            return self.fail_hint(args[0].span(), "This image is already part of the app and does not need to be kept", "keepImage is for images that people pick or that come from the web");
         }
         self.picture_source(name, args[0], head)?;
         if let Expression::StringLiteral(s) = args[1].without_parentheses() {
             if s.value.as_str().map_or(true, |s| recur_native::name::check(s).is_err()) {
-                return self.fail_hint(args[1].span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใช้ชื่อในโฟลเดอร์ของแอป เช่น \"photos/1.jpg\" ไม่มี .. และไม่ขึ้นต้นด้วย /");
+                return self.fail_hint(args[1].span(), "This file name cannot be used", "Use a name in the app's folder, such as \"photos/1.jpg\", without .. and not starting with /");
             }
         }
         let (src, file) = (self.expr_as(args[0], &Ty::Str)?, self.expr_as(args[1], &Ty::Str)?);
@@ -382,12 +382,12 @@ impl<'a> Compiler<'a> {
         (self.native.update, self.native.network) = (true, true);
         let head = Span::new(c.span.start, c.callee.span().end);
         if !self.native.has_update {
-            self.report(head, format!("{name} ต้องมี update ใน recur.json"), Some("เช่น \"update\": { \"address\": \"https://example.com/my-app/update.txt\", \"key\": \"...\" } วิธีทำกุญแจอยู่ใน docs/th/UPDATE.md".into()));
+            self.report(head, format!("{name} needs update in recur.json"), Some("Such as \"update\": { \"address\": \"https://example.com/my-app/update.txt\", \"key\": \"...\" }. How to make a key is in docs/UPDATE.md".into()));
         }
         let check = name == "checkUpdate";
         let usage = if check { "checkUpdate({ onDone: (update) => ..., onError: (e) => ... })" } else { "installUpdate({ onProgress: (part) => ..., onError: (e) => ... })" };
         if args.len() > 1 {
-            return self.fail_hint(c.span, format!("{name} ต้องการ 0 ถึง 1 ค่า แต่ส่งมา {}", args.len()), format!("เขียนแบบ {usage}"));
+            return self.fail_hint(c.span, format!("{name} expects 0 to 1 values, but got {}", args.len()), format!("Write {usage}"));
         }
         let error = self.error_type();
         let (st, fail) = (self.frame.st, self.fail_code("fail"));
@@ -409,7 +409,7 @@ impl<'a> Compiler<'a> {
     }
     pub fn app_version(&mut self, span: Span) -> R<(String, Ty)> {
         if self.native.version.is_empty() {
-            return self.fail_hint(span, "appVersion ต้องมี version ใน recur.json", "เช่น \"version\": \"1.0.0\"");
+            return self.fail_hint(span, "appVersion needs version in recur.json", "Such as \"version\": \"1.0.0\"");
         }
         Ok((format!("Str::Static({:?})", self.native.version), Ty::Str))
     }
@@ -454,25 +454,25 @@ impl<'a> Compiler<'a> {
     fn place(&mut self, name: &str, e: &'a Expression<'a>, head: Span) -> R<()> {
         use recur_native::net::address::{can_declare, Address};
         let (start, all) = self.known_start(e, self.module, 0);
-        let like = "เช่น \"https://api.example.com/v1/cities\"";
+        let like = "such as \"https://api.example.com/v1/cities\"";
         let server = start.split_once("://").map(|(_, r)| r);
         let known = all || server.is_some_and(|r| r.contains(['/', '?', '#']));
         if known {
-            let Some(a) = Address::parse(&start) else { return self.fail_hint(e.span(), "ที่อยู่นี้ใช้ไม่ได้", format!("ต้องเริ่มด้วย https:// {like} ไม่มีชื่อผู้ใช้หน้า @ และชื่อเซิร์ฟเวอร์เป็นตัวอังกฤษ")) };
+            let Some(a) = Address::parse(&start) else { return self.fail_hint(e.span(), "This address cannot be used", format!("It must start with https://, {like}, with no user name before an @, and the server name must be in English letters")) };
             let o = a.origin();
             if !can_declare(&o) {
-                return self.fail_hint(e.span(), format!("ใช้ http:// กับ {} ไม่ได้ เพราะคนอื่นอ่านและแก้ข้อมูลระหว่างทางได้", a.host), "ใช้ https:// ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น");
+                return self.fail_hint(e.span(), format!("http:// cannot be used with {}, because others could read and change the data on its way", a.host), "Use https://. http:// works only with localhost and 127.0.0.1");
             }
             self.need(&format!("network:{o}"), name, head);
             return Ok(());
         }
         if server.is_some_and(|r| !r.is_empty()) {
-            return self.fail_hint(e.span(), "ชื่อเซิร์ฟเวอร์ต้องเขียนให้จบ แล้วตามด้วย / ก่อนค่าที่เปลี่ยนได้", "เช่น `https://api.example.com/${path}` ถ้าไม่มี / ค่าที่ตามมาจะเปลี่ยนชื่อเซิร์ฟเวอร์ได้");
+            return self.fail_hint(e.span(), "The server name must be complete and followed by / before any value that can change", "Such as `https://api.example.com/${path}`. Without the /, the value after it could change which server is used");
         }
         // Nothing is known, so any declared place may be meant.
         let places: Vec<String> = self.native.permissions.iter().filter(|p| p.starts_with("network:")).cloned().collect();
         if places.is_empty() {
-            self.report(head, format!("{name} ต้องมีสิทธิ์ network: ตามด้วยที่อยู่ของเซิร์ฟเวอร์"), Some("เติม \"permissions\": [\"network:https://api.example.com\"] ใน recur.json".into()));
+            self.report(head, format!("{name} needs the permission network: followed by the address of the server"), Some("Add \"permissions\": [\"network:https://api.example.com\"] to recur.json".into()));
         }
         self.native.used.extend(places);
         Ok(())
@@ -482,9 +482,9 @@ impl<'a> Compiler<'a> {
     fn fetch(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         self.native.network = true;
         let head = Span::new(c.span.start, c.callee.span().end);
-        let usage = if name == "fetchJson" { "fetchJson<ชนิด>(\"https://...\", { onDone: (data) => ..., onError: (e) => ... })" } else { "fetchText(\"https://...\", { onDone: (text) => ..., onError: (e) => ... })" };
+        let usage = if name == "fetchJson" { "fetchJson<Type>(\"https://...\", { onDone: (data) => ..., onError: (e) => ... })" } else { "fetchText(\"https://...\", { onDone: (text) => ..., onError: (e) => ... })" };
         if args.is_empty() || args.len() > 2 {
-            return self.fail_hint(c.span, format!("{name} ต้องการ 1 ถึง 2 ค่า แต่ส่งมา {}", args.len()), format!("เขียนแบบ {usage}"));
+            return self.fail_hint(c.span, format!("{name} expects 1 to 2 values, but got {}", args.len()), format!("Write {usage}"));
         }
         self.place(name, args[0], head)?;
         let address = self.expr_as(args[0], &Ty::Str)?;
@@ -494,7 +494,7 @@ impl<'a> Compiler<'a> {
                 self.portable(&ty, true, span)?;
                 ty
             }
-            ("fetchJson", _) => return self.fail_hint(head, "fetchJson ต้องบอกชนิดของข้อมูลที่จะได้", "เช่น fetchJson<City[]>(\"https://...\", ...) ใส่เฉพาะฟิลด์ที่ใช้ก็พอ"),
+            ("fetchJson", _) => return self.fail_hint(head, "fetchJson needs the type of the data it will get", "Such as fetchJson<City[]>(\"https://...\", ...). Only the fields you use are needed"),
             _ => Ty::Str,
         };
         let (error, reply) = (self.error_type(), self.reply_type());
@@ -507,26 +507,26 @@ impl<'a> Compiler<'a> {
                     let known = match v.without_parentheses() { Expression::StringLiteral(s) => recur_native::net::METHODS.into_iter().find(|m| s.value == **m), _ => None };
                     method = Some(known);
                     if known.is_none() {
-                        return self.fail_hint(v.span(), "method ต้องเขียนตรง ๆ เป็นตัวใหญ่", format!("ใช้ได้: {}", recur_native::net::METHODS.join(", ")));
+                        return self.fail_hint(v.span(), "method must be written right here in capital letters", format!("Available: {}", recur_native::net::METHODS.join(", ")));
                     }
                 }
                 "headers" => {
-                    let like = "เช่น headers: { \"X-Api-Key\": key }";
-                    let Expression::ObjectExpression(o) = v.without_parentheses() else { return self.fail_hint(v.span(), "headers ต้องเป็น { ... } เขียนไว้ตรงนี้เลย", like) };
+                    let like = "Such as headers: { \"X-Api-Key\": key }";
+                    let Expression::ObjectExpression(o) = v.without_parentheses() else { return self.fail_hint(v.span(), "headers must be { ... } written right here", like) };
                     for p in &o.properties {
-                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail_hint(p.span(), "ยังไม่รองรับ ... ใน headers", like) };
+                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail_hint(p.span(), "... in headers is not supported yet", like) };
                         let n = match &p.key {
                             PropertyKey::StaticIdentifier(i) if !p.computed => i.name.to_string(),
                             PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
-                            _ => return self.fail_hint(p.key.span(), "ชื่อใน headers ต้องเขียนตรง ๆ", like),
+                            _ => return self.fail_hint(p.key.span(), "The names in headers must be written right here", like),
                         };
                         if !recur_native::net::header_ok(&n) {
-                            return self.fail_hint(p.key.span(), format!("ตั้ง {n:?} ใน headers ไม่ได้"), "ชื่อใช้ a-z, 0-9 และ - ส่วนที่บอกวิธีเชื่อมต่อ เช่น Host และ Content-Length Recur ใส่ให้เอง");
+                            return self.fail_hint(p.key.span(), format!("{n:?} cannot be set in headers"), "Names can have a-z, 0-9 and -. Recur sets the ones about the connection itself, such as Host and Content-Length");
                         }
                         headers += &format!("({n:?}, {}), ", self.expr_as(&p.value, &Ty::Str)?);
                     }
                 }
-                "json" | "text" if body.is_some() => return self.fail(v.span(), "ใส่ได้อย่างเดียว: json หรือ text"),
+                "json" | "text" if body.is_some() => return self.fail(v.span(), "Only one of these can be used: json or text"),
                 "json" => {
                     let (code, t) = self.expr(v, None)?;
                     let code = if t == Ty::EmptyArray { "Rc::new(Vec::<f64>::new())".into() } else { self.portable(&t, true, v.span())?; code };
@@ -537,7 +537,7 @@ impl<'a> Compiler<'a> {
             }
         }
         if body.is_some() && matches!(method, None | Some(Some("GET"))) {
-            return self.fail_hint(head, "คำขอที่ส่งข้อมูลไปด้วยต้องบอก method ที่ไม่ใช่ GET", "เช่น method: \"POST\"");
+            return self.fail_hint(head, "A request that sends data needs a method other than GET", "Such as method: \"POST\"");
         }
         let method = method.flatten().unwrap_or("GET");
         let body = body.map_or("None".into(), |b| format!("Some({b})"));
@@ -579,26 +579,26 @@ impl<'a> Compiler<'a> {
     }
     fn native_job(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         if name == "command" {
-            return self.fail_hint(c.span, "ประกาศคำสั่ง native ได้เฉพาะนอกฟังก์ชัน", "เช่น export const countWords = command<{ text: string }, number>(\"words.count\")");
+            return self.fail_hint(c.span, "Native commands can only be declared outside of functions", "Such as export const countWords = command<{ text: string }, number>(\"words.count\")");
         }
         if matches!(name, "noTask" | "noFile" | "appVersion") {
-            return self.fail(c.span, format!("{name} เป็นค่า ไม่ใช่ฟังก์ชัน"));
+            return self.fail(c.span, format!("{name} is a value, not a function"));
         }
         if self.frame.drawing {
-            return self.fail_hint(c.span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้"), "เรียกใน useEffect หรือในปุ่ม");
+            return self.fail_hint(c.span, format!("{name} cannot be called while rendering"), "Call it in useEffect or in a button");
         }
         if name == "startTask" {
             return self.start_task(c, args);
         }
         if let Some(which) = ["minimizeWindow", "maximizeWindow", "closeWindow"].iter().position(|n| *n == name) {
             if !args.is_empty() {
-                return self.fail(c.span, format!("{name} ไม่รับค่า"));
+                return self.fail(c.span, format!("{name} takes no values"));
             }
             self.closes |= which == 2;
             return Ok((format!("{}.ask_window({}f64)", self.frame.st, which + 1), Ty::Void));
         }
         if name == "setTheme" {
-            let like = "เขียนแบบ setTheme(\"dark\"), setTheme(\"light\") หรือ setTheme(\"system\")";
+            let like = "Write setTheme(\"dark\"), setTheme(\"light\") or setTheme(\"system\")";
             let [t] = args else { return self.fail(c.span, like) };
             if let Expression::StringLiteral(s) = t.without_parentheses() {
                 if !matches!(s.value.as_str(), Some("dark" | "light" | "system")) {
@@ -626,22 +626,22 @@ impl<'a> Compiler<'a> {
         let head = Span::new(c.span.start, c.callee.span().end);
         self.need(if matches!(name, "loadData" | "readText" | "listFiles") { "files:read" } else { "files:write" }, name, head);
         let (need, usage) = match name {
-            "loadData" => (1, "loadData<ชนิด>(\"ชื่อไฟล์.json\", { onDone: (data) => ..., onError: (e) => ... })"),
-            "saveData" => (2, "saveData(\"ชื่อไฟล์.json\", data, { onDone: () => ..., onError: (e) => ... })"),
-            "readText" => (1, "readText(\"ชื่อไฟล์.txt\", { onDone: (text) => ..., onError: (e) => ... })"),
-            "writeText" => (2, "writeText(\"ชื่อไฟล์.txt\", text, { onDone: () => ..., onError: (e) => ... })"),
-            "deleteFile" => (1, "deleteFile(\"ชื่อไฟล์\", { onDone: () => ..., onError: (e) => ... })"),
+            "loadData" => (1, "loadData<Type>(\"file-name.json\", { onDone: (data) => ..., onError: (e) => ... })"),
+            "saveData" => (2, "saveData(\"file-name.json\", data, { onDone: () => ..., onError: (e) => ... })"),
+            "readText" => (1, "readText(\"file-name.txt\", { onDone: (text) => ..., onError: (e) => ... })"),
+            "writeText" => (2, "writeText(\"file-name.txt\", text, { onDone: () => ..., onError: (e) => ... })"),
+            "deleteFile" => (1, "deleteFile(\"file-name\", { onDone: () => ..., onError: (e) => ... })"),
             _ => (0, "listFiles({ onDone: (names) => ..., onError: (e) => ... })"),
         };
         if args.len() < need || args.len() > need + 1 {
-            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+            return self.fail_hint(c.span, format!("{name} expects {need} to {} values, but got {}", need + 1, args.len()), format!("Write {usage}"));
         }
         let file = match args.first().filter(|_| need > 0) {
             Some(a) => {
                 // A name that can never work is better said now than when somebody runs the app.
                 if let Expression::StringLiteral(s) = a.without_parentheses() {
                     if s.value.as_str().map_or(true, |s| recur_native::name::check(s).is_err()) {
-                        return self.fail_hint(a.span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใช้ชื่อในโฟลเดอร์ของแอป เช่น \"notes/today.txt\" ไม่มี .. ไม่ขึ้นต้นด้วย / และไม่มี \\ : * ? \" < > |");
+                        return self.fail_hint(a.span(), "This file name cannot be used", "Use a name in the app's folder, such as \"notes/today.txt\", without .., not starting with / and without \\ : * ? \" < > |");
                     }
                 }
                 self.expr_as(a, &Ty::Str)?
@@ -659,7 +659,7 @@ impl<'a> Compiler<'a> {
                         self.portable(&ty, true, span)?;
                         ty
                     }
-                    _ => return self.fail_hint(head, "loadData ต้องบอกชนิดของข้อมูล", "เช่น loadData<Todo[]>(\"todos.json\", ...)"),
+                    _ => return self.fail_hint(head, "loadData needs the type of the data", "Such as loadData<Todo[]>(\"todos.json\", ...)"),
                 };
                 done = vec![t, info.clone()];
             }
@@ -703,21 +703,21 @@ impl<'a> Compiler<'a> {
 
     /// `showMenu([{ label, onSelect, disabled }, "line", ...])`
     fn show_menu(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
-        let usage = "เขียนแบบ showMenu([{ label: \"ลบ\", onSelect: () => remove(id) }, \"line\", { label: \"แก้\", onSelect: ..., disabled: locked }])";
+        let usage = "Write showMenu([{ label: \"Delete\", onSelect: () => remove(id) }, \"line\", { label: \"Edit\", onSelect: ..., disabled: locked }])";
         let [Expression::ArrayExpression(a)] = args.iter().map(|a| a.without_parentheses()).collect::<Vec<_>>()[..] else {
-            return self.fail_hint(c.span, "showMenu ต้องการรายการหนึ่งรายการ เขียนไว้ตรงนี้เลย", usage);
+            return self.fail_hint(c.span, "showMenu needs one list, written right here", usage);
         };
         let mut items = Vec::new();
         for x in &a.elements {
-            let Some(x) = x.as_expression() else { return self.fail_hint(x.span(), "ยังไม่รองรับ ... ใน showMenu", usage) };
+            let Some(x) = x.as_expression() else { return self.fail_hint(x.span(), "... in showMenu is not supported yet", usage) };
             match x.without_parentheses() {
                 Expression::StringLiteral(s) if s.value == "line" => items.push("MenuItem::LINE".to_string()),
                 Expression::ObjectExpression(o) => {
                     let (mut label, mut run, mut off) = (None, "None".to_string(), "false".to_string());
                     for p in &o.properties {
-                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "ยังไม่รองรับ ... ตรงนี้") };
+                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "... is not supported here yet") };
                         if p.computed || p.method || p.kind != PropertyKind::Init {
-                            return self.fail_hint(p.span, "เขียนแบบ ชื่อ: ค่า", usage);
+                            return self.fail_hint(p.span, "Write it as name: value", usage);
                         }
                         match crate::types::key_name(&p.key).unwrap_or_default().as_str() {
                             "label" => label = Some(self.expr_as(&p.value, &Ty::Str)?),
@@ -727,16 +727,16 @@ impl<'a> Compiler<'a> {
                                 let (f, rt) = (self.expr_as(&p.value, &t)?, self.rust(&t));
                                 run = format!("{{ let f: {rt} = {f}; Some(f) }}");
                             }
-                            k => return self.fail_hint(p.key.span(), format!("รายการในเมนูไม่มี {k}"), "ใส่ได้: label, onSelect และ disabled"),
+                            k => return self.fail_hint(p.key.span(), format!("An item in a menu has no {k}"), "It can have: label, onSelect and disabled"),
                         }
                     }
-                    let Some(label) = label else { return self.fail_hint(o.span, "รายการในเมนูต้องมี label", usage) };
+                    let Some(label) = label else { return self.fail_hint(o.span, "An item in a menu needs a label", usage) };
                     if run == "None" {
-                        self.warn(o.span, "รายการนี้ไม่มี onSelect จะกดไม่ได้", None);
+                        self.warn(o.span, "This item has no onSelect, so it cannot be chosen", None);
                     }
                     items.push(format!("MenuItem {{ label: {label}, disabled: {off}, run: {run} }}"));
                 }
-                x => return self.fail_hint(x.span(), "แต่ละรายการต้องเป็น { ... } หรือ \"line\"", usage),
+                x => return self.fail_hint(x.span(), "Each item must be { ... } or \"line\"", usage),
             }
         }
         Ok((format!("{{ let items = vec![{}]; {}.show_menu(items) }}", items.join(", "), self.frame.st), Ty::Void))
@@ -746,14 +746,14 @@ impl<'a> Compiler<'a> {
 
     /// `const x = command<In, Out, Event>("name")`
     pub fn command(&mut self, _name: &str, c: &'a CallExpression<'a>) -> R<Sig> {
-        let usage = "เช่น command<{ text: string }, { words: number }>(\"words.count\") ชนิดแรกคือข้อมูลเข้า ชนิดที่สองคือผล ชนิดที่สามคือ event ถ้ามี";
-        let [Argument::StringLiteral(n)] = &c.arguments[..] else { return self.fail_hint(c.span, "command ต้องมีชื่อคำสั่งหนึ่งชื่อ", usage) };
+        let usage = "Such as command<{ text: string }, { words: number }>(\"words.count\"). The first type is what goes in, the second is the result, and the third is the event, if there is one";
+        let [Argument::StringLiteral(n)] = &c.arguments[..] else { return self.fail_hint(c.span, "command needs the name of one command", usage) };
         let name = n.value.as_str().unwrap_or("").to_string();
         if !command_name(&name) {
-            return self.fail_hint(n.span, format!("ชื่อคำสั่ง {name:?} ใช้ไม่ได้"), "ใช้ตัวเล็ก a-z และ 0-9 คั่นด้วยจุด เช่น \"words.count\"");
+            return self.fail_hint(n.span, format!("The command name {name:?} cannot be used"), "Use lowercase a-z and 0-9 separated by dots, such as \"words.count\"");
         }
         let Some(types) = c.type_arguments.as_ref().map(|t| &t.params[..]).filter(|t| matches!(t.len(), 2 | 3)) else {
-            return self.fail_hint(c.span, "command ต้องบอกชนิดของข้อมูลเข้าและผล", usage);
+            return self.fail_hint(c.span, "command needs the types of what goes in and of the result", usage);
         };
         let mut t = Vec::new();
         for (i, x) in types.iter().enumerate() {
@@ -764,9 +764,9 @@ impl<'a> Compiler<'a> {
             t.push(ty);
         }
         if self.native.commands.iter().any(|x| rust_name(&x.name) == rust_name(&name)) {
-            return self.fail(n.span, format!("มีคำสั่ง {name} อยู่แล้ว"));
+            return self.fail(n.span, format!("There is already a command {name}"));
         }
-        self.need(&format!("command:{name}"), &format!("คำสั่ง {name}"), n.span);
+        self.need(&format!("command:{name}"), &format!("The command {name}"), n.span);
         // Say what the Rust side has to look like, before Rust itself does.
         let f = rust_name(&name);
         let code = std::fs::read_to_string(&self.native.code).unwrap_or_default();
@@ -774,8 +774,8 @@ impl<'a> Compiler<'a> {
             let p = type_name(&name);
             return self.fail_hint(
                 n.span,
-                format!("ไม่พบ pub fn {f} ในไฟล์ native/mod.rs ของแอป"),
-                format!("เพิ่มในไฟล์นั้น:\n    use super::commands::*;\n    pub fn {f}(input: {p}Input, job: &Job<{p}Event>) -> Result<{p}Output, Failure> {{ ... }}"),
+                format!("There is no pub fn {f} in native/mod.rs of the app"),
+                format!("Add this to the file:\n    use super::commands::*;\n    pub fn {f}(input: {p}Input, job: &Job<{p}Event>) -> Result<{p}Output, Failure> {{ ... }}"),
             );
         }
         let event = if t.len() == 3 { t.pop().unwrap() } else { Ty::Void };
@@ -785,18 +785,18 @@ impl<'a> Compiler<'a> {
     }
 
     fn start_task(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
-        let usage = "เขียนแบบ startTask(คำสั่ง, { ข้อมูลเข้า }, { onEvent, onDone, onError })";
+        let usage = "Write startTask(command, { input }, { onEvent, onDone, onError })";
         let (cmd, input, rest) = match args {
             [a, b] => (*a, *b, None),
             [a, b, c] => (*a, *b, Some(c)),
-            _ => return self.fail_hint(c.span, format!("startTask ต้องการ 2 ถึง 3 ค่า แต่ส่งมา {}", args.len()), usage),
+            _ => return self.fail_hint(c.span, format!("startTask expects 2 to 3 values, but got {}", args.len()), usage),
         };
         let g = match cmd.without_parentheses() {
             Expression::Identifier(i) if self.local(&i.name).is_none() => self.global(&i.name),
             _ => None,
         };
         let Some(Sig::Command(n)) = g.map(|g| self.signature(g)).transpose()? else {
-            return self.fail_hint(cmd.span(), "ตัวแรกของ startTask ต้องเป็นคำสั่งที่ประกาศด้วย command", usage);
+            return self.fail_hint(cmd.span(), "The first value of startTask must be a command declared with command", usage);
         };
         let x = &self.native.commands[n];
         let (name, ti, to, te) = (x.name.clone(), x.input.clone(), x.output.clone(), x.event.clone());
@@ -883,12 +883,12 @@ impl<'a> Compiler<'a> {
         }
         if self.native.has_update && !self.native.update {
             let file = self.native.config.clone();
-            self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: "มี update ใน recur.json แต่แอปไม่ได้เรียก checkUpdate หรือ installUpdate".into(), hint: Some("ผู้ใช้จะไม่ได้รุ่นใหม่เอง ดูตัวอย่างใน docs/th/UPDATE.md".into()) });
+            self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: "There is update in recur.json, but the app never calls checkUpdate or installUpdate".into(), hint: Some("People will not get new versions by themselves. There is an example in docs/UPDATE.md".into()) });
         }
         for p in self.native.permissions.clone() {
             if !self.native.used.contains(&p) {
                 let file = self.native.config.clone();
-                self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: format!("แอปขอสิทธิ์ {p} แต่ไม่ได้ใช้"), hint: Some("เอาออกจาก recur.json เพื่อให้แอปทำได้เท่าที่จำเป็น".into()) });
+                self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: format!("The app asks for the permission {p} but does not use it"), hint: Some("Remove it from recur.json, so that the app can do only what it needs to".into()) });
             }
         }
         let mut out = String::new();
@@ -913,7 +913,7 @@ impl<'a> Compiler<'a> {
         if self.native.commands.is_empty() {
             return Ok(out);
         }
-        let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "ไม่พบไฟล์ native/mod.rs ของแอป") };
+        let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "There is no native/mod.rs in the app") };
         let mut types = String::new();
         for &i in &self.native.plain {
             let (o, n) = (&self.objects[i], self.plain_name(i));

@@ -12,16 +12,16 @@ say() { grep -q "$1" "$d/log" || { echo "missing in the log: $1"; cat "$d/log"; 
 file="$d/data/recur-todo.dev/files/todos.json"
 kept() { grep -q "$1" "$file" || { echo "not saved: $1"; cat "$file"; exit 1; }; }
 xdotool type half
-sed -i 's/<h1 /<h1 aria-label="x" /' "$d/app/src/App.tsx"; sleep .4; say โค้ดเปลี่ยน
+sed -i 's/<h1 /<h1 aria-label="x" /' "$d/app/src/App.tsx"; sleep .4; say "Code changed"
 xdotool type done; xdotool key Return; sleep .4
 kept halfdone
 xdotool type gone; xdotool key ctrl+shift+r; sleep .6
 xdotool type after; xdotool key Return; sleep .4
 kept halfdone; kept '"after"'
-sed -i 's/"width": [0-9]*/"width": 640/' "$d/app/recur.json"; sleep .8; say "recur.json เปลี่ยน"
+sed -i 's/"width": [0-9]*/"width": 640/' "$d/app/recur.json"; sleep .8; say "recur.json changed"
 xdotool getwindowgeometry $w | grep -q "Geometry: 640x"
 xdotool type third; xdotool key Return; sleep .4; kept '"third"'
-echo "const x = ;" >> "$d/app/src/App.tsx"; sleep .4; say ผิดพลาด; xdotool getwindowname $w | grep -q "1 จุดที่ต้องแก้"
-sed -i '$d' "$d/app/src/App.tsx"; sleep .4; ! xdotool getwindowname $w | grep -q "จุดที่ต้องแก้"
+echo "const x = ;" >> "$d/app/src/App.tsx"; sleep .4; say "^error"; xdotool getwindowname $w | grep -q "1 to fix"
+sed -i '$d' "$d/app/src/App.tsx"; sleep .4; ! xdotool getwindowname $w | grep -q "to fix"
 if ss -ltnp 2>/dev/null | grep -q "pid=$p,"; then echo "it listens on a port"; exit 1; fi
-echo "recur dev: all as it should be"; grep เห็นผล "$d/log"
+echo "recur dev: all as it should be"; grep "on screen" "$d/log"

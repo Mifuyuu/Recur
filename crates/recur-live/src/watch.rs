@@ -60,7 +60,7 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
             Ok(b) => first = Some(b),
             Err(f) => {
                 print(&f.diags, dir);
-                eprintln!("รอให้แก้ไฟล์ แล้วจะเปิดแอปให้เอง (หยุดด้วย Ctrl+C)");
+                eprintln!("Waiting for the files to be fixed. The app will then open by itself (stop with Ctrl+C)");
                 seen = changed(dir, &[], &seen, &mut || true).ok_or(())?;
             }
         }
@@ -68,8 +68,8 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
     let b = first.unwrap();
     print(&b.output.warnings, dir);
     b.start();
-    println!("เปิดแล้ว แก้ไฟล์ใน {} แล้วบันทึก หน้าต่างจะเปลี่ยนตาม", dir.display());
-    println!("Ctrl+Shift+R ในหน้าต่างของแอป = เริ่มแอปใหม่ (state กลับไปที่ค่าเริ่มต้น)");
+    println!("Open. Edit the files in {} and save, and the window follows", dir.display());
+    println!("Ctrl+Shift+R in the window of the app = start the app again (state goes back to its initial values)");
     let app = b.app;
     let dir = dir.to_path_buf();
     recur_runtime::window::run_live(app, move |door| {
@@ -127,11 +127,11 @@ fn follow(dir: &Path, mut builder: Builder, first: Build, mut seen: Seen, door: 
                 print(&f.diags, dir);
                 broken = true;
                 let n = f.diags.iter().filter(|d| d.level == Level::Error).count();
-                let mut lines = vec![format!("พบ {n} จุดที่ต้องแก้ หน้าจอนี้ยังเป็นแบบก่อนแก้")];
+                let mut lines = vec![format!("Problems to fix: {n}. The window still shows the app from before the change")];
                 for d in f.diags.iter().filter(|d| d.level == Level::Error).take(3) {
                     lines.push(d.short(dir));
                 }
-                let t = format!("[มี {n} จุดที่ต้องแก้] {title}");
+                let t = format!("[{n} to fix] {title}");
                 door.send(Box::new(move |l| {
                     l.session.tell(lines);
                     l.title = Some(t);
@@ -155,17 +155,17 @@ fn show(l: &mut Live, b: &Build, since: Option<SystemTime>, took: Duration, was_
         // Rights, sizes and the like are settled when an app starts.
         b.start();
         l.restart = Some(b.app);
-        "recur.json เปลี่ยน เริ่มแอปใหม่"
+        "recur.json changed, starting the app again"
     } else {
         b.swap(l.session);
-        if b.code_changed { "โค้ดเปลี่ยน" } else { "CSS หรือรูปเปลี่ยน" }
+        if b.code_changed { "Code changed" } else { "CSS or images changed" }
     };
     l.session.tell(TROUBLE.with_borrow_mut(std::mem::take));
     if b.start_over || was_broken {
         l.title = Some(b.app.title.into());
     }
     l.shown = Some(Box::new(move || {
-        let all = since.and_then(|s| s.elapsed().ok()).map_or(String::new(), |t| format!(" เห็นผลใน {:.0} ms หลังบันทึก", t.as_secs_f64() * 1e3));
-        println!("{what}{all} (แปลโค้ด {:.0} ms)", took.as_secs_f64() * 1e3);
+        let all = since.and_then(|s| s.elapsed().ok()).map_or(String::new(), |t| format!(", on screen {:.0} ms after saving", t.as_secs_f64() * 1e3));
+        println!("{what}{all} (compiled in {:.0} ms)", took.as_secs_f64() * 1e3);
     }));
 }

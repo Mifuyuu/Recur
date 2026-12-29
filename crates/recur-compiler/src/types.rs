@@ -227,7 +227,7 @@ impl<'a> Compiler<'a> {
                 TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_) => Ok(Ty::Str),
                 TSLiteral::NumericLiteral(_) | TSLiteral::UnaryExpression(_) => Ok(Ty::Num),
                 TSLiteral::BooleanLiteral(_) => Ok(Ty::Bool),
-                _ => self.fail(span, "ยังไม่รองรับชนิดข้อมูลนี้"),
+                _ => self.fail(span, "This type is not supported yet"),
             },
             TSType::TSUnionType(u) => {
                 let mut found: Option<Ty> = None;
@@ -245,27 +245,27 @@ impl<'a> Compiler<'a> {
                         t = (**inside).clone();
                     }
                     if found.as_ref().map_or(false, |f| *f != t) {
-                        return self.fail_hint(span, "ยังไม่รองรับ union ที่ผสมหลายชนิด", "ใช้ได้เมื่อทุกตัวเป็นชนิดเดียวกัน เช่น \"all\" | \"done\"");
+                        return self.fail_hint(span, "A union of different types is not supported yet", "It works when every part has the same type, such as \"all\" | \"done\"");
                     }
                     found = Some(t);
                 }
-                let Some(t) = found else { return self.fail(span, "ยังไม่รู้ว่านอกจากไม่มีค่าแล้วเป็นอะไรได้อีก เขียนแบบ string | null") };
+                let Some(t) = found else { return self.fail(span, "This does not say what the value can be when it is not empty. Write something like string | null") };
                 if nil.is_some() && (t.is_event() || t == Ty::Void) {
-                    return self.fail(span, format!("ใช้ {} คู่กับ null หรือ undefined ไม่ได้", self.show(&t)));
+                    return self.fail(span, format!("{} cannot be combined with null or undefined", self.show(&t)));
                 }
                 // Drawing nothing is something that every element can do.
                 Ok(match nil { Some(n) if t != Ty::Element => t.opt(n), _ => t })
             }
             TSType::TSFunctionType(f) => {
                 if f.type_parameters.is_some() || f.params.rest.is_some() {
-                    return self.fail(span, "ยังไม่รองรับ generic และ ...rest ในชนิดฟังก์ชัน");
+                    return self.fail(span, "Generics and ...rest in function types are not supported yet");
                 }
                 let mut params = Vec::new();
                 for p in &f.params.items {
                     if p.optional {
-                        return self.fail(p.span, "ยังไม่รองรับพารามิเตอร์แบบไม่บังคับ (?) ในชนิดฟังก์ชัน");
+                        return self.fail(p.span, "Optional parameters (?) in function types are not supported yet");
                     }
-                    let Some(a) = &p.type_annotation else { return self.fail(p.span, "พารามิเตอร์นี้ต้องบอกชนิด") };
+                    let Some(a) = &p.type_annotation else { return self.fail(p.span, "This parameter needs a type") };
                     params.push(self.annotation(a)?);
                 }
                 let ret = self.annotation(&f.return_type)?;
@@ -287,7 +287,7 @@ impl<'a> Compiler<'a> {
                     ("Promise", [t]) => {
                         let t = self.ty(t)?;
                         if t.is_event() || matches!(t, Ty::Promise(_)) {
-                            return self.fail(span, format!("ใช้ Promise ของ {} ไม่ได้", self.show(&t)));
+                            return self.fail(span, format!("A Promise of {} cannot be used", self.show(&t)));
                         }
                         Ok(Ty::Promise(Rc::new(t)))
                     }
@@ -307,15 +307,15 @@ impl<'a> Compiler<'a> {
                             "Reply" => Ok(self.reply_type()),
                             n => match self.type_of_ours(n) {
                                 Some(t) => Ok(t),
-                                None => self.fail(span, format!("ไม่รู้จักชนิด {name}")),
+                                None => self.fail(span, format!("Cannot find the type `{name}`")),
                             },
                         }
                     }
                 }
             }
-            TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_) => self.fail_hint(span, "ใช้ any และ unknown ไม่ได้", "Recur ต้องรู้ชนิดจริงเพื่อแปลงเป็น Rust เช่น number, string หรือ { id: number }"),
-            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) => self.fail_hint(span, "null และ undefined ต้องคู่กับชนิดอื่น", "เช่น string | null"),
-            _ => self.fail(span, "ยังไม่รองรับชนิดข้อมูลแบบนี้"),
+            TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_) => self.fail_hint(span, "any and unknown cannot be used", "Recur has to know the real type to turn it into Rust, such as number, string or { id: number }"),
+            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) => self.fail_hint(span, "null and undefined must be combined with another type", "Such as string | null"),
+            _ => self.fail(span, "This kind of type is not supported yet"),
         }
     }
 
@@ -325,16 +325,16 @@ impl<'a> Compiler<'a> {
         let mut optional = Vec::new();
         for m in members {
             let TSSignature::TSPropertySignature(p) = m else {
-                return self.fail_hint(m.span(), "ตรงนี้ใส่ได้เฉพาะ ชื่อ: ชนิด", "ฟังก์ชันเขียนแบบ onPick: (id: number) => void");
+                return self.fail_hint(m.span(), "Only name: type can go here", "Write functions like onPick: (id: number) => void");
             };
-            let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "ชื่อฟิลด์ต้องเป็นคำธรรมดา") };
+            let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "The name of a field must be a plain word") };
             if fields.iter().any(|f| f.0 == key) {
-                return self.fail(p.span, format!("มี {key} ซ้ำ"));
+                return self.fail(p.span, format!("{key} is here twice"));
             }
-            let Some(a) = &p.type_annotation else { return self.fail(p.span, format!("{key} ต้องบอกชนิด")) };
+            let Some(a) = &p.type_annotation else { return self.fail(p.span, format!("{key} needs a type")) };
             let mut t = self.annotation(a)?;
             if t.is_event() || t == Ty::Void {
-                return self.fail(a.span, format!("เก็บ {} ไว้ในฟิลด์ไม่ได้", self.show(&t)));
+                return self.fail(a.span, format!("{} cannot be kept in a field", self.show(&t)));
             }
             if p.optional {
                 optional.push(key.clone());
@@ -391,7 +391,7 @@ impl<'a> Compiler<'a> {
                             out.push(format!("f_{}: {}", ident(n), self.nothing(t)));
                             continue;
                         }
-                        return self.fail(span, format!("ค่านี้ขาดฟิลด์ {n} ที่ {} ต้องมี", self.show(to)));
+                        return self.fail(span, format!("This value is missing the field {n}, which {} needs", self.show(to)));
                     };
                     out.push(format!("f_{0}: {1}", ident(n), self.coerce(format!("o.f_{}.clone()", ident(n)), h, t, span)?));
                 }
@@ -404,18 +404,18 @@ impl<'a> Compiler<'a> {
         }
         let (f, t) = (self.show(from), self.show(to));
         let hint = match (from, to) {
-            (Ty::Nil(Nil::Undefined) | Ty::Opt(_, Nil::Undefined | Nil::Both), Ty::Opt(_, Nil::Null)) => Some("ใช้ null แทน undefined เช่น value ?? null"),
-            (Ty::Nil(Nil::Null) | Ty::Opt(_, Nil::Null | Nil::Both), Ty::Opt(_, Nil::Undefined)) => Some("ใช้ undefined แทน null เช่น value ?? undefined"),
-            (Ty::Nil(Nil::Null), _) => Some("ถ้าไม่มีค่าได้ ให้เติม | null ในชนิด เช่น string | null"),
-            (Ty::Nil(_), _) => Some("ถ้าไม่มีค่าได้ ให้เติม | undefined ในชนิด หรือ ? หลังชื่อฟิลด์"),
-            (Ty::Num, Ty::Str) => Some("แปลงด้วย String(...)"),
-            (Ty::Num | Ty::Str, Ty::Bool) => Some("เขียนเงื่อนไขให้ชัด เช่น n > 0 หรือ text !== \"\""),
-            (Ty::Promise(t), x) if **t == *x => Some("เติม await หน้าคำสั่งนี้ ในฟังก์ชัน async"),
-            (x, Ty::Promise(t)) if **t == *x => Some("เติม async หน้าฟังก์ชันที่คืนค่านี้"),
-            (Ty::Void, Ty::Func(_)) => Some("ตรงนี้เรียกฟังก์ชันทันที ถ้าจะให้ทำตอนกด ให้ครอบด้วย () => ..."),
+            (Ty::Nil(Nil::Undefined) | Ty::Opt(_, Nil::Undefined | Nil::Both), Ty::Opt(_, Nil::Null)) => Some("Use null instead of undefined, such as value ?? null"),
+            (Ty::Nil(Nil::Null) | Ty::Opt(_, Nil::Null | Nil::Both), Ty::Opt(_, Nil::Undefined)) => Some("Use undefined instead of null, such as value ?? undefined"),
+            (Ty::Nil(Nil::Null), _) => Some("If it can be empty, add | null to the type, such as string | null"),
+            (Ty::Nil(_), _) => Some("If it can be empty, add | undefined to the type, or ? after the name of the field"),
+            (Ty::Num, Ty::Str) => Some("Convert it with String(...)"),
+            (Ty::Num | Ty::Str, Ty::Bool) => Some("Write the condition out, such as n > 0 or text !== \"\""),
+            (Ty::Promise(t), x) if **t == *x => Some("Add await before this call, in an async function"),
+            (x, Ty::Promise(t)) if **t == *x => Some("Add async before the function that returns this value"),
+            (Ty::Void, Ty::Func(_)) => Some("This calls the function right away. To run it on a click, wrap it in () => ..."),
             _ => None,
         };
-        self.report(span, format!("ตรงนี้ต้องเป็น {t} แต่ได้ {f}"), hint.map(String::from));
+        self.report(span, format!("This must be {t}, but it is {f}"), hint.map(String::from));
         Err(())
     }
 
@@ -427,7 +427,7 @@ impl<'a> Compiler<'a> {
         let Ty::Opt(_, n) = t else { unreachable!() };
         let test = match n { Nil::Null => "!== null", Nil::Undefined => "!== undefined", Nil::Both => "!= null" };
         let s = self.show(t);
-        self.fail_hint(span, format!("ค่านี้เป็น {s} จึงอาจไม่มีค่า"), format!("ตรวจก่อนด้วย if (value {test}) ใส่ค่าแทนด้วย value ?? ... หรือใช้ value?.name ถ้าตรวจแล้วแต่ยังขึ้นแบบนี้ ให้เก็บค่าไว้ใน const ก่อนตรวจ"))
+        self.fail_hint(span, format!("This is {s}, so it may have no value"), format!("Check it first with if (value {test}), give another value with value ?? ..., or use value?.name. If you already check it and still see this, keep the value in a const before the check"))
     }
 
     /// Whether a type holds itself, so that it needs a place of its own.

@@ -46,80 +46,80 @@ fn error(source: &str, css: &str, line: usize, words: &str) {
 #[test]
 fn code_that_is_not_supported() {
     for (body, line, words) in [
-        ("return <img src=\"a.png\" />;", 4, "ต้องเป็นรูปที่ import"),
-        ("return <img src=\"https://x.com/a.png\" />;", 4, "ต้องมีสิทธิ์ network:https://x.com"),
-        ("return <img />;", 4, "<img> ต้องมี src"),
-        ("return <video />;", 4, "ยังไม่รองรับ <video>"),
-        ("return <input type=\"number\" />;", 4, "ยังไม่รองรับ type=\"number\""),
+        ("return <img src=\"a.png\" />;", 4, "must be an imported image"),
+        ("return <img src=\"https://x.com/a.png\" />;", 4, "needs the permission network:https://x.com"),
+        ("return <img />;", 4, "<img> needs src"),
+        ("return <video />;", 4, "<video> is not supported yet"),
+        ("return <input type=\"number\" />;", 4, "type=\"number\" is not supported yet"),
         ("return <input type=\"checkbox\" value=\"x\" placeholder=\"y\" />;", 4, "placeholder"),
-        ("return <input checked={true} />;", 4, "ช่องข้อความไม่มี checked"),
+        ("return <input checked={true} />;", 4, "A text field has no checked"),
         ("return <input>x</input>;", 4, "input"),
-        ("return <input ref={1} />;", 4, "ref ต้องเป็นของที่ได้จาก useRef"),
-        ("return <label htmlFor=\"x\">a</label>;", 4, "ยังไม่รองรับ htmlFor"),
+        ("return <input ref={1} />;", 4, "ref must come from useRef"),
+        ("return <label htmlFor=\"x\">a</label>;", 4, "htmlFor is not supported yet"),
         ("return <p onChange={() => {}}>a</p>;", 4, "onChange"),
         ("return <input onChange={(e) => console.log(e.key)} />;", 4, ".key"),
-        ("return <input onKeyDown={(e) => console.log(e.clientX)} />;", 4, "ยังไม่รองรับ .clientX"),
-        ("return <ul></ul>;", 4, "ใช้ div แทน"),
-        ("return <divv>x</divv>;", 4, "หมายถึง div"),
-        ("return <div style={{ color: \"red\" }}>x</div>;", 4, "ยังไม่รองรับ style"),
-        ("return <div class=\"a\">x</div>;", 4, "ใช้ className"),
-        ("return <div onMouseEnter={() => {}}>x</div>;", 4, "ยังไม่รองรับ onMouseEnter"),
-        ("return <div id=\"x\">x</div>;", 4, "ยังไม่รองรับ id"),
+        ("return <input onKeyDown={(e) => console.log(e.clientX)} />;", 4, ".clientX of an event is not supported yet"),
+        ("return <ul></ul>;", 4, "Use div instead"),
+        ("return <divv>x</divv>;", 4, "Did you mean div"),
+        ("return <div style={{ color: \"red\" }}>x</div>;", 4, "style={{...}} is not supported yet"),
+        ("return <div class=\"a\">x</div>;", 4, "Use className"),
+        ("return <div onMouseEnter={() => {}}>x</div>;", 4, "onMouseEnter on <div> is not supported yet"),
+        ("return <div id=\"x\">x</div>;", 4, "id on <div> is not supported yet"),
         ("const p = 1;\nreturn <div {...p}>x</div>;", 5, "{...props}"),
-        ("const [a, setA] = useState(0);\nsetA(1);\nreturn <p>{a}</p>;", 5, "ระหว่างวาดหน้าจอ"),
-        ("const [a, setA] = useState([]);\nreturn <p>{a.length}</p>;", 4, "รายการว่าง"),
-        ("if (true) {\n const [a] = useState(0);\n}\nreturn <p>x</p>;", 5, "บนสุดของคอมโพเนนต์"),
-        ("const n = 0;\nreturn <button onClick={() => { n = 1; }}>x</button>;", 5, "ไม่ได้ประกาศด้วย let"),
-        ("const [n, setN] = useState(0);\nreturn <button onClick={() => n++}>x</button>;", 5, "เรียกตัวตั้งค่า"),
+        ("const [a, setA] = useState(0);\nsetA(1);\nreturn <p>{a}</p>;", 5, "while rendering"),
+        ("const [a, setA] = useState([]);\nreturn <p>{a.length}</p>;", 4, "the empty list holds"),
+        ("if (true) {\n const [a] = useState(0);\n}\nreturn <p>x</p>;", 5, "at the top level of the component"),
+        ("const n = 0;\nreturn <button onClick={() => { n = 1; }}>x</button>;", 5, "not declared with let"),
+        ("const [n, setN] = useState(0);\nreturn <button onClick={() => n++}>x</button>;", 5, "call its setter"),
         ("const o = { a: 1 };\nreturn <button onClick={() => { o.a = 2; }}>x</button>;", 5, "{ ...item, done: true }"),
         ("const a = [1];\nreturn <button onClick={() => { a[0] = 2; }}>x</button>;", 5, "items.map"),
         ("for (const x in { a: 1 }) {}\nreturn null;", 4, "for...in"),
-        ("for (const x of 5) {}\nreturn null;", 4, "วนลูปใน number ไม่ได้"),
-        ("break;\nreturn null;", 4, "ในลูปเท่านั้น"),
-        ("a: while (true) { break a; }\nreturn null;", 4, "ยังไม่รองรับ"),
-        ("let x;\nreturn null;", 4, "ต้องบอกชนิด"),
+        ("for (const x of 5) {}\nreturn null;", 4, "Cannot loop over number"),
+        ("break;\nreturn null;", 4, "only works inside a loop"),
+        ("a: while (true) { break a; }\nreturn null;", 4, "is not supported yet"),
+        ("let x;\nreturn null;", 4, "needs a type"),
         ("let x = null;\nreturn null;", 4, "string | null"),
-        ("const a = [1, 2];\nconst b = a[0] + 1;\nreturn null;", 5, "number | undefined จึงอาจไม่มีค่า"),
-        ("const o = { a: 1 };\nreturn <p>{o[\"a\"]}</p>;", 5, "ใช้ .ชื่อฟิลด์"),
-        ("const n: string | null = \"\";\nreturn <p>{n.length}</p>;", 5, "ตรวจก่อนด้วย if (value !== null)"),
-        ("const n: number | null = 0;\nconst t = \"\";\nreturn <div>{t && n && <p>x</p>}</div>;", 6, "แสดงเลข 0"),
+        ("const a = [1, 2];\nconst b = a[0] + 1;\nreturn null;", 5, "number | undefined, so it may have no value"),
+        ("const o = { a: 1 };\nreturn <p>{o[\"a\"]}</p>;", 5, "use .field"),
+        ("const n: string | null = \"\";\nreturn <p>{n.length}</p>;", 5, "Check it first with if (value !== null)"),
+        ("const n: number | null = 0;\nconst t = \"\";\nreturn <div>{t && n && <p>x</p>}</div>;", 6, "would show a 0"),
         ("const n: string | undefined = \"\";\nconst m: string | null = n;\nreturn null;", 5, "value ?? null"),
         ("const n: string | null | undefined = \"\";\nconst m = n === null;\nreturn null;", 5, "== null"),
-        ("const n = 1;\nconst m = n === null;\nreturn null;", 5, "ไม่มีทางเป็น null"),
-        ("const n = 1;\nconst m = n ?? 2;\nreturn null;", 5, "มีค่าเสมอ"),
-        ("const n = \"a\";\nconst m = n?.length;\nreturn null;", 5, "ใช้ . แทน"),
+        ("const n = 1;\nconst m = n === null;\nreturn null;", 5, "can never be null"),
+        ("const n = 1;\nconst m = n ?? 2;\nreturn null;", 5, "always has a value"),
+        ("const n = \"a\";\nconst m = n?.length;\nreturn null;", 5, "Use . instead"),
         // What was checked may be something else when the function runs.
-        ("let n: string | null = \"a\";\nconst f = () => { if (n !== null) { [1].forEach(() => { const l = n.length; }); } };\nn = null;\nreturn null;", 5, "string | null จึงอาจไม่มีค่า"),
-        ("let n: string | null = \"a\";\nif (n === null) return null;\nfor (let i = 0; i < 2; i++) {\n const l = n.length;\n n = null;\n}\nreturn null;", 7, "string | null จึงอาจไม่มีค่า"),
-        ("switch (1) {\n case 1: console.log(1);\n case 2: console.log(2);\n}\nreturn null;", 5, "ไม่มี break"),
-        ("switch ([1]) {}\nreturn null;", 4, "switch ใช้กับ"),
-        ("const a = [1, 2];\nreturn <button onClick={() => a.push(3)}>x</button>;", 5, "ใช้ [...items, x]"),
+        ("let n: string | null = \"a\";\nconst f = () => { if (n !== null) { [1].forEach(() => { const l = n.length; }); } };\nn = null;\nreturn null;", 5, "string | null, so it may have no value"),
+        ("let n: string | null = \"a\";\nif (n === null) return null;\nfor (let i = 0; i < 2; i++) {\n const l = n.length;\n n = null;\n}\nreturn null;", 7, "string | null, so it may have no value"),
+        ("switch (1) {\n case 1: console.log(1);\n case 2: console.log(2);\n}\nreturn null;", 5, "has no break"),
+        ("switch ([1]) {}\nreturn null;", 4, "Cannot switch on"),
+        ("const a = [1, 2];\nreturn <button onClick={() => a.push(3)}>x</button>;", 5, "Use [...items, x]"),
         ("const a = [2, 1].sort();\nreturn null;", 4, "(a, b) => a - b"),
         ("const a = [2, 1];\nconst b = a.sort((x, y) => x - y);\nreturn null;", 5, "toSorted"),
-        ("return <p>{1 == 1 ? \"a\" : \"b\"}</p>;", 4, "ใช้ === แทน =="),
-        ("return <p>{1 === \"1\" ? \"a\" : \"b\"}</p>;", 4, "ไม่มีทางเท่ากัน"),
-        ("const n = 3;\nreturn <div>{n && <p>x</p>}</div>;", 5, "ต้องเป็น boolean แต่ได้ number"),
-        ("return <p>{true}</p>;", 4, "true/false ไม่แสดง"),
-        ("const o = { a: 1 };\nreturn <p>{o}</p>;", 5, "แสดง { a: number }"),
-        ("const o = { name: 1 };\nreturn <p>{o.nmae}</p>;", 5, "หมายถึง name"),
-        ("const cuont = 1;\nreturn <p>{count}</p>;", 5, "หมายถึง cuont"),
-        ("const x: { a: number; a: number } = { a: 1 };\nreturn null;", 4, "มี a ซ้ำ"),
+        ("return <p>{1 == 1 ? \"a\" : \"b\"}</p>;", 4, "Use === instead of =="),
+        ("return <p>{1 === \"1\" ? \"a\" : \"b\"}</p>;", 4, "can never be equal"),
+        ("const n = 3;\nreturn <div>{n && <p>x</p>}</div>;", 5, "must be boolean, but it is number"),
+        ("return <p>{true}</p>;", 4, "true/false shows nothing"),
+        ("const o = { a: 1 };\nreturn <p>{o}</p>;", 5, "{ a: number } cannot be shown"),
+        ("const o = { name: 1 };\nreturn <p>{o.nmae}</p>;", 5, "Did you mean name"),
+        ("const cuont = 1;\nreturn <p>{count}</p>;", 5, "Did you mean cuont"),
+        ("const x: { a: number; a: number } = { a: 1 };\nreturn null;", 4, "a is here twice"),
         ("const x: any = 1;\nreturn null;", 4, "any"),
-        ("const x: null = null;\nreturn null;", 4, "null และ undefined"),
-        ("const x: number = null;\nreturn null;", 4, "เติม | null"),
-        ("const x: string = 1;\nreturn null;", 4, "ต้องเป็น string แต่ได้ number"),
-        ("fetch(\"x\");\nreturn null;", 4, "ไม่มี fetch"),
+        ("const x: null = null;\nreturn null;", 4, "null and undefined"),
+        ("const x: number = null;\nreturn null;", 4, "add | null"),
+        ("const x: string = 1;\nreturn null;", 4, "must be string, but it is number"),
+        ("fetch(\"x\");\nreturn null;", 4, "There is no fetch"),
         ("useEffect(() => {}, []);\nreturn null;", 4, "useEffect"),
         ("const r = useRef(0);\nreturn null;", 4, "useRef"),
         ("setTimeout(() => {}, 1);\nreturn null;", 4, "setTimeout"),
-        ("return <button onClick={console.log(\"x\")}>x</button>;", 4, "เรียกฟังก์ชันทันที"),
+        ("return <button onClick={console.log(\"x\")}>x</button>;", 4, "calls the function right away"),
         ("return <p>&foo;</p>;", 4, "&foo;"),
-        ("return <Nope />;", 4, "ไม่พบคอมโพเนนต์ Nope"),
-        ("const f = (n) => n;\nreturn null;", 4, "ต้องบอกชนิด"),
+        ("return <Nope />;", 4, "Cannot find the component Nope"),
+        ("const f = (n) => n;\nreturn null;", 4, "needs a type"),
         ("const s = \"a\"?.length;\nreturn null;", 4, "?."),
-        ("return <p>{", 5, "ไวยากรณ์"),
+        ("return <p>{", 5, "Syntax error"),
         ("const a = Math.fround(1);\nreturn null;", 4, "Math.fround"),
-        ("const x = 5;", 3, "ต้อง return JSX ทุกทาง"),
+        ("const x = 5;", 3, "must return JSX on every path"),
     ] {
         error(&app(body), "", line, words);
     }
@@ -128,15 +128,15 @@ fn code_that_is_not_supported() {
 #[test]
 fn components_and_files() {
     let row = "function Row({ title, size = 1 }: { title: string; size?: number }) {\n  return <p>{title}{size}</p>;\n}\nexport default function App() {\n";
-    error(&format!("{row}  return <Row />;\n}}"), "", 5, "ขาด title");
-    error(&format!("{row}  return <Row title={{1}} />;\n}}"), "", 5, "ต้องเป็น string แต่ได้ number");
-    error(&format!("{row}  return <Row titel=\"x\" />;\n}}"), "", 5, "หมายถึง title");
-    error(&format!("{row}  return <Row title=\"x\">y</Row>;\n}}"), "", 5, "ไม่รับเนื้อหาข้างใน");
-    error("function Row({ a }: { a?: number }) {\n  return <p>{a + 1}</p>;\n}\nexport default function App() {\n  return <Row />;\n}", "", 2, "number | undefined จึงอาจไม่มีค่า");
-    error("function f(a?: number) {\n  return a + 1;\n}\nexport default function App() {\n  return null;\n}", "", 2, "number | undefined จึงอาจไม่มีค่า");
-    error("import { useState } from \"react\";\nexport default function App() {\n  return null;\n}", "", 1, "เปลี่ยน \"react\" เป็น \"recur\"");
+    error(&format!("{row}  return <Row />;\n}}"), "", 5, "is missing title");
+    error(&format!("{row}  return <Row title={{1}} />;\n}}"), "", 5, "must be string, but it is number");
+    error(&format!("{row}  return <Row titel=\"x\" />;\n}}"), "", 5, "Did you mean title");
+    error(&format!("{row}  return <Row title=\"x\">y</Row>;\n}}"), "", 5, "does not take anything inside it");
+    error("function Row({ a }: { a?: number }) {\n  return <p>{a + 1}</p>;\n}\nexport default function App() {\n  return <Row />;\n}", "", 2, "number | undefined, so it may have no value");
+    error("function f(a?: number) {\n  return a + 1;\n}\nexport default function App() {\n  return null;\n}", "", 2, "number | undefined, so it may have no value");
+    error("import { useState } from \"react\";\nexport default function App() {\n  return null;\n}", "", 1, "Change \"react\" to \"recur\"");
     error("import x from \"lodash\";\nexport default function App() {\n  return null;\n}", "", 1, "npm");
-    error("import x from \"./gone\";\nexport default function App() {\n  return null;\n}", "", 1, "ไม่พบไฟล์ ./gone");
+    error("import x from \"./gone\";\nexport default function App() {\n  return null;\n}", "", 1, "Cannot find the file ./gone");
     error("import { useMemo } from \"recur\";\nexport default function App() {\n  return null;\n}", "", 1, "useMemo");
     error("export function App() {\n  return null;\n}", "", 1, "export default");
     // Half-typed: the parser reports it and still hands over the function.
@@ -144,34 +144,34 @@ fn components_and_files() {
     error(&app("  function () {}\n  return null;"), "", 4, "function name");
     error("class X {}\nexport default function App() {\n  return null;\n}", "", 1, "class");
     error("let x = 1;\nexport default function App() {\n  return null;\n}", "", 1, "const");
-    error("function f(n: number) {\n  return n > 1 ? f(n - 1) : 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "วนไปมา");
-    error("function f(n: number) {\n  if (n > 1) return 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "ทุกทาง");
+    error("function f(n: number) {\n  return n > 1 ? f(n - 1) : 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "in a circle");
+    error("function f(n: number) {\n  if (n > 1) return 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "on every path");
 }
 
 #[test]
 fn css_that_is_not_supported() {
     let ok = app("return <p className=\"a\">x</p>;");
     for (css, line, words) in [
-        (".a {\n  colr: red;\n}", 2, "หมายถึง color"),
+        (".a {\n  colr: red;\n}", 2, "Did you mean color"),
         (".a {\n  position: middle;\n}", 2, "position"),
         (".a {\n  width: 10;\n}", 2, "10px"),
-        (".a {\n  width: 2em;\n}", 2, "หน่วย em"),
+        (".a {\n  width: 2em;\n}", 2, "The unit em"),
         (".a {\n  width: calc(1px + 2px);\n}", 2, "calc()"),
-        (".a {\n  padding: -3px;\n}", 2, "ติดลบ"),
-        (".a {\n  color: blu;\n}", 2, "สี"),
+        (".a {\n  padding: -3px;\n}", 2, "negative"),
+        (".a {\n  color: blu;\n}", 2, "a color"),
         (".a {\n  color: #12;\n}", 2, "#12"),
         (".a {\n  color: red !important;\n}", 2, "!important"),
         (".a {\n  background: conic-gradient(red, blue);\n}", 2, "conic-gradient"),
         (".a {\n  border: 1px dashed red;\n}", 2, "dashed"),
         (".a {\n  border-radius: 50%;\n}", 2, "999px"),
-        (".a {\n  color: var(--mian);\n}\n:root { --main: red; }", 2, "หมายถึง --main"),
-        (".a {\n  font-family: Inter;\n}", 2, "ไม่มีฟอนต์ Inter"),
-        (".a {\n  color: red\n  width: 3px;\n}", 2, "ขาด ;"),
-        (".a {\n  margin: 1px 2px 3px 4px 5px;\n}", 2, "1 ถึง 4"),
-        (".a {\n  width: 1px 2px;\n}", 2, "ค่าเดียว"),
+        (".a {\n  color: var(--mian);\n}\n:root { --main: red; }", 2, "Did you mean --main"),
+        (".a {\n  font-family: Inter;\n}", 2, "font Inter is not available"),
+        (".a {\n  color: red\n  width: 3px;\n}", 2, "; is missing"),
+        (".a {\n  margin: 1px 2px 3px 4px 5px;\n}", 2, "1 to 4"),
+        (".a {\n  width: 1px 2px;\n}", 2, "Only one can go here"),
         (".a {\n  color: inherit;\n}", 2, "inherit"),
         (".a {\n  .b { color: red; }\n}", 2, "nesting"),
-        ("#a {}", 1, "ใช้ class แทน id"),
+        ("#a {}", 1, "Use a class instead of an id"),
         (".a:first-child {}", 1, ":first-child"),
         (".a {\n  object-fit: big;\n}", 2, "object-fit"),
         (".a {\n  accent-color: 3px;\n}", 2, "3px"),
@@ -182,7 +182,7 @@ fn css_that_is_not_supported() {
         ("card {}", 1, "card"),
         ("@media (min-width: 1cm) { .a { color: red; } }", 1, "cm"),
         ("@import \"x.css\";", 1, "import"),
-        ("@font-face { font-family: X; src: url(\"x.ttf\"); }", 1, "ไม่พบไฟล์ฟอนต์"),
+        ("@font-face { font-family: X; src: url(\"x.ttf\"); }", 1, "Cannot find the font file"),
         (".a, {}", 1, "selector"),
     ] {
         error(&ok, css, line, words);
@@ -192,11 +192,11 @@ fn css_that_is_not_supported() {
 #[test]
 fn warnings_do_not_stop_the_build() {
     let r = run(&app("let n = 0;\nreturn <button onClick={() => { n += 1; }}>{n}</button>;"), "");
-    assert!(r.errors.is_empty() && r.warnings[0].1.contains("ไม่วาดใหม่"), "{:?} {:?}", r.errors, r.warnings);
+    assert!(r.errors.is_empty() && r.warnings[0].1.contains("does not draw the screen again"), "{:?} {:?}", r.errors, r.warnings);
     let r = run(&app("return <p className=\"titel\">x م</p>;"), ".title { font-family: Inter, sans-serif; }");
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     let all: String = r.warnings.iter().map(|w| w.1.clone()).collect();
-    for w in ["หมายถึง title", "จากขวาไปซ้าย", "Inter"] {
+    for w in ["Did you mean title", "from right to left", "Inter"] {
         assert!(all.contains(w), "{w}: {all}");
     }
     let r = run(&app("return <div>{[1].map((n) => <p>{n}</p>)}</div>;"), "");
@@ -214,23 +214,23 @@ fn several_mistakes_are_reported_together() {
 fn effects_that_are_not_right() {
     let app = |body: &str| format!("import {{ useEffect, useState }} from \"recur\";\nexport default function App() {{\n{body}\n}}\n");
     for (body, line, words) in [
-        ("if (true) {\n useEffect(() => {}, []);\n}\nreturn null;", 4, "useEffect ต้องอยู่บนสุด"),
+        ("if (true) {\n useEffect(() => {}, []);\n}\nreturn null;", 4, "useEffect must be at the top level"),
         ("useEffect(async () => {}, []);\nreturn null;", 3, "async"),
-        ("useEffect(() => {}, 1);\nreturn null;", 3, "ต้องเป็นรายการ [ ]"),
+        ("useEffect(() => {}, 1);\nreturn null;", 3, "must be a [ ] list"),
         ("useEffect(() => 5, []);\nreturn null;", 3, "useEffect"),
-        ("const [a, setA] = useState(0);\nreturn <button onClick={() => useEffect(() => {}, [a])}>x</button>;", 4, "useEffect ต้องอยู่บนสุด"),
+        ("const [a, setA] = useState(0);\nreturn <button onClick={() => useEffect(() => {}, [a])}>x</button>;", 4, "useEffect must be at the top level"),
     ] {
         error(&app(body), "", line, words);
     }
     let r = run(&app("const [a, setA] = useState(0);\nuseEffect(() => setA(1));\nreturn <p>{a}</p>;"), "");
-    assert!(r.errors.is_empty() && r.warnings.iter().any(|w| w.1.contains("ไม่มีรายการ [ ]")), "{:?} {:?}", r.errors, r.warnings);
+    assert!(r.errors.is_empty() && r.warnings.iter().any(|w| w.1.contains("has no [ ] list")), "{:?} {:?}", r.errors, r.warnings);
 }
 
 #[test]
 fn pictures_that_cannot_be_built_in() {
     let app = |file: &str| format!("import photo from \"{file}\";\nexport default function App() {{\n  return <img src={{photo}} alt=\"x\" />;\n}}\n");
-    error(&app("./photo.svg"), "", 1, "ไม่พบไฟล์ ./photo.svg");
-    error(&app("./photo.webp"), "", 1, "ยังไม่รองรับรูปแบบ .webp");
+    error(&app("./photo.svg"), "", 1, "Cannot find the file ./photo.svg");
+    error(&app("./photo.webp"), "", 1, ".webp images are not supported yet");
     error(&app("./gone.png"), "", 1, "./gone.png");
 }
 
@@ -267,13 +267,13 @@ const E: &str = "onError: (e) => console.log(e.code)";
 #[test]
 fn using_what_was_not_declared_stops_the_build() {
     for (json, body, words) in [
-        ("{}", "readText(\"a\", { E });", "readText ต้องมีสิทธิ์ files:read"),
+        ("{}", "readText(\"a\", { E });", "readText needs the permission files:read"),
         ("{}", "loadData<number>(\"a\", { E });", "files:read"),
         ("{}", "listFiles({ E });", "files:read"),
-        ("{\"id\":\"abc\",\"permissions\":[\"files:read\"]}", "writeText(\"a\", \"b\", { E });", "writeText ต้องมีสิทธิ์ files:write"),
+        ("{\"id\":\"abc\",\"permissions\":[\"files:read\"]}", "writeText(\"a\", \"b\", { E });", "writeText needs the permission files:write"),
         ("{\"id\":\"abc\",\"permissions\":[\"files:read\"]}", "saveData(\"a\", 1, { E });", "files:write"),
         ("{\"id\":\"abc\",\"permissions\":[\"files:read\"]}", "deleteFile(\"a\", { E });", "files:write"),
-        ("{\"permissions\":[\"files:read\"]}", "readText(\"a\", { E });", "ต้องมี id"),
+        ("{\"permissions\":[\"files:read\"]}", "readText(\"a\", { E });", "needs an id"),
     ] {
         let r = run_native(json, &files_app(&body.replace("E }", &format!("{E} }}"))), None);
         assert!(r.errors.iter().any(|e| e.0 == 4 && e.1.contains(words)), "{body}: {:?}", r.errors);
@@ -291,44 +291,44 @@ fn wrong_settings_are_refused() {
         ("{\"publisher\":\"a\\nb\"}", "publisher"),
         ("{\"icon\":\"nope.png\"}", "nope.png"),
         ("{\"icon\":3}", "icon"),
-        ("{\"permissions\":[\"files:*\"]}", "ไม่รู้จักสิทธิ์ \"files:*\""),
-        ("{\"permissions\":[\"*\"]}", "ไม่รู้จักสิทธิ์"),
-        ("{\"permissions\":[\"command:*\"]}", "ไม่รู้จักสิทธิ์"),
-        ("{\"permissions\":[\"shell\"]}", "ไม่รู้จักสิทธิ์"),
-        ("{\"permissions\":[1]}", "ไม่รู้จักสิทธิ์"),
-        ("{\"permissions\":\"files:read\"}", "ค่าของ permissions"),
-        ("{\"id\":\"../x\"}", "id ใน recur.json"),
-        ("{\"id\":\"C:x\"}", "id ใน recur.json"),
-        ("{\"id\":\"con\"}", "id ใน recur.json"),
-        ("{\"id\":5}", "id ใน recur.json"),
-        ("{\"fileLimit\":100000}", "ค่าของ fileLimit"),
+        ("{\"permissions\":[\"files:*\"]}", "Unknown permission \"files:*\""),
+        ("{\"permissions\":[\"*\"]}", "Unknown permission"),
+        ("{\"permissions\":[\"command:*\"]}", "Unknown permission"),
+        ("{\"permissions\":[\"shell\"]}", "Unknown permission"),
+        ("{\"permissions\":[1]}", "Unknown permission"),
+        ("{\"permissions\":\"files:read\"}", "The value of permissions"),
+        ("{\"id\":\"../x\"}", "The id in recur.json"),
+        ("{\"id\":\"C:x\"}", "The id in recur.json"),
+        ("{\"id\":\"con\"}", "The id in recur.json"),
+        ("{\"id\":5}", "The id in recur.json"),
+        ("{\"fileLimit\":100000}", "The value of fileLimit"),
     ] {
         let r = run_native(json, app, None);
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json}: {:?}", r.errors);
     }
     let r = run_native("{\"id\":\"abc\",\"permissions\":[\"files:write\"]}", app, None);
-    assert!(r.errors.is_empty() && r.warnings[0].1.contains("ขอสิทธิ์ files:write แต่ไม่ได้ใช้"), "{:?}", r.warnings);
+    assert!(r.errors.is_empty() && r.warnings[0].1.contains("asks for the permission files:write but does not use it"), "{:?}", r.warnings);
 }
 
 #[test]
 fn file_calls_that_are_not_right() {
     let json = "{\"id\":\"abc\",\"permissions\":[\"files:read\",\"files:write\"]}";
     for (body, words) in [
-        ("loadData(\"a\", { E });", "ต้องบอกชนิด"),
-        ("loadData<() => void>(\"a\", { E });", "ใช้ () => void ตรงนี้ไม่ได้"),
-        ("loadData<{ a?: () => void }>(\"a\", { E });", "ใช้ () => void ตรงนี้ไม่ได้"),
+        ("loadData(\"a\", { E });", "loadData needs the type"),
+        ("loadData<() => void>(\"a\", { E });", "() => void cannot be used here"),
+        ("loadData<{ a?: () => void }>(\"a\", { E });", "() => void cannot be used here"),
         ("saveData(\"a\", go, { E });", "go"),
-        ("readText(5, { E });", "ต้องเป็น string"),
-        ("readText(\"../a\", { E });", "ใช้ชื่อไฟล์นี้ไม่ได้"),
-        ("readText(\"C:\\\\a\", { E });", "ใช้ชื่อไฟล์นี้ไม่ได้"),
-        ("writeText(\"nul.txt\", \"\", { E });", "ใช้ชื่อไฟล์นี้ไม่ได้"),
-        ("writeText(\"a\");", "ต้องการ 2 ถึง 3"),
-        ("writeText(\"a\", 5, { E });", "ต้องเป็น string"),
-        ("readText(\"a\", { ondone: () => {}, E });", "หมายถึง onDone"),
-        ("readText(\"a\", { onEvent: () => {}, E });", "readText ไม่มี onEvent"),
-        ("readText(\"a\", () => {});", "ต้องเป็น { ... }"),
-        ("readText(\"a\", { onDone: (n: number) => {}, E });", "พารามิเตอร์เป็น number"),
-        ("startTask(go, {}, { E });", "ต้องเป็นคำสั่ง"),
+        ("readText(5, { E });", "must be string"),
+        ("readText(\"../a\", { E });", "This file name cannot be used"),
+        ("readText(\"C:\\\\a\", { E });", "This file name cannot be used"),
+        ("writeText(\"nul.txt\", \"\", { E });", "This file name cannot be used"),
+        ("writeText(\"a\");", "expects 2 to 3"),
+        ("writeText(\"a\", 5, { E });", "must be string"),
+        ("readText(\"a\", { ondone: () => {}, E });", "Did you mean onDone"),
+        ("readText(\"a\", { onEvent: () => {}, E });", "readText has no onEvent"),
+        ("readText(\"a\", () => {});", "must be { ... }"),
+        ("readText(\"a\", { onDone: (n: number) => {}, E });", "the parameter is number"),
+        ("startTask(go, {}, { E });", "must be a command"),
         ("localStorage.setItem(\"a\", \"b\");", "saveData"),
     ] {
         let r = run_native(json, &files_app(&body.replace("E }", &format!("{E} }}"))), None);
@@ -336,12 +336,12 @@ fn file_calls_that_are_not_right() {
     }
     let r = run_native(json, &files_app("readText(\"a\", { onDone: (t) => console.log(t) });\n    writeText(\"a\", \"b\");"), None);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
-    assert_eq!(r.warnings.iter().filter(|w| w.1.contains("ไม่มี onError")).count(), 2);
+    assert_eq!(r.warnings.iter().filter(|w| w.1.contains("has no onError")).count(), 2);
     // While drawing, nothing may start.
     let r = run_native(json, "import { listFiles } from \"recur\";\nexport default function App() {\n  listFiles({});\n  return <p>x</p>;\n}", None);
-    assert!(r.errors.iter().any(|e| e.0 == 3 && e.1.contains("ระหว่างวาดหน้าจอ")), "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.0 == 3 && e.1.contains("while rendering")), "{:?}", r.errors);
     let r = run_native(json, "export default function App() {\n  return <button onClick={() => saveData(\"a\", 1)}>x</button>;\n}", None);
-    assert!(r.errors.iter().any(|e| e.1.contains("ยังไม่ได้ import saveData")), "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.1.contains("saveData is not imported")), "{:?}", r.errors);
 }
 
 #[test]
@@ -354,18 +354,18 @@ fn native_commands_that_are_not_right() {
     let r = run_native(json, &app(good, call), Some(ok));
     assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?} {:?}", r.errors, r.warnings);
     for (json, decl, call, native, line, words) in [
-        ("{}", good, call, Some(ok), 2, "คำสั่ง a.b ต้องมีสิทธิ์ command:a.b"),
+        ("{}", good, call, Some(ok), 2, "The command a.b needs the permission command:a.b"),
         ("{\"permissions\":[\"command:a\"]}", good, call, Some(ok), 2, "command:a.b"),
-        (json, good, call, None, 2, "ไม่พบ pub fn a_b"),
+        (json, good, call, None, 2, "There is no pub fn a_b"),
         (json, good, call, Some("pub fn a_bc() {}"), 2, "ABInput"),
-        (json, "const go = command(\"a.b\");", call, Some(ok), 2, "ต้องบอกชนิด"),
-        (json, "const go = command<{ f: () => void }, string>(\"a.b\");", call, Some(ok), 2, "ใช้ () => void"),
-        (json, "const go = command<{ n: number }, string>(\"A B\");", call, Some(ok), 2, "ใช้ไม่ได้"),
-        (json, "const go = command<{ n: number }, string>(\"../x\");", call, Some(ok), 2, "ใช้ไม่ได้"),
-        (json, "const name = \"a.b\";\nconst go = command<{ n: number }, string>(name);", call, Some(ok), 3, "หนึ่งชื่อ"),
-        (json, good, "startTask(go, { n: \"1\" }, {})", Some(ok), 4, "ต้องเป็น number"),
-        (json, good, "startTask(go, { n: 1 }, { onEvent: () => {} })", Some(ok), 4, "ไม่มี onEvent"),
-        (json, good, "startTask(go)", Some(ok), 4, "2 ถึง 3"),
+        (json, "const go = command(\"a.b\");", call, Some(ok), 2, "command needs the types"),
+        (json, "const go = command<{ f: () => void }, string>(\"a.b\");", call, Some(ok), 2, "() => void cannot be used"),
+        (json, "const go = command<{ n: number }, string>(\"A B\");", call, Some(ok), 2, "cannot be used"),
+        (json, "const go = command<{ n: number }, string>(\"../x\");", call, Some(ok), 2, "cannot be used"),
+        (json, "const name = \"a.b\";\nconst go = command<{ n: number }, string>(name);", call, Some(ok), 3, "the name of one command"),
+        (json, good, "startTask(go, { n: \"1\" }, {})", Some(ok), 4, "must be number"),
+        (json, good, "startTask(go, { n: 1 }, { onEvent: () => {} })", Some(ok), 4, "has no onEvent"),
+        (json, good, "startTask(go)", Some(ok), 4, "2 to 3"),
         (json, good, "console.log(go)", Some(ok), 4, "startTask(go"),
     ] {
         let r = run_native(json, &app(decl, call), native);
@@ -376,20 +376,20 @@ fn native_commands_that_are_not_right() {
 #[test]
 fn styles_of_v0_4_that_are_not_supported() {
     for (css, words) in [
-        ("grid-template-columns: subgrid;", "ยังไม่รองรับ subgrid"),
-        ("grid-template-columns: masonry;", "ยังไม่รองรับ masonry"),
-        ("grid-template-columns: [side] 100px 1fr;", "การตั้งชื่อเส้นด้วย [ ]"),
-        ("grid-template-columns: repeat(auto-fill, 1fr);", "ขนาดที่แน่นอน"),
-        ("grid-template-areas: \"a b\" \"b a\";", "สี่เหลี่ยม"),
+        ("grid-template-columns: subgrid;", "subgrid is not supported yet"),
+        ("grid-template-columns: masonry;", "masonry is not supported yet"),
+        ("grid-template-columns: [side] 100px 1fr;", "Naming lines with [ ]"),
+        ("grid-template-columns: repeat(auto-fill, 1fr);", "fixed size"),
+        ("grid-template-areas: \"a b\" \"b a\";", "rectangle"),
         ("grid: 100px / 1fr;", "grid"),
         ("order: 2;", "order"),
         ("z-index: 1.5;", "1.5"),
-        ("top: 4;", "ต้องมีหน่วย"),
-        ("transform: rotate(4deg);", "rotate() ใช้ได้กับ <svg>"),
+        ("top: 4;", "needs a unit"),
+        ("transform: rotate(4deg);", "rotate() only works on <svg>"),
         ("transform: scale(1, 2);", "scale"),
-        ("transition: colour 1s;", "หมายถึง color"),
+        ("transition: colour 1s;", "Did you mean color"),
         ("transition: display 1s;", "display"),
-        ("transition: color 200;", "หน่วยเวลา"),
+        ("transition: color 200;", "unit for time"),
         ("box-shadow: 0 1px 2px 3px 4px red;", "box-shadow"),
         ("opacity: red;", "red"),
         ("cursor: url(a.png);", "url"),
@@ -403,12 +403,12 @@ fn styles_of_v0_4_that_are_not_supported() {
 fn long_lists_and_menus() {
     let with = |body: &str| format!("import {{ VirtualList, showMenu }} from \"recur\";\nexport default function App() {{\n  const items = [1, 2];\n  return {body};\n}}\n");
     for (body, words) in [
-        ("<VirtualList>{(n) => <p key={n}>{n}</p>}</VirtualList>", "ขาด items"),
-        ("<VirtualList items={items}><p>x</p></VirtualList>", "ฟังก์ชันที่วาดหนึ่งแถว"),
-        ("<VirtualList items={items} />", "ฟังก์ชันที่วาดหนึ่งแถว"),
-        ("<VirtualList items={items}>{(n) => <p>{n}</p>}</VirtualList>", "ต้องมี key"),
+        ("<VirtualList>{(n) => <p key={n}>{n}</p>}</VirtualList>", "is missing items"),
+        ("<VirtualList items={items}><p>x</p></VirtualList>", "a function that draws one row"),
+        ("<VirtualList items={items} />", "a function that draws one row"),
+        ("<VirtualList items={items}>{(n) => <p>{n}</p>}</VirtualList>", "need a key"),
         ("<VirtualList items=\"abc\">{(n) => <p key={n}>{n}</p>}</VirtualList>", "items"),
-        ("<VirtualList items={items} rowHeight={20}>{(n) => <p key={n}>{n}</p>}</VirtualList>", "ยังไม่รองรับ rowHeight"),
+        ("<VirtualList items={items} rowHeight={20}>{(n) => <p key={n}>{n}</p>}</VirtualList>", "rowHeight on <VirtualList> is not supported yet"),
         ("<button onClick={() => showMenu(3)}>x</button>", "showMenu"),
         ("<button onClick={() => showMenu([{ label: 1 }])}>x</button>", "string"),
         ("<button onClick={() => showMenu([{ name: \"a\" }])}>x</button>", "name"),
@@ -426,9 +426,9 @@ fn long_lists_and_menus() {
 fn moving_styles_that_are_not_supported() {
     let keys = "@keyframes go { from { opacity: 0; } to { opacity: 1; } }";
     for (css, words) in [
-        ("animation: spin 1s infinite;", "ไม่พบ @keyframes spin"),
-        ("animation: goo 1s;", "หมายถึง go"),
-        ("animation: go 200;", "หน่วยเวลา"),
+        ("animation: spin 1s infinite;", "Cannot find @keyframes spin"),
+        ("animation: goo 1s;", "Did you mean go"),
+        ("animation: go 200;", "unit for time"),
         ("animation: go 1s -2;", "-2"),
         ("animation-iteration-count: many;", "many"),
         ("animation-fill-mode: maybe;", "maybe"),
@@ -441,13 +441,13 @@ fn moving_styles_that_are_not_supported() {
     }
     for (css, line, words) in [
         ("@keyframes x {\n  from { display: none; }\n}", 2, "display"),
-        ("@keyframes x {\n  half { opacity: 0; }\n}", 2, "0% ถึง 100%"),
-        ("@keyframes x {\n  150% { opacity: 0; }\n}", 2, "0% ถึง 100%"),
+        ("@keyframes x {\n  half { opacity: 0; }\n}", 2, "0% to 100%"),
+        ("@keyframes x {\n  150% { opacity: 0; }\n}", 2, "0% to 100%"),
         ("@keyframes x {\n  from { colr: red; }\n}", 2, "colr"),
-        ("@keyframes x {\n  from { background: linear-gradient(red, blue); }\n}", 2, "ไล่สีอย่างนุ่มนวลไม่ได้"),
-        ("@keyframes x {\n  from { inset: 0; }\n  to { top: 0; }\n}", 3, "ด้านเดียวกัน"),
-        ("@keyframes x {}", 1, "ยังไม่มีช่วง"),
-        ("@keyframes { from { opacity: 0; } }", 1, "ชื่อ"),
+        ("@keyframes x {\n  from { background: linear-gradient(red, blue); }\n}", 2, "gradient cannot change smoothly"),
+        ("@keyframes x {\n  from { inset: 0; }\n  to { top: 0; }\n}", 3, "the same sides"),
+        ("@keyframes x {}", 1, "has no steps"),
+        ("@keyframes { from { opacity: 0; } }", 1, "needs one name"),
         ("@keyframes x;", 1, "@keyframes"),
         ("@keyframes x {\n  to { transform: rotate(1turn); }\n}\n.a {\n  animation: x 1s;\n}", 5, "<svg>"),
     ] {
@@ -460,7 +460,7 @@ fn moving_styles_that_are_not_supported() {
 #[test]
 fn gradients_that_are_not_supported() {
     for (css, words) in [
-        ("background: linear-gradient(red);", "สองสี"),
+        ("background: linear-gradient(red);", "two colors"),
         ("background: linear-gradient(in oklch, red, blue);", "in"),
         ("background: linear-gradient(red, 30%, blue);", "30%"),
         ("background: linear-gradient(to middle, red, blue);", "to"),
@@ -488,7 +488,7 @@ fn window_sizes_that_are_not_understood() {
         ("@media (min-widht: 100px) { .a {} }", "min-width"),
         ("@media (prefers-color-scheme: blue) { .a {} }", "prefers-color-scheme"),
         ("@media (prefers-contrast: more) { .a {} }", "prefers-contrast"),
-        ("@media (min-width: 1px) { @keyframes x { from { top: 0; } } }", "ข้างใน @media"),
+        ("@media (min-width: 1px) { @keyframes x { from { top: 0; } } }", "inside @media"),
         ("@container (min-width: 1px) { .a {} }", "@container"),
         ("@supports (display: grid) { .a {} }", "@supports"),
     ] {
@@ -503,22 +503,22 @@ fn window_sizes_that_are_not_understood() {
 fn drawings_that_are_not_supported() {
     for (body, words) in [
         ("<svg />", "viewBox"),
-        ("<svg viewBox=\"0 0 24\"><path d=\"M0 0h1\" /></svg>", "สี่ตัวเลข"),
-        ("<svg viewBox={n}><path d=\"M0 0h1\" /></svg>", "เขียนไว้ตรง ๆ"),
-        ("<svg viewBox=\"0 0 9 9\"><path d={n} /></svg>", "เขียนไว้ตรง ๆ"),
-        ("<svg viewBox=\"0 0 9 9\"><path d=\"M0 0h\" /></svg>", "ไม่ครบ"),
-        ("<svg viewBox=\"0 0 9 9\"><path /></svg>", "ต้องมี d"),
-        ("<svg viewBox=\"0 0 9 9\">{n && <path d=\"M0 0h1\" />}</svg>", "ตอนแอปทำงาน"),
-        ("<svg viewBox=\"0 0 9 9\"><Dot /></svg>", "คอมโพเนนต์"),
+        ("<svg viewBox=\"0 0 24\"><path d=\"M0 0h1\" /></svg>", "four numbers"),
+        ("<svg viewBox={n}><path d=\"M0 0h1\" /></svg>", "written right there"),
+        ("<svg viewBox=\"0 0 9 9\"><path d={n} /></svg>", "written right there"),
+        ("<svg viewBox=\"0 0 9 9\"><path d=\"M0 0h\" /></svg>", "not enough numbers"),
+        ("<svg viewBox=\"0 0 9 9\"><path /></svg>", "needs d"),
+        ("<svg viewBox=\"0 0 9 9\">{n && <path d=\"M0 0h1\" />}</svg>", "while the app runs"),
+        ("<svg viewBox=\"0 0 9 9\"><Dot /></svg>", "Components cannot be used"),
         ("<svg viewBox=\"0 0 9 9\"><circle r=\"3\" className=\"a\" /></svg>", "className"),
         ("<svg viewBox=\"0 0 9 9\"><circle r=\"3\" onClick={() => {}} /></svg>", "onClick"),
         ("<svg viewBox=\"0 0 9 9\"><circle r=\"3\" fill=\"rde\" /></svg>", "fill=\"rde\""),
-        ("<svg viewBox=\"0 0 9 9\"><text>a</text></svg>", "ข้อความ"),
-        ("<svg viewBox=\"0 0 9 9\">สวัสดี</svg>", "ข้อความ"),
+        ("<svg viewBox=\"0 0 9 9\"><text>a</text></svg>", "Text in an <svg>"),
+        ("<svg viewBox=\"0 0 9 9\">สวัสดี</svg>", "Text in an <svg>"),
         ("<svg viewBox=\"0 0 9 9\" preserveAspectRatio=\"none\" />", "preserveAspectRatio"),
         ("<svg viewBox=\"0 0 9 9\" role=\"button\" />", "role"),
-        ("<svg viewBox=\"0 0 9 9\" src=\"a\" />", "ยังไม่รองรับ src"),
-        ("<path d=\"M0 0h1\" />", "ข้างใน <svg>"),
+        ("<svg viewBox=\"0 0 9 9\" src=\"a\" />", "src on <svg> is not supported yet"),
+        ("<path d=\"M0 0h1\" />", "inside an <svg>"),
         ("<canvas />", "<svg>"),
     ] {
         error(&app(&format!("const [n] = useState(\"1\");\nreturn {body};")), "", 5, words);
@@ -540,28 +540,28 @@ fn asking_servers_in_ways_that_are_not_right() {
     };
     for (body, words) in [
         // Places that were not declared, however they are written.
-        ("fetchText(\"https://b.example.com/x\", { E });", "ต้องมีสิทธิ์ network:https://b.example.com"),
-        ("fetchText(\"http://a.example.com/\", { E });", "ใช้ http:// กับ a.example.com ไม่ได้"),
-        ("fetchText(\"https://a.example.com:444/\", { E });", "ต้องมีสิทธิ์ network:https://a.example.com:444"),
-        ("fetchText(\"https://x.a.example.com/\", { E });", "ต้องมีสิทธิ์ network:https://x.a.example.com"),
-        ("fetchText(`${OTHER}/${id}`, { E });", "ต้องมีสิทธิ์ network:https://b.example.com"),
-        ("fetchText(OTHER + \"/\" + id, { E });", "ต้องมีสิทธิ์ network:https://b.example.com"),
-        ("fetchText(`https://a.example.com${id}`, { E });", "ชื่อเซิร์ฟเวอร์ต้องเขียนให้จบ"),
-        ("fetchText(\"https://me:pass@a.example.com/\", { E });", "ที่อยู่นี้ใช้ไม่ได้"),
-        ("fetchText(\"ftp://a.example.com/\", { E });", "ที่อยู่นี้ใช้ไม่ได้"),
+        ("fetchText(\"https://b.example.com/x\", { E });", "needs the permission network:https://b.example.com"),
+        ("fetchText(\"http://a.example.com/\", { E });", "http:// cannot be used with a.example.com"),
+        ("fetchText(\"https://a.example.com:444/\", { E });", "needs the permission network:https://a.example.com:444"),
+        ("fetchText(\"https://x.a.example.com/\", { E });", "needs the permission network:https://x.a.example.com"),
+        ("fetchText(`${OTHER}/${id}`, { E });", "needs the permission network:https://b.example.com"),
+        ("fetchText(OTHER + \"/\" + id, { E });", "needs the permission network:https://b.example.com"),
+        ("fetchText(`https://a.example.com${id}`, { E });", "The server name must be complete"),
+        ("fetchText(\"https://me:pass@a.example.com/\", { E });", "This address cannot be used"),
+        ("fetchText(\"ftp://a.example.com/\", { E });", "This address cannot be used"),
         // What is asked for.
-        ("fetchJson(GOOD, { E });", "fetchJson ต้องบอกชนิด"),
-        ("fetchJson<() => void>(GOOD, { E });", "ตรงนี้ไม่ได้"),
-        ("fetchText();", "ต้องการ 1 ถึง 2"),
-        ("fetchText(5, { E });", "ต้องเป็น string"),
-        ("fetchText(GOOD, { method: \"post\", E });", "method ต้องเขียนตรง ๆ"),
-        ("fetchText(GOOD, { method: \"CONNECT\", E });", "method ต้องเขียนตรง ๆ"),
-        ("fetchText(GOOD, { text: \"a\", E });", "ต้องบอก method"),
-        ("fetchText(GOOD, { method: \"POST\", text: \"a\", json: 1, E });", "ใส่ได้อย่างเดียว"),
-        ("fetchText(GOOD, { headers: { Host: \"x\" }, E });", "\"Host\" ใน headers ไม่ได้"),
-        ("fetchText(GOOD, { headers: { \"a b\": \"x\" }, E });", "ใน headers ไม่ได้"),
-        ("fetchText(GOOD, { headers: { Accept: 5 }, E });", "ต้องเป็น string"),
-        ("fetchText(GOOD, { timeout: \"5\", E });", "ต้องเป็น number"),
+        ("fetchJson(GOOD, { E });", "fetchJson needs the type"),
+        ("fetchJson<() => void>(GOOD, { E });", "cannot be used here"),
+        ("fetchText();", "expects 1 to 2"),
+        ("fetchText(5, { E });", "must be string"),
+        ("fetchText(GOOD, { method: \"post\", E });", "method must be written right here"),
+        ("fetchText(GOOD, { method: \"CONNECT\", E });", "method must be written right here"),
+        ("fetchText(GOOD, { text: \"a\", E });", "needs a method"),
+        ("fetchText(GOOD, { method: \"POST\", text: \"a\", json: 1, E });", "Only one of these can be used"),
+        ("fetchText(GOOD, { headers: { Host: \"x\" }, E });", "\"Host\" cannot be set in headers"),
+        ("fetchText(GOOD, { headers: { \"a b\": \"x\" }, E });", "cannot be set in headers"),
+        ("fetchText(GOOD, { headers: { Accept: 5 }, E });", "must be string"),
+        ("fetchText(GOOD, { timeout: \"5\", E });", "must be number"),
         ("fetchText(GOOD, { credentials: \"include\", E });", "credentials"),
         ("fetch(GOOD);", "fetchJson"),
     ] {
@@ -574,18 +574,18 @@ fn asking_servers_in_ways_that_are_not_right() {
     }
     // Without any right, and with one that nothing uses.
     let r = run_native("{}", &app("fetchText(GOOD, { E });"), None);
-    assert!(r.errors[0].1.contains("ต้องมีสิทธิ์ network:https://a.example.com"), "{:?}", r.errors);
+    assert!(r.errors[0].1.contains("needs the permission network:https://a.example.com"), "{:?}", r.errors);
     let r = run_native(json, &app("fetchText(GOOD, { E });"), None);
-    assert!(r.warnings.iter().any(|w| w.1.contains("network:http://localhost:8080 แต่ไม่ได้ใช้")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.1.contains("network:http://localhost:8080 but does not use it")), "{:?}", r.warnings);
 }
 
 #[test]
 fn places_that_cannot_be_declared() {
     for bad in ["https://*.example.com", "https://example.com/", "https://example.com/api", "http://example.com", "https://Example.com", "https://a@example.com", "example.com", "https://", "*", "https://exa mple.com", "https://example.com:443"] {
         let r = run_native(&format!("{{\"permissions\":[\"network:{bad}\"]}}"), "export default function App() { return <p>x</p>; }", None);
-        assert!(r.errors.iter().any(|e| e.1.contains("ใน recur.json ใช้ไม่ได้")), "{bad}: {:?}", r.errors);
+        assert!(r.errors.iter().any(|e| e.1.contains("in recur.json cannot be used")), "{bad}: {:?}", r.errors);
     }
-    for (json, words) in [("{\"networkLimit\":100}", "ค่าของ networkLimit"), ("{\"permissions\":[\"network\"]}", "ไม่รู้จักสิทธิ์")] {
+    for (json, words) in [("{\"networkLimit\":100}", "The value of networkLimit"), ("{\"permissions\":[\"network\"]}", "Unknown permission")] {
         let r = run_native(json, "export default function App() { return <p>x</p>; }", None);
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json}: {:?}", r.errors);
     }
@@ -605,22 +605,22 @@ fn pictures_from_outside_that_are_not_right() {
         assert!(r.errors.is_empty(), "{src}: {:?}", r.errors);
     }
     for (src, words) in [
-        ("\"https://b.example.com/x.png\"", "ต้องมีสิทธิ์ network:https://b.example.com"), ("{`${OTHER}/${id}`}", "ต้องมีสิทธิ์ network:https://b.example.com"), ("\"http://a.example.com/x.png\"", "http://"),
-        ("{`https://a.example.com${id}`}", "ชื่อเซิร์ฟเวอร์ต้องเขียนให้จบ"), ("\"photo.png\"", "รูปที่ import มา"), ("\"data:image/png;base64,xx\"", "รูปที่ import มา"), ("\"app:../x.png\"", "ใช้ชื่อไฟล์นี้ไม่ได้"), ("{5}", "string"),
+        ("\"https://b.example.com/x.png\"", "needs the permission network:https://b.example.com"), ("{`${OTHER}/${id}`}", "needs the permission network:https://b.example.com"), ("\"http://a.example.com/x.png\"", "http://"),
+        ("{`https://a.example.com${id}`}", "The server name must be complete"), ("\"photo.png\"", "an imported image"), ("\"data:image/png;base64,xx\"", "an imported image"), ("\"app:../x.png\"", "This file name cannot be used"), ("{5}", "string"),
     ] {
         let r = run_native(json, &app(&img(src), good), None);
         assert!(r.errors.iter().any(|e| e.0 == 9 && e.1.contains(words)), "{src}: {:?}", r.errors);
     }
     for (call, words) in [
-        ("openImage({ onDone: (p: string) => {}, E });", "พารามิเตอร์เป็น string"), ("openImage(\"x\", { E });", "openImage"), ("keepImage(p.src);", "ต้องการ 2 ถึง 3"), ("keepImage(p, \"a.png\", { E });", "string"),
-        ("keepImage(p.src, \"../a.png\", { E });", "ใช้ชื่อไฟล์นี้ไม่ได้"), ("keepImage(p.src, \"a.png\", { onDone: (n: number) => {}, E });", "พารามิเตอร์เป็น number"),
+        ("openImage({ onDone: (p: string) => {}, E });", "the parameter is string"), ("openImage(\"x\", { E });", "openImage"), ("keepImage(p.src);", "expects 2 to 3"), ("keepImage(p, \"a.png\", { E });", "string"),
+        ("keepImage(p.src, \"../a.png\", { E });", "This file name cannot be used"), ("keepImage(p.src, \"a.png\", { onDone: (n: number) => {}, E });", "the parameter is number"),
     ] {
         let r = run_native(json, &app(&img("{id}"), call), None);
         assert!(r.errors.iter().any(|e| e.0 == 5 && e.1.contains(words)), "{call}: {:?}", r.errors);
     }
     // Each needs its own right.
     for (without, jsx, call, words) in [
-        ("\"dialog:open\"", img("{id}"), good, "openImage ต้องมีสิทธิ์ dialog:open"), ("\"files:write\"", img("{id}"), "keepImage(p.src, \"a\", { E });", "files:write"),
+        ("\"dialog:open\"", img("{id}"), good, "openImage needs the permission dialog:open"), ("\"files:write\"", img("{id}"), "keepImage(p.src, \"a\", { E });", "files:write"),
         ("\"files:read\"", img("\"app:x.png\""), "console.log(id);", "files:read"),
     ] {
         let r = run_native(&json.replace(without, "\"clipboard:none\"").replace(",\"clipboard:none\"", ""), &app(&jsx, call), None);
@@ -641,20 +641,20 @@ fn updates_that_are_not_right() {
     let r = run_native(&json(good), &app(calls), None);
     assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:?} {:?}", r.errors, r.warnings);
     for (u, words) in [
-        ("{}", "ต้องมี address และ key"), ("{\"address\":\"https://a.example.com/x\"}", "ต้องมี address และ key"), ("{\"address\":\"http://a.example.com/x\",\"key\":\"KEY\"}", "ที่อยู่"), ("{\"address\":\"https://a.example.com/\",\"key\":\"KEY\"}", "ที่อยู่"),
-        ("{\"address\":\"https://a.example.com/x?y\",\"key\":\"KEY\"}", "ที่อยู่"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"abc\"}", "กุญแจ"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"0100000000000000000000000000000000000000000000000000000000000000\"}", "กุญแจ"),
-        ("{\"address\":\"https://a.example.com/x\",\"key\":[]}", "ค่าของ key"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"KEY\",\"also\":\"https://*.b.com\"}", "update.also"), ("{\"adress\":\"x\"}", "ไม่รู้จัก adress"), ("true", "ค่าของ update"),
+        ("{}", "needs address and key"), ("{\"address\":\"https://a.example.com/x\"}", "needs address and key"), ("{\"address\":\"http://a.example.com/x\",\"key\":\"KEY\"}", "The address"), ("{\"address\":\"https://a.example.com/\",\"key\":\"KEY\"}", "The address"),
+        ("{\"address\":\"https://a.example.com/x?y\",\"key\":\"KEY\"}", "The address"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"abc\"}", "The key"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"0100000000000000000000000000000000000000000000000000000000000000\"}", "The key"),
+        ("{\"address\":\"https://a.example.com/x\",\"key\":[]}", "The value of key"), ("{\"address\":\"https://a.example.com/x\",\"key\":\"KEY\",\"also\":\"https://*.b.com\"}", "update.also"), ("{\"adress\":\"x\"}", "Unknown setting adress"), ("true", "The value of update"),
     ] {
         let r = run_native(&json(u), &app(calls), None);
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{u}: {:?}", r.errors);
     }
     let r = run_native(&json(good).replace("\"version\":\"1.0\",", ""), &app(calls), None);
-    assert!(r.errors.iter().any(|e| e.1.contains("ต้องมี id และ version")), "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.1.contains("needs id and version")), "{:?}", r.errors);
     let r = run_native("{}", &app(calls), None);
-    assert!(r.errors.iter().any(|e| e.1.contains("checkUpdate ต้องมี update ใน recur.json")), "{:?}", r.errors);
-    assert!(r.errors.iter().any(|e| e.1.contains("appVersion ต้องมี version")), "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.1.contains("checkUpdate needs update in recur.json")), "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.1.contains("appVersion needs version")), "{:?}", r.errors);
     let r = run_native(&json(good), "export default function App() { return <p>x</p>; }", None);
-    assert!(r.warnings.iter().any(|w| w.1.contains("ไม่ได้เรียก checkUpdate")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.1.contains("never calls checkUpdate")), "{:?}", r.warnings);
     for call in ["checkUpdate(5);", "installUpdate({ onProgress: (s: string) => {}, E });", "checkUpdate({ onProgress: (n) => {}, E });"] {
         assert!(!run_native(&json(good), &app(call), None).errors.is_empty(), "{call}");
     }
@@ -665,19 +665,19 @@ fn waiting_that_is_not_right() {
     let app = |body: &str| format!("import {{ useRef, useState, loadData }} from \"recur\";\nconst later = (ms: number) => new Promise<number>((resolve) => setTimeout(() => resolve(1), ms));\nexport default function App() {{\n  const [n, setN] = useState(0);\n  {body}\n  return <p>{{n}}</p>;\n}}\n");
     for (body, words) in [
         ("const f = () => { const a = await later(1); setN(a); };", "async"),
-        ("const f = async () => { const a = await 5; };", "ไม่ใช่ Promise"),
+        ("const f = async () => { const a = await 5; };", "not a Promise"),
         ("const f = async () => { const a = later(1); setN(a); };", "Promise"),
         ("const f = async () => { setN(n > 0 ? await later(1) : 2); };", "await"),
         ("const f = async () => { if (await later(1) > 0) return 1; };", "return"),
-        ("const f = async () => { const a = await later(1), b = await later(2); };", "ละบรรทัด"),
-        ("const f = async () => { const [a, b] = await Promise.all([later(1)]); };", "ตรงนี้มี 1 ค่า"),
+        ("const f = async () => { const a = await later(1), b = await later(2); };", "one const per line"),
+        ("const f = async () => { const [a, b] = await Promise.all([later(1)]); };", "The number of values here is 1"),
         ("const f = async () => { await Promise.race([later(1)]); };", "Promise.race"),
         ("const f = () => { later(1).then((x) => setN(x)); };", ".then()"),
         ("const f = () => { throw new Error(\"x\"); };", "throw"),
         ("const f = async () => { throw \"x\"; };", "new Error"),
         ("const f = async (): number => 1;", "Promise"),
-        ("later(1);", "ระหว่างวาดหน้าจอ"),
-        ("if (n > 0) { const r = useRef(0); }", "บนสุดของคอมโพเนนต์"),
+        ("later(1);", "while rendering"),
+        ("if (n > 0) { const r = useRef(0); }", "at the top level of the component"),
         ("const r = useRef(0); const f = () => { r.current = \"x\"; };", "number"),
     ] {
         let r = run(&app(body), "");
@@ -693,7 +693,7 @@ fn title_bars_that_are_not_right() {
         ("return <div windowButton=\"close\">x</div>;", "windowButton"),
         ("const w = useWindow(1);\nreturn null;", "useWindow"),
         ("return <button onClick={closeWindow}>x</button>;", "onClick={() => closeWindow()}"),
-        ("return <button onClick={() => closeWindow(1)}>x</button>;", "ไม่รับค่า"),
+        ("return <button onClick={() => closeWindow(1)}>x</button>;", "takes no values"),
     ] {
         let r = run_native("{\"titleBar\":\"custom\"}", &app(body), None);
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{body}: {:?}", r.errors);

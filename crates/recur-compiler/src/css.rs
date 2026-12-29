@@ -196,10 +196,10 @@ impl Css {
                             let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
                         }
                         let (message, hint) = match head.as_str() {
-                            "@import" => ("ยังไม่รองรับ @import".to_string(), Some("ใช้ import \"./ชื่อไฟล์.css\" ในไฟล์ .tsx แทน")),
-                            "@font-face" | "@keyframes" if block => (format!("ยังไม่รองรับ {head} ข้างใน @media"), Some("ย้ายออกมาข้างนอก แล้วเลือกใช้ด้วยกฎใน @media")),
-                            "@font-face" | "@keyframes" | "@media" => (format!("ขาดปีกกา {{ }} หลัง {head}"), None),
-                            _ => (format!("ยังไม่รองรับ {head}"), None),
+                            "@import" => ("@import is not supported yet".to_string(), Some("Use import \"./file-name.css\" in the .tsx file instead")),
+                            "@font-face" | "@keyframes" if block => (format!("{head} inside @media is not supported yet"), Some("Move it outside, then choose it with a rule in @media")),
+                            "@font-face" | "@keyframes" | "@media" => (format!("{{ }} is missing after {head}"), None),
+                            _ => (format!("{head} is not supported yet"), None),
                         };
                         self.report(file, Level::Error, (start, end.max(start + 1)), message, hint.map(String::from));
                     }
@@ -210,7 +210,7 @@ impl Css {
             let end = p.position().byte_index();
             let has_block = matches!(p.next(), Ok(Token::CurlyBracketBlock));
             if !has_block {
-                self.report(file, Level::Error, (start, end), "ขาดปีกกา { } หลัง selector".into(), None);
+                self.report(file, Level::Error, (start, end), "{ } is missing after the selector".into(), None);
                 break;
             }
             let decls = self.block(p, source, file);
@@ -220,7 +220,7 @@ impl Css {
                     if d.name == "color-scheme" {
                         self.color_scheme(file, media, &d);
                     } else if !d.name.starts_with("--") {
-                        self.report(file, Level::Error, d.name_pos, "ใน :root ใส่ได้เฉพาะตัวแปรที่ขึ้นต้นด้วย -- และ color-scheme".into(), Some("ย้ายไปไว้ใน body".into()));
+                        self.report(file, Level::Error, d.name_pos, ":root can only have variables that start with -- and color-scheme".into(), Some("Move it to body".into()));
                     } else if media != 0 {
                         let i = self.var_media.iter().position(|m| m.0 == media).unwrap_or_else(|| {
                             self.var_media.push((media, BTreeMap::new()));
@@ -251,15 +251,15 @@ impl Css {
 
     fn color_scheme(&mut self, file: usize, media: u8, d: &RawDecl) {
         let words: Vec<&str> = d.value.iter().filter_map(|v| match &v.0 { V::Ident(s) => Some(s.as_str()), _ => None }).collect();
-        let hint = "เขียน color-scheme: light dark เพื่อให้พื้น ช่องกรอก ปุ่ม และแถบเลื่อนมืดตามระบบ";
+        let hint = "Write color-scheme: light dark to make the background, text fields, buttons and scrollbars dark when the system is";
         if media != 0 {
-            return self.report(file, Level::Error, d.name_pos, "ตั้ง color-scheme ใน @media ไม่ได้".into(), Some(hint.into()));
+            return self.report(file, Level::Error, d.name_pos, "color-scheme cannot be set in @media".into(), Some(hint.into()));
         }
         self.scheme = match words[..] {
             ["light" | "normal"] => 0,
             ["light", "dark"] | ["dark", "light"] => 1,
             ["dark"] => 2,
-            _ => return self.report(file, Level::Error, d.name_pos, "color-scheme ใช้ค่านี้ไม่ได้".into(), Some(hint.into())),
+            _ => return self.report(file, Level::Error, d.name_pos, "color-scheme cannot have this value".into(), Some(hint.into())),
         };
     }
     /// Every condition of `media`, as one that has to hold together with those of `more`.
@@ -318,7 +318,7 @@ impl Css {
             return Ok(i as u8 + 1);
         }
         if self.media.len() == 64 {
-            return err((base, base + text.trim_end().len()), "มีเงื่อนไข @media ต่างกันเกิน 64 แบบ");
+            return err((base, base + text.trim_end().len()), "There are more than 64 different @media conditions");
         }
         self.media.push(code);
         Ok(self.media.len() as u8)
@@ -340,7 +340,7 @@ impl Css {
                 let _ = p.parse_until_before(Delimiter::CurlyBracketBlock, |p| -> Result<(), cssparser::ParseError<()>> { read_values(p, &mut v); Ok(()) });
                 let end = p.position().byte_index();
                 if !matches!(p.next(), Ok(Token::CurlyBracketBlock)) {
-                    self.report(file, Level::Error, (start, end.max(start + 1)), "ขาดปีกกา { } ใน @keyframes".into(), None);
+                    self.report(file, Level::Error, (start, end.max(start + 1)), "{ } is missing in @keyframes".into(), None);
                     return Ok(());
                 }
                 let decls = self.block(p, source, file);
@@ -348,7 +348,7 @@ impl Css {
                     V::Ident(s) if s.eq_ignore_ascii_case("from") => Ok(0.0),
                     V::Ident(s) if s.eq_ignore_ascii_case("to") => Ok(1.0),
                     V::Pct(n) if (0.0..=1.0).contains(n) => Ok(*n),
-                    _ => err_hint(x.1, "ช่วงใน @keyframes ต้องเป็น from, to หรือ 0% ถึง 100%", "เช่น 50% { opacity: 1; }"),
+                    _ => err_hint(x.1, "A step in @keyframes must be from, to, or 0% to 100%", "Such as 50% { opacity: 1; }"),
                 });
                 match times {
                     Ok(t) => parts.push((t, (start, end), decls)),
@@ -357,10 +357,10 @@ impl Css {
             }
         });
         if plain.is_empty() || plain.contains(char::is_whitespace) || plain == "none" {
-            return self.report(file, Level::Error, pos, "@keyframes ต้องมีชื่อหนึ่งชื่อ".into(), Some("เช่น @keyframes spin { ... }".into()));
+            return self.report(file, Level::Error, pos, "@keyframes needs one name".into(), Some("Such as @keyframes spin { ... }".into()));
         }
         if parts.is_empty() {
-            return self.report(file, Level::Error, pos, format!("@keyframes {plain} ยังไม่มีช่วงข้างใน"), Some("เช่น from { opacity: 0; } to { opacity: 1; }".into()));
+            return self.report(file, Level::Error, pos, format!("@keyframes {plain} has no steps in it"), Some("Such as from { opacity: 0; } to { opacity: 1; }".into()));
         }
         // The last one with a name counts, as in CSS.
         self.raw_keys.retain(|k| k.name != plain);
@@ -380,28 +380,28 @@ impl Css {
                 let mut u = Vec::new();
                 self.uses(&d.value, &mut u);
                 if let Some(n) = u.iter().find(|n| self.var_media.iter().any(|m| m.1.contains_key(*n))) {
-                    let m = format!("ใน @keyframes ตัวแปร {n} ใช้ค่าปกติเสมอ ไม่เปลี่ยนตาม @media");
+                    let m = format!("In @keyframes, the variable {n} always has its normal value and does not follow @media");
                     self.report(k.file, Level::Warning, d.name_pos, m, None);
                 }
                 let done: Res<()> = (|| {
                     if d.name.starts_with("--") {
-                        return err(d.name_pos, "ประกาศตัวแปร CSS ได้เฉพาะใน :root");
+                        return err(d.name_pos, "CSS variables can only be declared in :root");
                     }
                     let v = substitute(&d.value, &self.vars, 0)?;
                     if v.is_empty() {
-                        return err(d.name_pos, format!("{} ยังไม่มีค่า", d.name));
+                        return err(d.name_pos, format!("{} has no value", d.name));
                     }
                     if d.name == "animation-timing-function" {
-                        ease_ = Some(ease(one(&v, d.name_pos)?)?.ok_or((v[0].1, "จังหวะไม่ถูกต้อง".to_string(), Some("เช่น ease-out หรือ linear".to_string())))?);
+                        ease_ = Some(ease(one(&v, d.name_pos)?)?.ok_or((v[0].1, "This timing is not valid".to_string(), Some("Such as ease-out or linear".to_string())))?);
                         return Ok(());
                     }
                     let what = moves(&(V::Ident(d.name.clone()), d.name_pos), "@keyframes")?;
                     if d.name == "all" {
-                        return err(d.name_pos, "ใช้ all ใน @keyframes ไม่ได้");
+                        return err(d.name_pos, "all cannot be used in @keyframes");
                     }
                     let list = declaration(&d.name, d.name_pos, &v, known, &mut Vec::new())?;
                     if list.iter().any(|d| d.starts_with("Decl::Gradients(&[G")) {
-                        return err_hint(v[0].1, "ยังเปลี่ยนไล่สีอย่างนุ่มนวลไม่ได้", "ขยับหรือเปลี่ยนความโปร่งของกล่องที่มีไล่สีแทน ด้วย transform หรือ opacity");
+                        return err_hint(v[0].1, "A gradient cannot change smoothly yet", "Move or fade the box that has the gradient instead, with transform or opacity");
                     }
                     for w in what {
                         let keys: Vec<String> = list.iter().filter(|d| !d.starts_with("Decl::Gradients")).map(|d| longhand(d)).collect();
@@ -424,7 +424,7 @@ impl Css {
                 keys.sort();
                 keys.dedup();
                 match sets.iter().find(|s| s.0 == w) {
-                    Some(s) if s.1 != keys => self.report(k.file, Level::Error, pos, format!("ทุกช่วงของ @keyframes {} ต้องบอกด้านเดียวกันครบ", k.name), Some("เช่น ถ้าช่วงหนึ่งมีทั้ง top และ left ช่วงอื่นที่พูดถึงด้านใดด้านหนึ่งก็ต้องมีทั้งสอง".into())),
+                    Some(s) if s.1 != keys => self.report(k.file, Level::Error, pos, format!("Every step of @keyframes {} must set the same sides", k.name), Some("For example, if one step has both top and left, every other step that has one of them needs both".into())),
                     Some(_) => {}
                     None => sets.push((w, keys)),
                 }
@@ -462,14 +462,14 @@ impl Css {
                     Ok(Token::Ident(n)) => n.to_string(),
                     Ok(Token::Semicolon) => continue,
                     _ => {
-                        problems.push(((start, start + 1), "ตรงนี้ต้องเป็นชื่อ property".into(), Some("กฎ CSS ซ้อนกัน (nesting) ยังไม่รองรับ ให้แยกเป็นกฎใหม่".into())));
+                        problems.push(((start, start + 1), "A property name must go here".into(), Some("CSS nesting is not supported yet. Make it a rule of its own".into())));
                         let _ = p.parse_until_after(Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
                         continue;
                     }
                 };
                 let name_pos = (start, p.position().byte_index());
                 if p.expect_colon().is_err() {
-                    problems.push((name_pos, format!("ขาด : หลัง {name}"), None));
+                    problems.push((name_pos, format!(": is missing after {name}"), None));
                     let _ = p.parse_until_after(Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
                     continue;
                 }
@@ -483,7 +483,7 @@ impl Css {
                 // A missing semicolon swallows the next line; say that instead of a strange value error.
                 if source[name_pos.1..last_end].contains('\n') && value.iter().skip(1).any(|(v, _)| matches!(v, V::Other(s) if s == ":")) {
                     let line_end = name_pos.1 + source[name_pos.1..].find('\n').unwrap();
-                    problems.push(((line_end.saturating_sub(1), line_end), format!("ขาด ; ท้ายบรรทัดของ {name}"), None));
+                    problems.push(((line_end.saturating_sub(1), line_end), format!("; is missing at the end of the line of {name}"), None));
                     continue;
                 }
                 let mut lower = if name.starts_with("--") { name } else { name.to_ascii_lowercase() };
@@ -510,8 +510,8 @@ impl Css {
                     ("font-weight", v) => weight = font_weight(v, d.name_pos)?,
                     ("font-style", [(V::Ident(s), _)]) if s == "normal" => {}
                     ("src", [(V::Url(s), p), ..]) if d.value.len() == 1 || matches!(d.value[1].0, V::Func(ref n, _) if n == "format") && d.value.len() == 2 => src = Some((s.clone(), *p)),
-                    ("src", _) => return err_hint(d.name_pos, "src ต้องเป็น url(...) อันเดียว", "เช่น src: url(\"./fonts/MyFont.ttf\")"),
-                    _ => return err(d.name_pos, format!("ยังไม่รองรับ {} แบบนี้ใน @font-face", d.name)),
+                    ("src", _) => return err_hint(d.name_pos, "src must be a single url(...)", "Such as src: url(\"./fonts/MyFont.ttf\")"),
+                    _ => return err(d.name_pos, format!("This use of {} in @font-face is not supported yet", d.name)),
                 }
                 Ok(())
             })();
@@ -520,13 +520,13 @@ impl Css {
             }
         }
         let (Some(family), Some((src, p))) = (family, src) else {
-            return self.report(file, Level::Error, at, "@font-face ต้องมีทั้ง font-family และ src".into(), None);
+            return self.report(file, Level::Error, at, "@font-face needs both font-family and src".into(), None);
         };
         let path = css.parent().unwrap_or(Path::new(".")).join(&src);
         match std::fs::read(&path) {
-            Err(_) => self.report(file, Level::Error, p, format!("ไม่พบไฟล์ฟอนต์ {src}"), None),
+            Err(_) => self.report(file, Level::Error, p, format!("Cannot find the font file {src}"), None),
             Ok(data) if ttf_parser::Face::parse(&data, 0).is_err() => {
-                self.report(file, Level::Error, p, format!("เปิดฟอนต์ {src} ไม่ได้"), Some("ใช้ไฟล์ .ttf หรือ .otf (ยังไม่รองรับ .woff และ .woff2)".into()))
+                self.report(file, Level::Error, p, format!("Cannot open the font {src}"), Some("Use a .ttf or .otf file (.woff and .woff2 are not supported yet)".into()))
             }
             Ok(_) => self.fonts.push(Font { family, weight, path }),
         }
@@ -550,7 +550,7 @@ impl Css {
             let touched = |m: &BTreeMap<String, Vals>, i: usize| used_vars[i].iter().any(|n| m.contains_key(n));
             let other: Vec<usize> = (0..self.var_media.len()).filter(|&m| (0..r.decls.len()).any(|i| touched(&self.var_media[m].1, i))).collect();
             if other.len() > 3 {
-                self.report(r.file, Level::Error, r.decls[0].name_pos, "กฎนี้ใช้ตัวแปรที่เปลี่ยนตาม @media ต่างกันเกิน 3 แบบ".into(), Some("แยกเป็นหลายกฎ หรือเขียนกฎใน @media ตรง ๆ".into()));
+                self.report(r.file, Level::Error, r.decls[0].name_pos, "This rule uses variables that change with more than 3 different @media conditions".into(), Some("Split it into several rules, or write the rules in @media directly".into()));
                 continue;
             }
             let mut sets: Vec<u32> = (0..1u32 << other.len()).collect();
@@ -579,7 +579,7 @@ impl Css {
         }
         self.vars = base;
         if self.media.len() > 64 {
-            self.report(0, Level::Error, (0, 1), "มีเงื่อนไข @media ต่างกันเกิน 64 แบบ".into(), None);
+            self.report(0, Level::Error, (0, 1), "There are more than 64 different @media conditions".into(), None);
         }
         // Without any gradient there is nothing that `background` would have to take away.
         if !out.iter().any(|r| r.1.decls.iter().any(|d| d.starts_with("Decl::Gradients(&[G"))) {
@@ -593,17 +593,17 @@ impl Css {
     /// What one declaration comes to. Mistakes are reported, but warnings only the first time around.
     fn finish_decl(&mut self, r: &RawRule, d: &RawDecl, known: &Known, turning: &[bool], used: &mut [bool], first: bool) -> Vec<String> {
         if d.name.starts_with("--") {
-            self.report(r.file, Level::Error, d.name_pos, "ประกาศตัวแปร CSS ได้เฉพาะใน :root".into(), None);
+            self.report(r.file, Level::Error, d.name_pos, "CSS variables can only be declared in :root".into(), None);
             return Vec::new();
         }
         if d.name == "color-scheme" {
-            self.report(r.file, Level::Error, d.name_pos, "ตั้ง color-scheme ได้เฉพาะใน :root หรือ body".into(), Some("เช่น :root { color-scheme: light dark; }".into()));
+            self.report(r.file, Level::Error, d.name_pos, "color-scheme can only be set in :root or body".into(), Some("Such as :root { color-scheme: light dark; }".into()));
             return Vec::new();
         }
         let mut warnings = Vec::new();
         let done = substitute(&d.value, &self.vars, 0).and_then(|v| {
             if v.is_empty() {
-                return err(d.name_pos, format!("{} ยังไม่มีค่า", d.name));
+                return err(d.name_pos, format!("{} has no value", d.name));
             }
             declaration(&d.name, d.name_pos, &v, known, &mut warnings)
         }).and_then(|list| {
@@ -611,7 +611,7 @@ impl Css {
                 let keys: Vec<usize> = x.strip_prefix("Decl::AnimName").map_or(Vec::new(), |x| x.split("&KF").skip(1).filter_map(|k| k.split(')').next()?.parse().ok()).collect());
                 keys.iter().for_each(|k| used[*k] = true);
                 if (turns(x) || keys.iter().any(|k| turning[*k])) && r.selectors.iter().any(|s| s.parts.last().unwrap().tag.as_deref() != Some("svg")) {
-                    return err_hint(d.name_pos, "rotate() ใช้ได้กับ <svg> เท่านั้น", "เขียน selector ให้ลงท้ายด้วย svg เช่น svg.spin { ... } แล้วใส่ class นั้นที่ <svg>");
+                    return err_hint(d.name_pos, "rotate() only works on <svg>", "Write a selector that ends with svg, such as svg.spin { ... }, then put that class on the <svg>");
                 }
             }
             Ok(list)
@@ -726,16 +726,16 @@ fn substitute(v: &[(V, Pos)], vars: &BTreeMap<String, Vals>, depth: usize) -> Re
     for (x, p) in v {
         match x {
             V::Func(n, args) if n == "var" => {
-                let Some((V::Ident(name), _)) = args.first() else { return err(*p, "var() ต้องมีชื่อตัวแปร เช่น var(--main)") };
+                let Some((V::Ident(name), _)) = args.first() else { return err(*p, "var() needs the name of a variable, such as var(--main)") };
                 if depth > 16 {
-                    return err(*p, format!("ตัวแปร {name} อ้างถึงตัวเองวนไปมา"));
+                    return err(*p, format!("The variable {name} refers to itself in a circle"));
                 }
                 let value = match vars.get(name) {
                     Some(v) => v.clone(),
                     None if args.len() > 2 && args[1].0 == V::Comma => args[2..].to_vec(),
                     None => {
-                        let near = closest(name, vars.keys().map(|k| k.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
-                        return Err((*p, format!("ไม่พบตัวแปร {name} ใน :root"), near));
+                        let near = closest(name, vars.keys().map(|k| k.as_str())).map(|k| format!("Did you mean {k}?"));
+                        return Err((*p, format!("Cannot find the variable {name} in :root"), near));
                     }
                 };
                 // Point at the place that uses the variable, which is where the reader is looking.
@@ -780,7 +780,7 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
             }
             Token::Delim('>') => {
                 if cur.is_none() {
-                    return err(at(&p), "ขาด selector หน้า >");
+                    return err(at(&p), "A selector is missing before >");
                 }
                 join = Some(true);
             }
@@ -788,14 +788,14 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
             Token::Ident(name) => {
                 let name = name.to_ascii_lowercase();
                 if !TAGS.iter().any(|t| t.0 == name) {
-                    let hint = if name == "html" { Some("ใช้ body แทน html".to_string()) } else { closest(&name, TAGS.iter().map(|t| t.0)).map(|k| format!("หมายถึง {k} หรือเปล่า (ถ้าเป็นชื่อ class ต้องมีจุดนำหน้า)")) };
-                    return Err((at(&p), format!("ยังไม่รองรับแท็ก {name}"), hint));
+                    let hint = if name == "html" { Some("Use body instead of html".to_string()) } else { closest(&name, TAGS.iter().map(|t| t.0)).map(|k| format!("Did you mean {k}? (The name of a class needs a dot in front)")) };
+                    return Err((at(&p), format!("The tag {name} is not supported yet"), hint));
                 }
                 simple(&mut cur, &mut parts, &mut child);
                 cur.as_mut().unwrap().tag = Some(name);
             }
             Token::Delim('.') => {
-                let Ok(name) = p.expect_ident_cloned() else { return err(at(&p), "หลังจุดต้องเป็นชื่อ class") };
+                let Ok(name) = p.expect_ident_cloned() else { return err(at(&p), "The name of a class must follow the dot") };
                 simple(&mut cur, &mut parts, &mut child);
                 let c = cur.as_mut().unwrap();
                 if !c.classes.iter().any(|x| **x == *name) {
@@ -806,7 +806,7 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
                 let name = match p.next_including_whitespace() {
                     Ok(Token::Ident(n)) => n.to_ascii_lowercase(),
                     Ok(Token::Function(n)) => format!("{n}()"),
-                    _ => return err(at(&p), "ยังไม่รองรับ pseudo-element (::)"),
+                    _ => return err(at(&p), "Pseudo-elements (::) are not supported yet"),
                 };
                 let bit = match name.as_str() {
                     "hover" => 1,
@@ -816,21 +816,21 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
                     "focus-visible" => 16,
                     "focus-within" => 32,
                     "checked" => 64,
-                    _ => return err_hint(at(&p), format!("ยังไม่รองรับ :{name}"), "ใช้ได้: :hover, :active, :disabled, :focus, :focus-visible, :focus-within และ :checked"),
+                    _ => return err_hint(at(&p), format!(":{name} is not supported yet"), "Available: :hover, :active, :disabled, :focus, :focus-visible, :focus-within and :checked"),
                 };
                 simple(&mut cur, &mut parts, &mut child);
                 cur.as_mut().unwrap().states |= bit;
             }
             Token::Comma => {
-                let Some(c) = cur.take() else { return err(at(&p), "มีจุลภาคเกินมาใน selector") };
+                let Some(c) = cur.take() else { return err(at(&p), "There is an extra comma in the selector") };
                 join = None;
                 parts.push(c);
                 all.push(Selector { parts: std::mem::take(&mut parts), child: std::mem::take(&mut child) });
             }
-            Token::Hash(n) | Token::IDHash(n) => return err_hint(at(&p), format!("ยังไม่รองรับ #{n}"), "ใช้ class แทน id"),
-            Token::SquareBracketBlock => return err(at(&p), "ยังไม่รองรับ [attribute] ใน selector"),
-            Token::Delim(c) => return err_hint(at(&p), format!("ยังไม่รองรับ {c} ใน selector"), "ใช้ได้: class, แท็ก, ช่องว่าง (ลูกหลาน) และ > (ลูกโดยตรง)"),
-            _ => return err(at(&p), "อ่าน selector นี้ไม่ได้"),
+            Token::Hash(n) | Token::IDHash(n) => return err_hint(at(&p), format!("#{n} is not supported yet"), "Use a class instead of an id"),
+            Token::SquareBracketBlock => return err(at(&p), "[attribute] in a selector is not supported yet"),
+            Token::Delim(c) => return err_hint(at(&p), format!("{c} in a selector is not supported yet"), "Available: classes, tags, a space (anywhere inside) and > (directly inside)"),
+            _ => return err(at(&p), "This selector cannot be read"),
         }
     }
     match cur {
@@ -839,7 +839,7 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
             all.push(Selector { parts, child });
             Ok(all)
         }
-        _ => err((base, base + text.len()), "selector ยังไม่ครบ"),
+        _ => err((base, base + text.len()), "The selector is not complete"),
     }
 }
 
@@ -851,20 +851,20 @@ fn f(v: f32) -> String {
 fn length(v: &(V, Pos), auto: bool, negative: bool) -> Res<String> {
     let (n, s) = match &v.0 {
         V::Num(n) if *n == 0.0 => (0.0, "Len::Px(0.0)".to_string()),
-        V::Num(n) => return err_hint(v.1, format!("{n} ต้องมีหน่วย"), format!("เช่น {n}px")),
+        V::Num(n) => return err_hint(v.1, format!("{n} needs a unit"), format!("Such as {n}px")),
         V::Pct(n) => (*n, format!("Len::Pct({})", f(*n))),
         V::Dim(n, u) => match u.as_str() {
             "px" => (*n, format!("Len::Px({})", f(*n))),
             "rem" => (*n, format!("Len::Px({})", f(n * 16.0))),
             "vw" => (*n, format!("Len::Vw({})", f(n / 100.0))),
             "vh" => (*n, format!("Len::Vh({})", f(n / 100.0))),
-            _ => return err_hint(v.1, format!("ยังไม่รองรับหน่วย {u}"), "ใช้ px, %, rem, vw หรือ vh"),
+            _ => return err_hint(v.1, format!("The unit {u} is not supported yet"), "Use px, %, rem, vw or vh"),
         },
         V::Ident(s) if auto && s == "auto" => (0.0, "Len::Auto".into()),
-        _ => return bad(v, if auto { "ความยาว เช่น 12px, 50% หรือ auto" } else { "ความยาว เช่น 12px หรือ 50%" }),
+        _ => return bad(v, if auto { "a length, such as 12px, 50% or auto" } else { "a length, such as 12px or 50%" }),
     };
     if n < 0.0 && !negative {
-        return err(v.1, "ค่านี้ติดลบไม่ได้");
+        return err(v.1, "This value cannot be negative");
     }
     Ok(s)
 }
@@ -875,12 +875,12 @@ fn pixels(v: &(V, Pos), negative: bool) -> Res<f32> {
         V::Num(n) if *n == 0.0 => 0.0,
         V::Dim(n, u) if u == "px" => *n,
         V::Dim(n, u) if u == "rem" => n * 16.0,
-        V::Num(n) => return err_hint(v.1, format!("{n} ต้องมีหน่วย"), format!("เช่น {n}px")),
-        V::Dim(_, u) => return err_hint(v.1, format!("ยังไม่รองรับหน่วย {u} ตรงนี้"), "ใช้ px หรือ rem"),
-        V::Pct(_) => return err_hint(v.1, "ยังไม่รองรับ % ตรงนี้", "ใช้ px หรือ rem"),
-        _ => return bad(v, "ความยาว เช่น 12px"),
+        V::Num(n) => return err_hint(v.1, format!("{n} needs a unit"), format!("Such as {n}px")),
+        V::Dim(_, u) => return err_hint(v.1, format!("The unit {u} is not supported here yet"), "Use px or rem"),
+        V::Pct(_) => return err_hint(v.1, "% is not supported here yet", "Use px or rem"),
+        _ => return bad(v, "a length, such as 12px"),
     };
-    if n < 0.0 && !negative { err(v.1, "ค่านี้ติดลบไม่ได้") } else { Ok(n) }
+    if n < 0.0 && !negative { err(v.1, "This value cannot be negative") } else { Ok(n) }
 }
 
 fn show(v: &V) -> String {
@@ -900,10 +900,10 @@ fn show(v: &V) -> String {
 
 fn bad<T>(v: &(V, Pos), want: &str) -> Res<T> {
     match &v.0 {
-        V::Other(s) if s == "!" => err(v.1, "ยังไม่รองรับ !important"),
-        V::Ident(s) if matches!(s.as_str(), "inherit" | "initial" | "unset" | "revert") => err(v.1, format!("ยังไม่รองรับค่า {s}")),
-        V::Func(n, _) => err_hint(v.1, format!("ยังไม่รองรับ {n}() ตรงนี้"), format!("ใช้{want}")),
-        x => err_hint(v.1, format!("ใช้ค่า {} ตรงนี้ไม่ได้", show(x)), format!("ใช้{want}")),
+        V::Other(s) if s == "!" => err(v.1, "!important is not supported yet"),
+        V::Ident(s) if matches!(s.as_str(), "inherit" | "initial" | "unset" | "revert") => err(v.1, format!("The value {s} is not supported yet")),
+        V::Func(n, _) => err_hint(v.1, format!("{n}() is not supported here yet"), format!("Use {want}")),
+        x => err_hint(v.1, format!("The value {} cannot be used here", show(x)), format!("Use {want}")),
     }
 }
 
@@ -916,7 +916,7 @@ fn color(v: &(V, Pos)) -> Res<Option<u32>> {
     match &v.0 {
         V::Hash(h) => match cssparser::color::parse_hash_color(h.as_bytes()) {
             Ok((r, g, b, a)) => Ok(pack(r as f32, g as f32, b as f32, a)),
-            Err(_) => err_hint(v.1, format!("สี #{h} ไม่ถูกต้อง"), "ใช้เลขฐานสิบหก 3, 4, 6 หรือ 8 ตัว เช่น #0ea5e9"),
+            Err(_) => err_hint(v.1, format!("The color #{h} is not valid"), "Use 3, 4, 6 or 8 hexadecimal digits, such as #0ea5e9"),
         },
         V::Ident(s) => {
             let s = s.to_ascii_lowercase();
@@ -925,14 +925,14 @@ fn color(v: &(V, Pos)) -> Res<Option<u32>> {
                 "currentcolor" => Ok(None),
                 _ => match cssparser::color::parse_named_color(&s) {
                     Ok((r, g, b)) => Ok(pack(r as f32, g as f32, b as f32, 1.0)),
-                    Err(_) => bad(v, "สี เช่น #0ea5e9, rgb(14, 165, 233) หรือ white"),
+                    Err(_) => bad(v, "a color, such as #0ea5e9, rgb(14, 165, 233) or white"),
                 },
             }
         }
         V::Func(n, args) if matches!(n.as_str(), "rgb" | "rgba" | "hsl" | "hsla") => {
             let nums: Vec<&V> = args.iter().map(|a| &a.0).filter(|a| !matches!(a, V::Comma | V::Slash)).collect();
             if nums.len() != 3 && nums.len() != 4 {
-                return err(v.1, format!("{n}() ต้องมี 3 หรือ 4 ค่า"));
+                return err(v.1, format!("{n}() needs 3 or 4 values"));
             }
             let get = |x: &V, full: f32| match x {
                 V::Num(n) => Some(*n),
@@ -943,7 +943,7 @@ fn color(v: &(V, Pos)) -> Res<Option<u32>> {
             let hsl = n.starts_with("hsl");
             let full = if hsl { 1.0 } else { 255.0 };
             let parts: Option<Vec<f32>> = nums.iter().enumerate().map(|(i, x)| get(x, if i == 3 { 1.0 } else { full })).collect();
-            let Some(c) = parts else { return err(v.1, format!("ค่าใน {n}() ต้องเป็นตัวเลขหรือ %")) };
+            let Some(c) = parts else { return err(v.1, format!("The values in {n}() must be numbers or %")) };
             let a = c.get(3).copied().unwrap_or(1.0);
             if hsl {
                 let (r, g, b) = hsl_rgb(c[0], c[1], c[2]);
@@ -951,8 +951,8 @@ fn color(v: &(V, Pos)) -> Res<Option<u32>> {
             }
             Ok(pack(c[0], c[1], c[2], a))
         }
-        V::Func(n, _) if n.ends_with("gradient") => err_hint(v.1, "ใช้ไล่สีตรงนี้ไม่ได้", "ไล่สีใช้ได้ใน background และ background-image"),
-        _ => bad(v, "สี เช่น #0ea5e9 หรือ white"),
+        V::Func(n, _) if n.ends_with("gradient") => err_hint(v.1, "A gradient cannot be used here", "Gradients work in background and background-image"),
+        _ => bad(v, "a color, such as #0ea5e9 or white"),
     }
 }
 
@@ -978,7 +978,7 @@ fn hsl_rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
 fn solid(v: &(V, Pos)) -> Res<String> {
     match color(v)? {
         Some(c) => Ok(format!("{c:#010x}")),
-        None => err(v.1, "ยังไม่รองรับ currentColor ตรงนี้"),
+        None => err(v.1, "currentColor is not supported here yet"),
     }
 }
 fn border_paint(v: &(V, Pos)) -> Res<String> {
@@ -993,8 +993,8 @@ fn font_weight(v: &[(V, Pos)], at: Pos) -> Res<u16> {
         [(V::Ident(s), _)] if s == "normal" => Ok(400),
         [(V::Ident(s), _)] if s == "bold" => Ok(700),
         [(V::Num(n), _)] if (1.0..=1000.0).contains(n) => Ok(*n as u16),
-        [x] => bad(x, "น้ำหนักตัวอักษร เช่น 400, 700, normal หรือ bold"),
-        _ => err(at, "font-weight ใส่ได้ค่าเดียว"),
+        [x] => bad(x, "a font weight, such as 400, 700, normal or bold"),
+        _ => err(at, "font-weight takes one value"),
     }
 }
 
@@ -1002,10 +1002,10 @@ fn one(v: &[(V, Pos)], at: Pos) -> Res<&(V, Pos)> {
     match v {
         [x] => Ok(x),
         [_, x, ..] => match &x.0 {
-            V::Other(s) if s == "!" => err(x.1, "ยังไม่รองรับ !important"),
-            _ => err(x.1, "มีค่าเกินมา ตรงนี้ใส่ได้ค่าเดียว"),
+            V::Other(s) if s == "!" => err(x.1, "!important is not supported yet"),
+            _ => err(x.1, "There is an extra value. Only one can go here"),
         },
-        [] => err(at, "ยังไม่มีค่า"),
+        [] => err(at, "There is no value"),
     }
 }
 
@@ -1017,7 +1017,7 @@ fn four<T: Clone>(v: &[(V, Pos)], at: Pos, each: impl Fn(&(V, Pos)) -> Res<T>) -
         [a, b] => [a.clone(), b.clone(), a.clone(), b.clone()],
         [a, b, c] => [a.clone(), b.clone(), c.clone(), b.clone()],
         [a, b, c, d] => [a.clone(), b.clone(), c.clone(), d.clone()],
-        _ => return err(at, "ใส่ได้ 1 ถึง 4 ค่า"),
+        _ => return err(at, "This takes 1 to 4 values"),
     })
 }
 
@@ -1028,7 +1028,7 @@ fn keyword(v: &(V, Pos), table: &[(&str, &str)]) -> Res<String> {
         }
     }
     let names: Vec<&str> = table.iter().map(|k| k.0).collect();
-    bad(v, &format!("ค่าใดค่าหนึ่งใน: {}", names.join(", ")))
+    bad(v, &format!("one of: {}", names.join(", ")))
 }
 
 const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
@@ -1053,7 +1053,7 @@ fn border_side(v: &[(V, Pos)], sides: &[usize]) -> Res<Vec<String>> {
             V::Ident(s) if s == "none" => solid = false,
             V::Ident(s) if s == "solid" => solid = true,
             V::Ident(s) if matches!(s.as_str(), "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset" | "hidden") => {
-                return err_hint(x.1, format!("ยังไม่รองรับเส้นขอบแบบ {s}"), "ใช้ได้แค่ solid และ none")
+                return err_hint(x.1, format!("The border style {s} is not supported yet"), "Only solid and none work")
             }
             V::Num(_) | V::Dim(..) => width = pixels(x, false)?,
             _ => paint = border_paint(x)?,
@@ -1068,7 +1068,7 @@ fn outline_style(v: &(V, Pos)) -> Res<bool> {
     match &v.0 {
         V::Ident(s) if s == "none" => Ok(false),
         V::Ident(s) if s == "solid" || s == "auto" => Ok(true),
-        x => err_hint(v.1, format!("ยังไม่รองรับเส้นแบบ {}", show(x)), "ใช้ได้แค่ solid และ none"),
+        x => err_hint(v.1, format!("The line style {} is not supported yet", show(x)), "Only solid and none work"),
     }
 }
 fn border_width(v: &(V, Pos)) -> Res<String> {
@@ -1089,22 +1089,22 @@ fn grid_size(v: &(V, Pos), fr: bool) -> Res<String> {
     Ok(match &v.0 {
         V::Dim(n, u) if u == "fr" => {
             if !fr {
-                return err_hint(v.1, "ค่าแรกใน minmax() เป็น fr ไม่ได้", "เช่น minmax(120px, 1fr) หรือ minmax(0, 1fr)");
+                return err_hint(v.1, "The first value in minmax() cannot be in fr", "Such as minmax(120px, 1fr) or minmax(0, 1fr)");
             }
             if *n < 0.0 {
-                return err(v.1, "ค่านี้ติดลบไม่ได้");
+                return err(v.1, "This value cannot be negative");
             }
             format!("Size::Fr({})", f(*n))
         }
         V::Ident(s) if s == "auto" => "Size::Auto".into(),
         V::Ident(s) if s == "min-content" => "Size::MinContent".into(),
         V::Ident(s) if s == "max-content" => "Size::MaxContent".into(),
-        V::Ident(s) if s == "subgrid" || s == "masonry" => return err(v.1, format!("ยังไม่รองรับ {s}")),
+        V::Ident(s) if s == "subgrid" || s == "masonry" => return err(v.1, format!("{s} is not supported yet")),
         V::Func(n, a) if n == "fit-content" && fr && a.len() == 1 => format!("Size::FitContent({})", length(&a[0], false, false)?),
-        V::Func(n, _) if n == "minmax" || n == "repeat" => return err(v.1, format!("ใช้ {n}() ซ้อนตรงนี้ไม่ได้")),
-        V::Other(s) if s == "?" => return err_hint(v.1, "ยังไม่รองรับการตั้งชื่อเส้นด้วย [ ]", "ใช้เลขเส้น เช่น grid-column: 1 / 3 หรือตั้งชื่อช่องด้วย grid-template-areas"),
+        V::Func(n, _) if n == "minmax" || n == "repeat" => return err(v.1, format!("{n}() cannot be nested here")),
+        V::Other(s) if s == "?" => return err_hint(v.1, "Naming lines with [ ] is not supported yet", "Use line numbers, such as grid-column: 1 / 3, or name the areas with grid-template-areas"),
         V::Num(_) | V::Pct(_) | V::Dim(..) => format!("Size::Len({})", length(v, false, false)?),
-        _ => return bad(v, "ขนาดช่อง เช่น 120px, 1fr, auto หรือ minmax(120px, 1fr)"),
+        _ => return bad(v, "a track size, such as 120px, 1fr, auto or minmax(120px, 1fr)"),
     })
 }
 fn track(v: &(V, Pos)) -> Res<String> {
@@ -1112,7 +1112,7 @@ fn track(v: &(V, Pos)) -> Res<String> {
         if n == "minmax" {
             return match &a[..] {
                 [lo, (V::Comma, _), hi] => Ok(format!("Track({}, {})", grid_size(lo, false)?, grid_size(hi, true)?)),
-                _ => err_hint(v.1, "minmax() ต้องมีสองค่า", "เช่น minmax(120px, 1fr)"),
+                _ => err_hint(v.1, "minmax() needs two values", "Such as minmax(120px, 1fr)"),
             };
         }
     }
@@ -1137,42 +1137,42 @@ fn tracks(v: &[(V, Pos)], at: Pos) -> Res<String> {
             continue;
         }
         let (Some(count), Some((V::Comma, _)), true) = (a.first(), a.get(1), a.len() > 2) else {
-            return err_hint(x.1, "repeat() ต้องมีจำนวนและขนาด", "เช่น repeat(3, 1fr) หรือ repeat(auto-fill, minmax(160px, 1fr))");
+            return err_hint(x.1, "repeat() needs a count and a size", "Such as repeat(3, 1fr) or repeat(auto-fill, minmax(160px, 1fr))");
         };
         let list = a[2..].iter().map(track).collect::<Res<Vec<_>>>()?;
         let count = match &count.0 {
             V::Num(n) if *n >= 1.0 && *n <= 1000.0 && n.fract() == 0.0 => format!("Repeat::Times({n})"),
             V::Ident(s) if s == "auto-fill" || s == "auto-fit" => {
                 if auto {
-                    return err(count.1, "ใช้ auto-fill หรือ auto-fit ได้ครั้งเดียว");
+                    return err(count.1, "auto-fill or auto-fit can only be used once");
                 }
                 auto = true;
                 // The number of columns follows from the width of one, so that width has to be known.
                 if a[2..].iter().zip(&list).any(|(_, t)| !t.contains("Size::Len(")) {
-                    return err_hint(x.1, format!("ช่องใน repeat({s}, ...) ต้องมีขนาดที่แน่นอนอย่างน้อยหนึ่งค่า"), format!("เช่น repeat({s}, minmax(160px, 1fr))"));
+                    return err_hint(x.1, format!("The tracks in repeat({s}, ...) need at least one fixed size"), format!("Such as repeat({s}, minmax(160px, 1fr))"));
                 }
                 format!("Repeat::{}", if s == "auto-fill" { "Fill" } else { "Fit" })
             }
-            _ => return err_hint(count.1, "จำนวนใน repeat() ต้องเป็นเลขเต็มตั้งแต่ 1 หรือ auto-fill, auto-fit", "เช่น repeat(3, 1fr)"),
+            _ => return err_hint(count.1, "The count in repeat() must be a whole number from 1, auto-fill or auto-fit", "Such as repeat(3, 1fr)"),
         };
         out.push(format!("Tracks::Repeat({count}, &[{}])", list.join(", ")));
     }
-    if out.is_empty() { err(at, "ยังไม่มีค่า") } else { Ok(format!("&[{}]", out.join(", "))) }
+    if out.is_empty() { err(at, "There is no value") } else { Ok(format!("&[{}]", out.join(", "))) }
 }
 
 /// Where an item starts or ends: `2`, `-1`, `span 2`, `auto`, or the name of an area.
 fn grid_line(v: &[(V, Pos)], at: Pos) -> Res<String> {
-    let whole = |n: f32, p: Pos| if n.fract() == 0.0 && n != 0.0 && n.abs() < 10000.0 { Ok(n as i32) } else { err_hint(p, "เลขเส้นต้องเป็นเลขเต็มที่ไม่ใช่ 0", "เส้นแรกคือ 1 เส้นสุดท้ายคือ -1") };
+    let whole = |n: f32, p: Pos| if n.fract() == 0.0 && n != 0.0 && n.abs() < 10000.0 { Ok(n as i32) } else { err_hint(p, "A line number must be a whole number that is not 0", "The first line is 1 and the last line is -1") };
     match v {
         [(V::Ident(s), _)] if s == "auto" => Ok("GridLine::Auto".into()),
         [(V::Num(n), p)] => Ok(format!("GridLine::Line({})", whole(*n, *p)?)),
         [(V::Ident(s), _), (V::Num(n), p)] | [(V::Num(n), p), (V::Ident(s), _)] if s == "span" => match whole(*n, *p)? {
             n if n > 0 => Ok(format!("GridLine::Span({n})")),
-            _ => err(*p, "span ต้องเป็นเลขตั้งแต่ 1"),
+            _ => err(*p, "span must be a number from 1"),
         },
         [(V::Ident(s), _)] if s != "span" => Ok(format!("GridLine::Area({s:?})")),
-        [x, ..] => bad(x, "เลขเส้น เช่น 2, -1, span 2 หรือชื่อช่องจาก grid-template-areas"),
-        [] => err(at, "ยังไม่มีค่า"),
+        [x, ..] => bad(x, "a line number, such as 2, -1, span 2 or the name of an area from grid-template-areas"),
+        [] => err(at, "There is no value"),
     }
 }
 /// The end that goes without saying: an area reaches to its own end, everything else is `auto`.
@@ -1188,10 +1188,10 @@ fn areas(v: &[(V, Pos)], at: Pos) -> Res<String> {
     }
     let mut rows: Vec<Vec<String>> = Vec::new();
     for x in v {
-        let V::Str(s) = &x.0 else { return err_hint(x.1, "แต่ละแถวต้องอยู่ในเครื่องหมายคำพูด", "เช่น \"head head\" \"side main\"") };
+        let V::Str(s) = &x.0 else { return err_hint(x.1, "Each row must be in quotes", "Such as \"head head\" \"side main\"") };
         let row: Vec<String> = s.split_whitespace().map(String::from).collect();
         if row.is_empty() || rows.first().is_some_and(|r| r.len() != row.len()) {
-            return err(x.1, "ทุกแถวต้องมีจำนวนช่องเท่ากัน");
+            return err(x.1, "Every row must have the same number of cells");
         }
         rows.push(row);
     }
@@ -1206,7 +1206,7 @@ fn areas(v: &[(V, Pos)], at: Pos) -> Res<String> {
     }
     for a in &out {
         if rows[a.1..a.2].iter().any(|r| r[a.3..a.4].iter().any(|n| *n != a.0)) || rows.iter().flatten().filter(|n| **n == a.0).count() != (a.2 - a.1) * (a.4 - a.3) {
-            return err(at, format!("ช่อง {} ต้องเรียงกันเป็นสี่เหลี่ยมผืนเดียว", a.0));
+            return err(at, format!("The area {} must form a single rectangle", a.0));
         }
     }
     let list: Vec<String> = out.iter().map(|a| format!("Area({:?}, {}, {}, {}, {})", a.0, a.1 + 1, a.2 + 1, a.3 + 1, a.4 + 1)).collect();
@@ -1220,7 +1220,7 @@ fn shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
             V::Ident(s) if s == "inset" => inset = true,
             V::Num(_) | V::Dim(..) | V::Pct(_) => {
                 if n.len() == 2 && pixels(x, true)? < 0.0 {
-                    return err(x.1, "ความฟุ้งของเงาติดลบไม่ได้");
+                    return err(x.1, "The blur of a shadow cannot be negative");
                 }
                 n.push(pixels(x, true)?);
             }
@@ -1228,7 +1228,7 @@ fn shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
         }
     }
     if n.len() < 2 || n.len() > 4 {
-        return err_hint(v.first().map_or(at, |x| x.1), "box-shadow ต้องมีระยะ 2 ถึง 4 ค่า", "เช่น 0 4px 12px rgba(0, 0, 0, 0.2)");
+        return err_hint(v.first().map_or(at, |x| x.1), "box-shadow needs 2 to 4 lengths", "Such as 0 4px 12px rgba(0, 0, 0, 0.2)");
     }
     let g = |i: usize| f(n.get(i).copied().unwrap_or(0.0));
     Ok(format!("Shadow {{ inset: {inset}, x: {}, y: {}, blur: {}, spread: {}, color: {paint} }}", g(0), g(1), g(2), g(3)))
@@ -1243,15 +1243,15 @@ fn transform(v: &[(V, Pos)], at: Pos) -> Res<String> {
     // Moves are in pixels and in parts of the box; a move after `scale` is scaled too.
     let (mut x, mut y, mut k, mut turn) = ([0.0f32; 2], [0.0f32; 2], 1.0f32, None::<f32>);
     for item in v {
-        let V::Func(name, args) = &item.0 else { return bad(item, " translate(), scale() หรือ rotate()") };
+        let V::Func(name, args) = &item.0 else { return bad(item, "translate(), scale() or rotate()") };
         let a: Vec<&(V, Pos)> = args.iter().filter(|a| a.0 != V::Comma).collect();
         let by = |v: &(V, Pos)| -> Res<[f32; 2]> { if let V::Pct(p) = v.0 { Ok([0.0, p]) } else { Ok([pixels(v, true)?, 0.0]) } };
         let add = |to: &mut [f32; 2], d: [f32; 2]| *to = [to[0] + d[0] * k, to[1] + d[1] * k];
         match (name.as_str(), &a[..]) {
-            ("translate" | "translatex" | "translatey", _) if turn.is_some() => return err_hint(item.1, format!("{name}() ต้องอยู่หน้า rotate()"), "เช่น translate(4px, 0) rotate(45deg)"),
+            ("translate" | "translatex" | "translatey", _) if turn.is_some() => return err_hint(item.1, format!("{name}() must come before rotate()"), "Such as translate(4px, 0) rotate(45deg)"),
             ("rotate", [a]) => match degrees(a)? {
                 Some(d) => turn = Some(turn.unwrap_or(0.0) + d),
-                None => return bad(a, "มุม เช่น 45deg หรือ 0.5turn"),
+                None => return bad(a, "an angle, such as 45deg or 0.5turn"),
             },
             ("translate", [a]) => add(&mut x, by(a)?),
             ("translate", [a, b]) => {
@@ -1263,13 +1263,13 @@ fn transform(v: &[(V, Pos)], at: Pos) -> Res<String> {
             ("scale", [(V::Num(n), _)]) if *n >= 0.0 => k *= n,
             ("scale", [(V::Num(n), _), (V::Num(m), _)]) if n == m && *n >= 0.0 => k *= n,
             ("scale", [(V::Pct(n), _)]) if *n >= 0.0 => k *= n,
-            ("scale", ..) | ("scalex", ..) | ("scaley", ..) => return err_hint(item.1, "ขยายได้เท่ากันทั้งสองทางเท่านั้น", "เช่น scale(1.05)"),
-            ("translate" | "translatex" | "translatey", _) => return err_hint(item.1, format!("ค่าใน {name}() ไม่ถูกต้อง"), "เช่น translate(0, -4px) หรือ translateY(50%)"),
-            _ => return err_hint(item.1, format!("ยังไม่รองรับ {name}() ใน transform"), "ใช้ได้: translate(), translateX(), translateY(), scale() และ rotate() กับ <svg>"),
+            ("scale", ..) | ("scalex", ..) | ("scaley", ..) => return err_hint(item.1, "Scaling only works equally in both directions", "Such as scale(1.05)"),
+            ("translate" | "translatex" | "translatey", _) => return err_hint(item.1, format!("The value in {name}() is not valid"), "Such as translate(0, -4px) or translateY(50%)"),
+            _ => return err_hint(item.1, format!("{name}() in transform is not supported yet"), "Available: translate(), translateX(), translateY(), scale(), and rotate() on <svg>"),
         }
     }
     if v.is_empty() {
-        return err(at, "ยังไม่มีค่า");
+        return err(at, "There is no value");
     }
     Ok(format!("Decl::Transform(&Shift {{ x: [{}, {}], y: [{}, {}], scale: {}, turn: {} }})", f(x[0]), f(x[1]), f(y[0]), f(y[1]), f(k), f(turn.unwrap_or(0.0))))
 }
@@ -1278,7 +1278,7 @@ fn transform(v: &[(V, Pos)], at: Pos) -> Res<String> {
 fn degrees(v: &(V, Pos)) -> Res<Option<f32>> {
     match &v.0 {
         V::Num(n) if *n == 0.0 => Ok(Some(0.0)),
-        V::Num(n) => err_hint(v.1, format!("{n} ต้องมีหน่วยมุม"), format!("เช่น {n}deg")),
+        V::Num(n) => err_hint(v.1, format!("{n} needs a unit for angles"), format!("Such as {n}deg")),
         V::Dim(n, u) => Ok(match u.as_str() { "deg" => Some(*n), "turn" => Some(n * 360.0), "rad" => Some(n.to_degrees()), "grad" => Some(n * 0.9), _ => None }),
         _ => Ok(None),
     }
@@ -1305,23 +1305,23 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
     let (repeat, kind) = match name.strip_prefix("repeating-") { Some(k) => (true, k), None => (false, name.as_str()) };
     match kind {
         "linear-gradient" | "radial-gradient" => {}
-        "conic-gradient" => return err_hint(v.1, "ยังไม่รองรับ conic-gradient", "ใช้ linear-gradient หรือ radial-gradient"),
+        "conic-gradient" => return err_hint(v.1, "conic-gradient is not supported yet", "Use linear-gradient or radial-gradient"),
         _ => return Ok(None),
     }
     let mut parts: Vec<&[(V, Pos)]> = args.split(|x| x.0 == V::Comma).collect();
     let first = parts[0];
     if let Some(x) = first.iter().find(|x| x.0 == V::Ident("in".into())) {
-        return err_hint(x.1, "ยังเลือกวิธีผสมสีไม่ได้", "ลบส่วน in ... ออก Recur ผสมสีแบบ sRGB");
+        return err_hint(x.1, "How colors are mixed cannot be chosen yet", "Remove the in ... part. Recur mixes colors in sRGB");
     }
     let is = |x: &(V, Pos), s: &str| matches!(&x.0, V::Ident(i) if i.eq_ignore_ascii_case(s));
     let mut shape = "Run::Angle(180.0)".to_string();
     if kind == "linear-gradient" {
         if let [x @ (V::Num(n), _)] = first {
             if *n != 0.0 {
-                return err_hint(x.1, "มุมต้องมีหน่วย", format!("เช่น {}deg", n));
+                return err_hint(x.1, "An angle needs a unit", format!("Such as {}deg", n));
             }
         }
-        let angle = match first { [x @ (V::Dim(..), _)] => degrees(x)?.map(Ok).unwrap_or_else(|| bad(x, "มุม เช่น 45deg หรือสี")).map(Some)?, _ => None };
+        let angle = match first { [x @ (V::Dim(..), _)] => degrees(x)?.map(Ok).unwrap_or_else(|| bad(x, "an angle, such as 45deg, or a color")).map(Some)?, _ => None };
         if let Some(a) = angle {
             shape = format!("Run::Angle({})", f(a));
             parts.remove(0);
@@ -1329,7 +1329,7 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
             let has = |s: &str| first[1..].iter().any(|x| is(x, s));
             let (l, r, t, b) = (has("left"), has("right"), has("top"), has("bottom"));
             if first.len() - 1 != [l, r, t, b].iter().filter(|x| **x).count() || first.len() == 1 || l && r || t && b {
-                return err_hint(first[0].1, "ทิศทางไม่ถูกต้อง", "เช่น to right หรือ to bottom right");
+                return err_hint(first[0].1, "This direction is not valid", "Such as to right or to bottom right");
             }
             shape = match (l || r, t || b) {
                 (true, true) => format!("Run::Corner({r}, {b})"),
@@ -1354,24 +1354,24 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
                         "farthest-side" => reach = "Reach::FarthestSide".into(),
                         "closest-corner" => reach = "Reach::ClosestCorner".into(),
                         "farthest-corner" => reach = "Reach::FarthestCorner".into(),
-                        _ => return bad(x, "รูปทรงหรือขนาด เช่น circle closest-side"),
+                        _ => return bad(x, "a shape or a size, such as circle closest-side"),
                     },
                     V::Num(_) | V::Dim(..) | V::Pct(_) => size.push(x),
-                    _ => return bad(x, "รูปทรงหรือขนาด เช่น circle 80px"),
+                    _ => return bad(x, "a shape or a size, such as circle 80px"),
                 }
             }
             match &size[..] {
                 [] => {}
                 [a] => {
                     if circle == Some(false) || matches!(a.0, V::Pct(_)) {
-                        return err_hint(a.1, "วงรีต้องมีรัศมีสองค่า", "เช่น 80px 40px หรือใช้ circle 80px");
+                        return err_hint(a.1, "An ellipse needs two radii", "Such as 80px 40px, or use circle 80px");
                     }
                     circle = Some(true);
                     let n = f(pixels(a, false)?);
                     reach = format!("Reach::Size(Len::Px({n}), Len::Px({n}))");
                 }
                 [a, b] if circle != Some(true) => reach = format!("Reach::Size({}, {})", gradient_length(a)?, gradient_length(b)?),
-                [a, ..] => return err_hint(a.1, "ขนาดของไล่สีไม่ถูกต้อง", "เช่น circle 80px หรือ 80px 40px"),
+                [a, ..] => return err_hint(a.1, "The size of the gradient is not valid", "Such as circle 80px or 80px 40px"),
             }
             if cut < first.len() {
                 let mut places: Vec<&(V, Pos)> = first[cut + 1..].iter().collect();
@@ -1380,13 +1380,13 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
                     places.swap(0, 1);
                 }
                 let side = |x: &(V, Pos), lo: &str, hi: &str| -> Res<String> {
-                    if is(x, lo) { Ok("Len::Pct(0.0)".into()) } else if is(x, hi) { Ok("Len::Pct(1.0)".into()) } else if is(x, "center") { Ok("Len::Pct(0.5)".into()) } else if matches!(x.0, V::Ident(_)) { bad(x, "ตำแหน่ง เช่น at 30% 20% หรือ at top left") } else { gradient_length(x) }
+                    if is(x, lo) { Ok("Len::Pct(0.0)".into()) } else if is(x, hi) { Ok("Len::Pct(1.0)".into()) } else if is(x, "center") { Ok("Len::Pct(0.5)".into()) } else if matches!(x.0, V::Ident(_)) { bad(x, "a position, such as at 30% 20% or at top left") } else { gradient_length(x) }
                 };
                 match places[..] {
                     [y] if is(y, "top") || is(y, "bottom") => spot[1] = side(y, "top", "bottom")?,
                     [x] => spot[0] = side(x, "left", "right")?,
                     [x, y] => spot = [side(x, "left", "right")?, side(y, "top", "bottom")?],
-                    _ => return err_hint(first[cut].1, "ตำแหน่งหลัง at ใส่ได้ 1 หรือ 2 ค่า", "เช่น at 30% 20%"),
+                    _ => return err_hint(first[cut].1, "A position after at takes 1 or 2 values", "Such as at 30% 20%"),
                 }
             }
             parts.remove(0);
@@ -1396,19 +1396,19 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
     let mut stops = Vec::new();
     for p in &parts {
         match p {
-            [] => return err(v.1, "มีจุลภาคเกินมาในไล่สี"),
-            [x] if matches!(x.0, V::Pct(_) | V::Dim(..)) => return err_hint(x.1, "ยังไม่รองรับตำแหน่งที่ไม่มีสี", "ใส่ตำแหน่งต่อท้ายสี เช่น red 30%"),
+            [] => return err(v.1, "There is an extra comma in the gradient"),
+            [x] if matches!(x.0, V::Pct(_) | V::Dim(..)) => return err_hint(x.1, "A position without a color is not supported yet", "Put the position after a color, such as red 30%"),
             [c] => stops.push(format!("({}, None)", border_paint(c)?)),
             [c, a] => stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(a)?)),
             [c, a, b] => {
                 stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(a)?));
                 stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(b)?));
             }
-            [_, _, _, x, ..] => return err(x.1, "แต่ละสีใส่ตำแหน่งได้ไม่เกิน 2 ค่า"),
+            [_, _, _, x, ..] => return err(x.1, "Each color takes at most 2 positions"),
         }
     }
     if stops.len() < 2 {
-        return err_hint(v.1, "ไล่สีต้องมีอย่างน้อยสองสี", "เช่น linear-gradient(to right, #38bdf8, #6366f1)");
+        return err_hint(v.1, "A gradient needs at least two colors", "Such as linear-gradient(to right, #38bdf8, #6366f1)");
     }
     Ok(Some(format!("Gradient {{ shape: {shape}, stops: &[{}], repeat: {repeat} }}", stops.join(", "))))
 }
@@ -1416,7 +1416,7 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
 /// `(min-width: 600px) and (orientation: landscape), (max-height: 400px)`: lists of which one has to hold,
 /// with conditions that all have to hold.
 fn media(text: &str, base: usize) -> Res<Vec<Vec<String>>> {
-    const LIKE: &str = "ใช้ได้: min-width, max-width, min-height, max-height, orientation, prefers-color-scheme และ prefers-reduced-motion เช่น @media (max-width: 600px)";
+    const LIKE: &str = "Available: min-width, max-width, min-height, max-height, orientation, prefers-color-scheme and prefers-reduced-motion, such as @media (max-width: 600px)";
     let whole = (base, base + text.trim_end().len().max(1));
     let mut p = Parser::new(text);
     let mut any = vec![Vec::new()];
@@ -1440,14 +1440,14 @@ fn media(text: &str, base: usize) -> Res<Vec<Vec<String>>> {
                 any.last_mut().unwrap().push(feature(&v, at, LIKE)?);
                 want = false;
             }
-            Token::Ident(s) if s.eq_ignore_ascii_case("not") => return err_hint(whole, "ยังไม่รองรับ not ใน @media", "กลับเงื่อนไขแทน เช่น min-width แทน not max-width"),
-            Token::Ident(s) if s.eq_ignore_ascii_case("or") => return err_hint(whole, "ยังไม่รองรับ or ใน @media", "ใช้จุลภาคแทน เช่น @media (max-width: 600px), (max-height: 400px)"),
-            Token::Ident(s) if s.eq_ignore_ascii_case("print") => return err_hint(whole, "ยังไม่รองรับ @media print", "แอปยังพิมพ์ลงกระดาษไม่ได้ ลบกฎนี้ออกได้"),
-            _ => return err_hint(whole, "อ่านเงื่อนไขของ @media นี้ไม่ได้", LIKE),
+            Token::Ident(s) if s.eq_ignore_ascii_case("not") => return err_hint(whole, "not in @media is not supported yet", "Turn the condition around, such as min-width instead of not max-width"),
+            Token::Ident(s) if s.eq_ignore_ascii_case("or") => return err_hint(whole, "or in @media is not supported yet", "Use a comma instead, such as @media (max-width: 600px), (max-height: 400px)"),
+            Token::Ident(s) if s.eq_ignore_ascii_case("print") => return err_hint(whole, "@media print is not supported yet", "Apps cannot print yet, so this rule can be removed"),
+            _ => return err_hint(whole, "This @media condition cannot be read", LIKE),
         }
     }
     if want {
-        return err_hint(whole, "เงื่อนไขของ @media ยังไม่ครบ", LIKE);
+        return err_hint(whole, "The @media condition is not complete", LIKE);
     }
     Ok(any)
 }
@@ -1465,13 +1465,13 @@ fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
     for x in v {
         match &x.0 {
             V::Other(s) if matches!(s.as_str(), "<" | ">" | "=") => {
-                if signs.len() < parts.len() { signs.push(s.clone()) } else if s == "=" && !signs.is_empty() { signs.last_mut().unwrap().push('=') } else { return err_hint(x.1, "อ่านเงื่อนไขของ @media นี้ไม่ได้", like) }
+                if signs.len() < parts.len() { signs.push(s.clone()) } else if s == "=" && !signs.is_empty() { signs.last_mut().unwrap().push('=') } else { return err_hint(x.1, "This @media condition cannot be read", like) }
             }
             _ => parts.push(x),
         }
     }
     if !signs.is_empty() {
-        let Some(k) = parts.iter().position(|x| side(x)).filter(|_| parts.len() == signs.len() + 1 && parts.len() <= 3) else { return err_hint(at, "อ่านเงื่อนไขของ @media นี้ไม่ได้", like) };
+        let Some(k) = parts.iter().position(|x| side(x)).filter(|_| parts.len() == signs.len() + 1 && parts.len() <= 3) else { return err_hint(at, "This @media condition cannot be read", like) };
         let V::Ident(name) = &parts[k].0 else { unreachable!() };
         let (mut lo, mut hi) = (0.0f32, f32::INFINITY);
         for (i, sign) in signs.iter().enumerate() {
@@ -1500,10 +1500,10 @@ fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
             "orientation" => keyword(x, &[("landscape", "Cond::Landscape(true)"), ("portrait", "Cond::Landscape(false)")]),
             "prefers-color-scheme" => keyword(x, &[("dark", "Cond::Dark(true)"), ("light", "Cond::Dark(false)")]),
             "prefers-reduced-motion" => keyword(x, &[("reduce", "Cond::Calm(true)"), ("no-preference", "Cond::Calm(false)")]),
-            _ => err_hint(*p, format!("ยังไม่รองรับ {name} ใน @media"), like),
+            _ => err_hint(*p, format!("{name} in @media is not supported yet"), like),
         },
-        [(V::Ident(name), p), ..] => err_hint(*p, format!("ยังไม่รองรับ {name} ใน @media"), like),
-        _ => err_hint(at, "อ่านเงื่อนไขของ @media นี้ไม่ได้", like),
+        [(V::Ident(name), p), ..] => err_hint(*p, format!("{name} in @media is not supported yet"), like),
+        _ => err_hint(at, "This @media condition cannot be read", like),
     }
 }
 
@@ -1519,7 +1519,7 @@ const MOVES: &[(&str, &str)] = &[
     ("flex", "Flex"), ("flex-grow", "Flex"), ("flex-shrink", "Flex"), ("flex-basis", "Flex"), ("font-size", "FontSize"), ("letter-spacing", "LetterSpacing"), ("line-height", "LineHeight"),
 ];
 fn moves(v: &(V, Pos), place: &str) -> Res<Vec<String>> {
-    let V::Ident(s) = &v.0 else { return bad(v, "ชื่อ property เช่น opacity หรือ all") };
+    let V::Ident(s) = &v.0 else { return bad(v, "the name of a property, such as opacity or all") };
     if s == "border" {
         return Ok(vec!["Prop::BorderColor".into(), "Prop::BorderWidth".into()]);
     }
@@ -1528,16 +1528,16 @@ fn moves(v: &(V, Pos), place: &str) -> Res<Vec<String>> {
     }
     let known = PROPERTIES.contains(&s.as_str()) || LATER.contains(&s.as_str());
     match closest(s, MOVES.iter().map(|m| m.0)).filter(|_| !known) {
-        Some(k) => err_hint(v.1, format!("ไม่รู้จัก property {s} ใน {place}"), format!("หมายถึง {k} หรือเปล่า")),
-        None => err_hint(v.1, format!("{place} ยังเปลี่ยน {s} อย่างนุ่มนวลไม่ได้"), "ใช้ได้ เช่น color, background, opacity, transform, box-shadow, width, height, margin, padding และ all"),
+        Some(k) => err_hint(v.1, format!("Unknown property {s} in {place}"), format!("Did you mean {k}?")),
+        None => err_hint(v.1, format!("{place} cannot change {s} smoothly yet"), "Available, for example: color, background, opacity, transform, box-shadow, width, height, margin, padding and all"),
     }
 }
 fn millis(v: &(V, Pos)) -> Res<Option<f32>> {
     match &v.0 {
         V::Dim(n, u) if u == "s" => Ok(Some(n * 1000.0)),
         V::Dim(n, u) if u == "ms" => Ok(Some(*n)),
-        V::Num(n) => err_hint(v.1, format!("{n} ต้องมีหน่วยเวลา"), format!("เช่น {n}s หรือ {n}ms")),
-        V::Dim(_, u) => err_hint(v.1, format!("{u} ไม่ใช่หน่วยเวลา"), "ใช้ s หรือ ms"),
+        V::Num(n) => err_hint(v.1, format!("{n} needs a unit for time"), format!("Such as {n}s or {n}ms")),
+        V::Dim(_, u) => err_hint(v.1, format!("{u} is not a unit for time"), "Use s or ms"),
         _ => Ok(None),
     }
 }
@@ -1558,7 +1558,7 @@ fn ease(v: &(V, Pos)) -> Res<Option<String>> {
             let n: Vec<f32> = a.iter().filter_map(|x| if let V::Num(n) = x.0 { Some(n) } else { None }).collect();
             match n[..] {
                 [x1, y1, x2, y2] if (0.0..=1.0).contains(&x1) && (0.0..=1.0).contains(&x2) && a.len() == 7 => b([x1, y1, x2, y2]),
-                _ => err_hint(v.1, "cubic-bezier() ต้องมี 4 ตัวเลข ตัวที่ 1 และ 3 อยู่ระหว่าง 0 ถึง 1", "เช่น cubic-bezier(0.2, 0, 0, 1)"),
+                _ => err_hint(v.1, "cubic-bezier() needs 4 numbers, and the 1st and 3rd must be from 0 to 1", "Such as cubic-bezier(0.2, 0, 0, 1)"),
             }
         }
         V::Func(n, a) if n == "steps" => {
@@ -1568,10 +1568,10 @@ fn ease(v: &(V, Pos)) -> Res<Option<String>> {
             };
             match a.first() {
                 Some((V::Num(n), _)) if n.fract() == 0.0 && *n >= if jump == 2 { 2.0 } else { 1.0 } && *n <= 1000.0 && matches!(a.len(), 1 | 3) => Ok(Some(format!("Ease::Steps({n}, {jump})"))),
-                _ => err_hint(v.1, "steps() ต้องมีจำนวนขั้นเป็นเลขเต็ม", "เช่น steps(8) หรือ steps(4, jump-none)"),
+                _ => err_hint(v.1, "steps() needs a whole number of steps", "Such as steps(8) or steps(4, jump-none)"),
             }
         }
-        V::Func(n, _) if n == "linear" => err_hint(v.1, format!("ยังไม่รองรับ {n}()"), "ใช้ linear, ease, ease-in, ease-out, ease-in-out หรือ cubic-bezier()"),
+        V::Func(n, _) if n == "linear" => err_hint(v.1, format!("{n}() is not supported yet"), "Use linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier()"),
         _ => Ok(None),
     }
 }
@@ -1599,14 +1599,14 @@ fn transition(v: &[(V, Pos)], at: Pos) -> Res<Vec<String>> {
             } else if p.is_none() {
                 p = Some(moves(x, "transition")?);
             } else {
-                return bad(x, "ชื่อ property เวลา และจังหวะ เช่น opacity 0.2s ease-out");
+                return bad(x, "the name of a property, a time and a timing, such as opacity 0.2s ease-out");
             }
         }
         if t.len() > 2 || t.is_empty() {
-            return err_hint(part.first().map_or(at, |x| x.1), "transition ต้องมีเวลา", "เช่น transition: opacity 0.2s");
+            return err_hint(part.first().map_or(at, |x| x.1), "transition needs a time", "Such as transition: opacity 0.2s");
         }
         if t[0] < 0.0 {
-            return err(part[0].1, "เวลาของ transition ติดลบไม่ได้");
+            return err(part[0].1, "The time of a transition cannot be negative");
         }
         for name in p.unwrap_or_else(|| vec!["Prop::All".into()]) {
             props.push(name);
@@ -1629,7 +1629,7 @@ fn animation(v: &[(V, Pos)], at: Pos, known: &Known) -> Res<Vec<String>> {
             let (i, code) = if let Some(ms) = if bare { None } else { millis(x)? } {
                 times += 1;
                 if times == 1 && ms < 0.0 {
-                    return err(x.1, "เวลาของ animation ติดลบไม่ได้");
+                    return err(x.1, "The time of an animation cannot be negative");
                 }
                 (times, f(ms))
             } else if let Some(e) = ease(x)? {
@@ -1642,16 +1642,16 @@ fn animation(v: &[(V, Pos)], at: Pos, known: &Known) -> Res<Vec<String>> {
                     V::Ident(s) if s != "none" && FILLS.iter().any(|d| d.0 == s) => (6, keyword(x, FILLS)?),
                     V::Ident(s) if s == "running" || s == "paused" => (7, (s == "paused").to_string()),
                     V::Ident(_) | V::Str(_) => (0, keys(x, known)?),
-                    _ => return bad(x, "ชื่อ เวลา และจังหวะ เช่น spin 1s linear infinite"),
+                    _ => return bad(x, "a name, a time and a timing, such as spin 1s linear infinite"),
                 }
             };
             if i > 2 && times > 2 || i > 7 || one.get(i).is_some_and(|o| o.is_some()) || times > 2 {
-                return err_hint(x.1, "มีค่าซ้ำใน animation", "เช่น animation: spin 1s linear infinite");
+                return err_hint(x.1, "A value is here twice in animation", "Such as animation: spin 1s linear infinite");
             }
             one[i] = Some(code);
         }
         if one[0].is_none() {
-            return err_hint(part.first().map_or(at, |x| x.1), "animation ต้องมีชื่อของ @keyframes", "เช่น animation: spin 1s linear infinite");
+            return err_hint(part.first().map_or(at, |x| x.1), "animation needs the name of @keyframes", "Such as animation: spin 1s linear infinite");
         }
         for (i, (o, d)) in one.into_iter().zip(["None", "0.0", "0.0", "Ease::EASE", "1.0", "0", "0", "false"]).enumerate() {
             l[i].push(o.unwrap_or(d.into()));
@@ -1666,18 +1666,18 @@ fn count(v: &(V, Pos)) -> Res<String> {
     match &v.0 {
         V::Ident(s) if s == "infinite" => Ok("f32::INFINITY".into()),
         V::Num(n) if *n >= 0.0 => Ok(f(*n)),
-        _ => bad(v, "จำนวนครั้ง เช่น 3 หรือ infinite"),
+        _ => bad(v, "a number of times, such as 3 or infinite"),
     }
 }
 /// The `@keyframes` with this name.
 fn keys(v: &(V, Pos), known: &Known) -> Res<String> {
-    let (V::Ident(s) | V::Str(s)) = &v.0 else { return bad(v, "ชื่อของ @keyframes") };
+    let (V::Ident(s) | V::Str(s)) = &v.0 else { return bad(v, "the name of @keyframes") };
     if s == "none" {
         return Ok("None".into());
     }
     match known.keys.iter().position(|k| k == s) {
         Some(i) => Ok(format!("Some(&KF{i})")),
-        None => Err((v.1, format!("ไม่พบ @keyframes {s}"), closest(s, known.keys.iter().map(|k| k.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า")).or(Some(format!("เพิ่ม @keyframes {s} {{ ... }} ในไฟล์ .css")))) ),
+        None => Err((v.1, format!("Cannot find @keyframes {s}"), closest(s, known.keys.iter().map(|k| k.as_str())).map(|k| format!("Did you mean {k}?")).or(Some(format!("Add @keyframes {s} {{ ... }} to a .css file")))) ),
     }
 }
 fn commas<T>(v: &[(V, Pos)], at: Pos, each: impl Fn(&(V, Pos)) -> Res<T>) -> Res<Vec<T>> {
@@ -1688,7 +1688,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
     let single = |d: String| Ok(vec![d]);
     let number = |v: &(V, Pos)| match &v.0 {
         V::Num(n) if *n >= 0.0 => Ok(f(*n)),
-        _ => bad(v, "ตัวเลขตั้งแต่ 0 ขึ้นไป"),
+        _ => bad(v, "a number from 0"),
     };
     let side_of = |prefix: &str, suffix: &str| SIDES.iter().position(|s| name == format!("{prefix}{s}{suffix}"));
 
@@ -1697,7 +1697,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             let x = one(v, at)?;
             if let V::Ident(s) = &x.0 {
                 if matches!(s.as_str(), "table" | "contents" | "list-item" | "inline-table" | "flow-root") {
-                    return err_hint(x.1, format!("ยังไม่รองรับ display: {s}"), "ใช้ได้: flex, grid, block, inline, inline-block, inline-flex, inline-grid และ none");
+                    return err_hint(x.1, format!("display: {s} is not supported yet"), "Available: flex, grid, block, inline, inline-block, inline-flex, inline-grid and none");
                 }
             }
             single(format!("Decl::Display({})", keyword(x, DISPLAY)?))
@@ -1710,11 +1710,11 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "z-index" => match one(v, at)? {
             (V::Ident(s), _) if s == "auto" => single("Decl::ZIndex(None)".into()),
             (V::Num(n), _) if n.fract() == 0.0 && n.abs() <= 2147483647.0 => single(format!("Decl::ZIndex(Some({}))", *n as i32)),
-            x => bad(x, "เลขเต็ม เช่น 10 หรือ auto"),
+            x => bad(x, "a whole number, such as 10, or auto"),
         },
         "opacity" => match one(v, at)? {
             (V::Num(n) | V::Pct(n), _) => single(format!("Decl::Opacity({})", f(n.clamp(0.0, 1.0)))),
-            x => bad(x, "ตัวเลขตั้งแต่ 0 ถึง 1"),
+            x => bad(x, "a number from 0 to 1"),
         },
         "transform" => single(transform(v, at)?),
         "box-shadow" => {
@@ -1745,7 +1745,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             let (start, end) = match &slash(v)[..] {
                 [a] => { let a = grid_line(a, at)?; let e = grid_end(&a); (a, e) }
                 [a, b] => (grid_line(a, at)?, grid_line(b, at)?),
-                _ => return err(at, format!("{name} ใส่ได้ 1 หรือ 2 ค่า คั่นด้วย /")),
+                _ => return err(at, format!("{name} takes 1 or 2 values separated by /")),
             };
             Ok(vec![format!("Decl::{kind}(0, {start})"), format!("Decl::{kind}(1, {end})")])
         }
@@ -1756,7 +1756,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "grid-area" => {
             let p = slash(v).into_iter().map(|p| grid_line(p, at)).collect::<Res<Vec<_>>>()?;
             if p.len() > 4 {
-                return err(at, "grid-area ใส่ได้ไม่เกิน 4 ค่า");
+                return err(at, "grid-area takes at most 4 values");
             }
             let row = p[0].clone();
             let column = p.get(1).cloned().unwrap_or(grid_end(&row));
@@ -1764,35 +1764,35 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             let column_end = p.get(3).cloned().unwrap_or(grid_end(&column));
             Ok(vec![format!("Decl::GridRow(0, {row})"), format!("Decl::GridColumn(0, {column})"), format!("Decl::GridRow(1, {row_end})"), format!("Decl::GridColumn(1, {column_end})")])
         }
-        "grid" | "grid-template" => err_hint(at, format!("ยังไม่รองรับ {name} แบบย่อ"), "แยกเป็น grid-template-columns, grid-template-rows และ grid-template-areas"),
-        "order" => err_hint(at, "ยังไม่รองรับ order", "สลับลำดับใน .tsx หรือวางช่องด้วย grid-row และ grid-column"),
+        "grid" | "grid-template" => err_hint(at, format!("The shorthand {name} is not supported yet"), "Split it into grid-template-columns, grid-template-rows and grid-template-areas"),
+        "order" => err_hint(at, "order is not supported yet", "Change the order in the .tsx file, or place the cells with grid-row and grid-column"),
         "animation" => animation(v, at, known),
         "animation-name" => single(format!("Decl::AnimName(&[{}])", commas(v, at, |x| keys(x, known))?.join(", "))),
         "animation-duration" | "animation-delay" => {
             let late = name == "animation-delay";
             let list = commas(v, at, |x| match millis(x)? {
                 Some(n) if n >= 0.0 || late => Ok(f(n)),
-                Some(_) => err(x.1, "เวลาของ animation ติดลบไม่ได้"),
-                None => bad(x, "เวลา เช่น 0.2s หรือ 200ms"),
+                Some(_) => err(x.1, "The time of an animation cannot be negative"),
+                None => bad(x, "a time, such as 0.2s or 200ms"),
             })?;
             single(format!("Decl::{}(&[{}])", if late { "AnimDelay" } else { "AnimTime" }, list.join(", ")))
         }
         "animation-timing-function" => {
-            let list = commas(v, at, |x| match ease(x)? { Some(e) => Ok(e), None => bad(x, "จังหวะ เช่น ease-out หรือ linear") })?;
+            let list = commas(v, at, |x| match ease(x)? { Some(e) => Ok(e), None => bad(x, "a timing, such as ease-out or linear") })?;
             single(format!("Decl::AnimEase(&[{}])", list.join(", ")))
         }
         "animation-iteration-count" => single(format!("Decl::AnimTimes(&[{}])", commas(v, at, count)?.join(", "))),
         "animation-direction" => single(format!("Decl::AnimTurn(&[{}])", commas(v, at, |x| keyword(x, DIRECTIONS))?.join(", "))),
         "animation-fill-mode" => single(format!("Decl::AnimFill(&[{}])", commas(v, at, |x| keyword(x, FILLS))?.join(", "))),
         "animation-play-state" => single(format!("Decl::AnimPaused(&[{}])", commas(v, at, |x| keyword(x, &[("running", "false"), ("paused", "true")]))?.join(", "))),
-        "fill" | "stroke" | "stroke-width" => err_hint(at, format!("ยังเปลี่ยน {name} ใน CSS ไม่ได้"), "เขียน fill=\"currentColor\" หรือ stroke=\"currentColor\" ที่ <svg> แล้วเปลี่ยน color ใน CSS"),
+        "fill" | "stroke" | "stroke-width" => err_hint(at, format!("{name} cannot be changed in CSS yet"), "Write fill=\"currentColor\" or stroke=\"currentColor\" on the <svg>, then change color in CSS"),
         "justify-items" => single(format!("Decl::JustifyItems({})", keyword(one(v, at)?, ITEMS)?)),
         "justify-self" => {
             let x = one(v, at)?;
             single(if x.0 == V::Ident("auto".into()) { "Decl::JustifySelf(None)".into() } else { format!("Decl::JustifySelf(Some({}))", keyword(x, ITEMS)?) })
         }
         "place-items" | "place-content" | "place-self" => {
-            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} ใส่ได้ 1 หรือ 2 ค่า")) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
             match name {
                 "place-items" => Ok(vec![format!("Decl::AlignItems({})", keyword(a, ITEMS)?), format!("Decl::JustifyItems({})", keyword(b, ITEMS)?)]),
                 "place-self" => Ok(vec![format!("Decl::AlignSelf(Some({}))", keyword(a, ITEMS)?), format!("Decl::JustifySelf(Some({}))", keyword(b, ITEMS)?)]),
@@ -1812,13 +1812,13 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             let late = name == "transition-delay";
             let list = commas(v, at, |x| match millis(x)? {
                 Some(n) if n >= 0.0 || late => Ok(f(n)),
-                Some(_) => err(x.1, "เวลาของ transition ติดลบไม่ได้"),
-                None => bad(x, "เวลา เช่น 0.2s หรือ 200ms"),
+                Some(_) => err(x.1, "The time of a transition cannot be negative"),
+                None => bad(x, "a time, such as 0.2s or 200ms"),
             })?;
             single(format!("Decl::{}(&[{}])", if late { "TransitionDelay" } else { "TransitionTime" }, list.join(", ")))
         }
         "transition-timing-function" => {
-            let list = commas(v, at, |x| match ease(x)? { Some(e) => Ok(e), None => bad(x, "จังหวะ เช่น ease-out หรือ linear") })?;
+            let list = commas(v, at, |x| match ease(x)? { Some(e) => Ok(e), None => bad(x, "a timing, such as ease-out or linear") })?;
             single(format!("Decl::TransitionEase(&[{}])", list.join(", ")))
         }
         "pointer-events" => single(format!("Decl::PointerEvents({})", keyword(one(v, at)?, &[("auto", "true"), ("none", "false")])?)),
@@ -1855,14 +1855,14 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 [g, s @ (V::Num(n), _)] if *n != 0.0 => made(&number(g)?, &number(s)?, "Len::Pct(0.0)"),
                 [g, b] => made(&number(g)?, "1.0", &length(b, true, false)?),
                 [g, s, b] => made(&number(g)?, &number(s)?, &length(b, true, false)?),
-                _ => err(at, "flex ใส่ได้ไม่เกิน 3 ค่า"),
+                _ => err(at, "flex takes at most 3 values"),
             }
         }
         "flex-grow" => single(format!("Decl::FlexGrow({})", number(one(v, at)?)?)),
         "flex-shrink" => single(format!("Decl::FlexShrink({})", number(one(v, at)?)?)),
         "flex-basis" => single(format!("Decl::FlexBasis({})", length(one(v, at)?, true, false)?)),
         "gap" => {
-            let (r, c) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, "gap ใส่ได้ 1 หรือ 2 ค่า") };
+            let (r, c) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, "gap takes 1 or 2 values") };
             Ok(vec![format!("Decl::RowGap({})", length(r, false, false)?), format!("Decl::ColumnGap({})", length(c, false, false)?)])
         }
         "row-gap" => single(format!("Decl::RowGap({})", length(one(v, at)?, false, false)?)),
@@ -1884,10 +1884,10 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "border-color" => Ok(four(v, at, border_paint)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderColor({i}, {l})")).collect()),
         "border-radius" => {
             if let Some(x) = v.iter().find(|x| x.0 == V::Slash) {
-                return err(x.1, "ยังไม่รองรับมุมโค้งแบบวงรี ( / )");
+                return err(x.1, "Elliptical corners ( / ) are not supported yet");
             }
             if let Some(x) = v.iter().find(|x| matches!(x.0, V::Pct(_))) {
-                return err_hint(x.1, "ยังไม่รองรับ % ใน border-radius", "ถ้าอยากได้วงกลมหรือทรงแคปซูล ใช้ 999px");
+                return err_hint(x.1, "% in border-radius is not supported yet", "For a circle or a pill shape, use 999px");
             }
             Ok(four(v, at, |x| pixels(x, false))?.iter().enumerate().map(|(i, l)| format!("Decl::Radius({i}, {})", f(*l))).collect())
         }
@@ -1902,30 +1902,30 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             let layers: Vec<&[(V, Pos)]> = v.split(|x| x.0 == V::Comma).collect();
             for (i, l) in layers.iter().enumerate() {
                 if l.is_empty() {
-                    return err(at, format!("มีจุลภาคเกินมาใน {name}"));
+                    return err(at, format!("There is an extra comma in {name}"));
                 }
                 for (k, x) in l.iter().enumerate() {
                     if let Some(g) = gradient(x)? {
                         if l[..k].iter().any(|x| matches!(x.0, V::Func(ref n, _) if n.ends_with("gradient"))) {
-                            return err_hint(x.1, "คั่นไล่สีแต่ละชั้นด้วยจุลภาค", "เช่น linear-gradient(...), linear-gradient(...)");
+                            return err_hint(x.1, "Separate the gradients with commas", "Such as linear-gradient(...), linear-gradient(...)");
                         }
                         list.push(g);
                         continue;
                     }
                     match &x.0 {
-                        V::Url(_) => return err_hint(x.1, "ยังไม่รองรับรูปพื้นหลัง", "ใช้ <img> วางใต้เนื้อหาด้วย position: absolute"),
+                        V::Url(_) => return err_hint(x.1, "Background images are not supported yet", "Place an <img> under the content with position: absolute"),
                         V::Ident(s) if s == "none" => {}
-                        V::Slash => return err(x.1, "ยังกำหนดขนาดพื้นหลังไม่ได้"),
+                        V::Slash => return err(x.1, "The size of a background cannot be set yet"),
                         V::Ident(s) if matches!(s.as_str(), "repeat" | "no-repeat" | "repeat-x" | "repeat-y" | "center" | "top" | "left" | "right" | "bottom" | "cover" | "contain" | "fixed" | "scroll" | "local" | "border-box" | "padding-box" | "content-box" | "text") => {
-                            return err_hint(x.1, format!("ยังไม่รองรับ {s} ในพื้นหลัง"), "ไล่สีเต็มกล่องเสมอ ถ้าอยากได้แค่บางส่วน ใช้กล่องซ้อน");
+                            return err_hint(x.1, format!("{s} in a background is not supported yet"), "A gradient always fills the whole box. To fill only a part, use a box inside it");
                         }
-                        _ if name == "background-image" => return bad(x, "linear-gradient(...) หรือ radial-gradient(...)"),
-                        _ if l.len() > 1 && !list.is_empty() && k > 0 && matches!(x.0, V::Num(_) | V::Dim(..) | V::Pct(_)) => return err(x.1, "ยังกำหนดตำแหน่งพื้นหลังไม่ได้"),
-                        _ if plain != "0x00000000" => return err(x.1, "พื้นหลังมีสีเดียวได้สีเดียว"),
+                        _ if name == "background-image" => return bad(x, "linear-gradient(...) or radial-gradient(...)"),
+                        _ if l.len() > 1 && !list.is_empty() && k > 0 && matches!(x.0, V::Num(_) | V::Dim(..) | V::Pct(_)) => return err(x.1, "The position of a background cannot be set yet"),
+                        _ if plain != "0x00000000" => return err(x.1, "A background can only have one plain color"),
                         _ => {
                             plain = solid(x)?;
                             if i + 1 < layers.len() {
-                                return err_hint(x.1, "สีพื้นต้องอยู่ชั้นสุดท้าย", "เช่น background: linear-gradient(...), white");
+                                return err_hint(x.1, "The plain color must be the last layer", "Such as background: linear-gradient(...), white");
                             }
                         }
                     }
@@ -1939,7 +1939,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "font-size" => {
             let x = one(v, at)?;
             if matches!(x.0, V::Dim(_, ref u) if u == "em") || matches!(x.0, V::Pct(_)) {
-                return err_hint(x.1, "ยังไม่รองรับ em และ % ใน font-size", "ใช้ px หรือ rem");
+                return err_hint(x.1, "em and % in font-size are not supported yet", "Use px or rem");
             }
             single(format!("Decl::FontSize({})", f(pixels(x, false)?)))
         }
@@ -1951,8 +1951,8 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 let words: Option<Vec<&str>> = part.iter().map(|x| match &x.0 { V::Ident(s) | V::Str(s) => Some(s.as_str()), _ => None }).collect();
                 match (words, part.first()) {
                     (Some(w), Some(p)) => names.push((w.join(" "), (p.1 .0, part.last().unwrap().1 .1))),
-                    (_, Some(p)) => return bad(p, "ชื่อฟอนต์"),
-                    _ => return err(at, "มีจุลภาคเกินมาใน font-family"),
+                    (_, Some(p)) => return bad(p, "the name of a font"),
+                    _ => return err(at, "There is an extra comma in font-family"),
                 }
             }
             for (n, p) in &names {
@@ -1962,17 +1962,17 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 if matches!(n.to_ascii_lowercase().as_str(), "sans-serif" | "system-ui" | "ui-sans-serif" | "sarabun") {
                     return single("Decl::FontFamily(0)".into());
                 }
-                warnings.push((*p, format!("ไม่มีไฟล์ฟอนต์ {n} จึงข้ามไปใช้ชื่อถัดไป (เพิ่มได้ด้วย @font-face)")));
+                warnings.push((*p, format!("There is no font file for {n}, so the next name is used (add it with @font-face)")));
             }
             warnings.clear();
-            err_hint(names[0].1, format!("ไม่มีฟอนต์ {} ให้ใช้", names[0].0), "เพิ่มไฟล์ฟอนต์ด้วย @font-face หรือใช้ sans-serif (Sarabun ที่มากับ Recur)")
+            err_hint(names[0].1, format!("The font {} is not available", names[0].0), "Add the font file with @font-face, or use sans-serif (Sarabun, which comes with Recur)")
         }
         "line-height" => {
             let x = one(v, at)?;
             single(format!("Decl::LineHeight({})", match &x.0 {
                 V::Ident(s) if s == "normal" => "LineHeight::Normal".into(),
                 V::Num(n) if *n >= 0.0 => format!("LineHeight::Times({})", f(*n)),
-                V::Pct(_) => return err_hint(x.1, "ยังไม่รองรับ % ใน line-height", "ใช้ตัวเลขเปล่า เช่น 1.5"),
+                V::Pct(_) => return err_hint(x.1, "% in line-height is not supported yet", "Use a plain number, such as 1.5"),
                 _ => format!("LineHeight::Px({})", f(pixels(x, false)?)),
             }))
         }
@@ -2003,7 +2003,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                     V::Ident(s) if s == "none" => bits = 0,
                     V::Ident(s) if s == "underline" => bits |= 1,
                     V::Ident(s) if s == "line-through" => bits |= 2,
-                    _ => return err_hint(x.1, format!("ใช้ค่า {} ตรงนี้ไม่ได้", show(&x.0)), "ใช้ได้: underline, line-through และ none"),
+                    _ => return err_hint(x.1, format!("The value {} cannot be used here", show(&x.0)), "Available: underline, line-through and none"),
                 }
             }
             single(format!("Decl::Decoration({bits})"))
@@ -2012,7 +2012,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "resize" => {
             // Fields cannot be dragged larger, so `none` is already true.
             let x = one(v, at)?;
-            if x.0 == V::Ident("none".into()) { Ok(Vec::new()) } else { err_hint(x.1, "ยังปรับขนาดช่องด้วยเมาส์ไม่ได้", "ใช้ rows ใน <textarea> หรือกำหนด height") }
+            if x.0 == V::Ident("none".into()) { Ok(Vec::new()) } else { err_hint(x.1, "A field cannot be resized with the mouse yet", "Use rows on the <textarea>, or set height") }
         }
         "letter-spacing" => {
             let x = one(v, at)?;
@@ -2023,7 +2023,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         ])?)),
         "white-space" => single(format!("Decl::NoWrap({})", keyword(one(v, at)?, &[("normal", "false"), ("nowrap", "true")])?)),
         "overflow" => {
-            let (x, y) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, "overflow ใส่ได้ 1 หรือ 2 ค่า") };
+            let (x, y) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, "overflow takes 1 or 2 values") };
             Ok(vec![format!("Decl::OverflowX({})", keyword(x, OVERFLOW)?), format!("Decl::OverflowY({})", keyword(y, OVERFLOW)?)])
         }
         "overflow-x" => single(format!("Decl::OverflowX({})", keyword(one(v, at)?, OVERFLOW)?)),
@@ -2053,11 +2053,11 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 return single(format!("Decl::BorderSolid({i}, {})", border_style(one(v, at)?)?));
             }
             if LATER.contains(&name) || name.starts_with('-') {
-                return err(at, format!("{name} ยังไม่รองรับ"));
+                return err(at, format!("{name} is not supported yet"));
             }
             match closest(name, PROPERTIES.iter().copied()) {
-                Some(k) => err_hint(at, format!("ไม่รู้จัก property {name}"), format!("หมายถึง {k} หรือเปล่า")),
-                None => err(at, format!("ไม่รู้จัก property {name}")),
+                Some(k) => err_hint(at, format!("Unknown property {name}"), format!("Did you mean {k}?")),
+                None => err(at, format!("Unknown property {name}")),
             }
         }
     }

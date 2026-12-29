@@ -37,8 +37,6 @@ Recur is a framework for building desktop apps. You write the interface in React
 
 > [!NOTE]
 > Recur has not reached 1.0, and it supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. The full list, including the exceptions the compiler cannot detect, is in [docs/LANGUAGE.md](docs/LANGUAGE.md).
->
-> The messages from the `recur` command are currently in Thai.
 
 ## Getting started
 

@@ -101,9 +101,9 @@ pub fn full_path(p: &Path) -> Option<PathBuf> {
 
 fn config(dir: &Path) -> Result<Config, Failure> {
     let path = dir.join("recur.json");
-    let text = std::fs::read_to_string(&path).map_err(|_| Failure::one(&path, "ไม่พบไฟล์ recur.json ในโฟลเดอร์แอป", Some("สร้างแอปใหม่ด้วย recur new ชื่อแอป".into())))?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| Failure::one(&path, format!("อ่าน recur.json ไม่ได้: {e}"), None))?;
-    let Some(map) = v.as_object() else { return Err(Failure::one(&path, "recur.json ต้องเป็น { ... }", None)) };
+    let text = std::fs::read_to_string(&path).map_err(|_| Failure::one(&path, "There is no recur.json in the app folder", Some("Create a new app with recur new my-app".into())))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| Failure::one(&path, format!("Cannot read recur.json: {e}"), None))?;
+    let Some(map) = v.as_object() else { return Err(Failure::one(&path, "recur.json must be { ... }", None)) };
     let mut c = Config { title: "Recur".into(), width: 800.0, height: 600.0, entry: dir.join("src/App.tsx"), image_memory: 24.0, screen_reader: true, id: String::new(), permissions: Vec::new(), file_limit: 4.0, network_limit: 4.0, version: String::new(), publisher: String::new(), icon: None, update: None, own_bar: false };
     for (k, v) in map {
         match (k.as_str(), v.as_str(), v.as_f64()) {
@@ -115,26 +115,26 @@ fn config(dir: &Path) -> Result<Config, Failure> {
             ("screenReader", ..) if v.is_boolean() => c.screen_reader = v == true,
             ("titleBar", Some("system"), _) => c.own_bar = false,
             ("titleBar", Some("custom"), _) => c.own_bar = true,
-            ("titleBar", ..) => return Err(Failure::one(&path, "titleBar ใน recur.json ใช้ค่านี้ไม่ได้", Some("ใช้ \"system\" คือแถบของระบบ หรือ \"custom\" คือวาดเองใน TSX และ CSS ดู docs/th/WINDOW.md".into()))),
+            ("titleBar", ..) => return Err(Failure::one(&path, "titleBar in recur.json cannot have this value", Some("Use \"system\" for the title bar of the system, or \"custom\" to draw your own in TSX and CSS. See docs/WINDOW.md".into()))),
             ("fileLimit", _, Some(n)) if (0.001..=64.0).contains(&n) => c.file_limit = n as f32,
             ("networkLimit", _, Some(n)) if (0.001..=64.0).contains(&n) => c.network_limit = n as f32,
             ("id", Some(s), _) if recur_native::name::check_id(s) => c.id = s.into(),
             ("id", ..) => {
-                return Err(Failure::one(&path, "id ใน recur.json ใช้ไม่ได้", Some("ใช้ตัวเล็ก a-z, 0-9, - และจุด ยาว 3 ถึง 64 ตัว เช่น \"my-notes\" ชื่อนี้คือโฟลเดอร์เก็บข้อมูล จึงไม่ควรเปลี่ยนทีหลัง".into())));
+                return Err(Failure::one(&path, "The id in recur.json cannot be used", Some("Use lowercase a-z, 0-9, - and dots, 3 to 64 characters, such as \"my-notes\". It names the folder that holds the app's data, so do not change it later".into())));
             }
             ("version", Some(s), _) if recur_installer::version::parse(s).is_some() => c.version = s.into(),
-            ("version", ..) => return Err(Failure::one(&path, "version ใน recur.json ใช้ไม่ได้", Some("เขียนเป็นข้อความที่มีเลข 1 ถึง 4 ตัว คั่นด้วยจุด เช่น \"1.2.0\" แต่ละตัวไม่เกิน 65535 และไม่ขึ้นต้นด้วย 0".into()))),
+            ("version", ..) => return Err(Failure::one(&path, "The version in recur.json cannot be used", Some("Write it as text with 1 to 4 numbers separated by dots, such as \"1.2.0\". Each number can be up to 65535 and cannot start with 0".into()))),
             ("publisher", Some(s), _) if s.trim() == s && !s.is_empty() && s.chars().count() <= 100 && !s.chars().any(char::is_control) => c.publisher = s.into(),
             ("icon", Some(s), _) if dir.join(s).is_file() => c.icon = Some(dir.join(s)),
-            ("icon", Some(s), _) => return Err(Failure::one(&path, format!("ไม่พบไฟล์ไอคอน {s}"), Some("ที่อยู่นับจากโฟลเดอร์ที่มี recur.json เช่น \"icon.png\"".into()))),
+            ("icon", Some(s), _) => return Err(Failure::one(&path, format!("Cannot find the icon file {s}"), Some("The path starts at the folder that has recur.json, such as \"icon.png\"".into()))),
             ("permissions", ..) if v.is_array() => {
                 for p in v.as_array().unwrap() {
                     let p = p.as_str().unwrap_or("");
                     if let Some(o) = p.strip_prefix("network:").filter(|o| !recur_native::net::address::can_declare(o)) {
-                        return Err(Failure::one(&path, format!("ที่อยู่ {o:?} ใน recur.json ใช้ไม่ได้"), Some("เขียนแค่ชื่อเซิร์ฟเวอร์ ตัวเล็กทั้งหมด ไม่มี / ข้างท้าย และไม่มี * เช่น \"network:https://api.example.com\" ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น".into())));
+                        return Err(Failure::one(&path, format!("The address {o:?} in recur.json cannot be used"), Some("Write only the server, all in lowercase, with no / at the end and no *, such as \"network:https://api.example.com\". http:// works only with localhost and 127.0.0.1".into())));
                     }
                     if !native::known_permission(p) {
-                        return Err(Failure::one(&path, format!("ไม่รู้จักสิทธิ์ {p:?} ใน recur.json"), Some("ใช้ได้: \"files:read\", \"files:write\", \"dialog:open\", \"dialog:save\", \"network:https://ชื่อเซิร์ฟเวอร์\" และ \"command:ชื่อคำสั่ง\" ต้องเขียนเต็ม ไม่มี *".into())));
+                        return Err(Failure::one(&path, format!("Unknown permission {p:?} in recur.json"), Some("Available: \"files:read\", \"files:write\", \"dialog:open\", \"dialog:save\", \"network:https://server-name\" and \"command:command-name\". Write each one in full, without *".into())));
                     }
                     if !c.permissions.iter().any(|x| x == p) {
                         c.permissions.push(p.into());
@@ -142,12 +142,12 @@ fn config(dir: &Path) -> Result<Config, Failure> {
                 }
             }
             ("update", ..) if v.is_object() => c.update = Some(update(&path, v)?),
-            ("update" | "title" | "entry" | "width" | "height" | "imageMemory" | "screenReader" | "fileLimit" | "networkLimit" | "permissions" | "publisher" | "icon", ..) => return Err(Failure::one(&path, format!("ค่าของ {k} ใน recur.json ไม่ถูกต้อง"), None)),
-            _ => return Err(Failure::one(&path, format!("ไม่รู้จัก {k} ใน recur.json"), Some("ใช้ได้: title, width, height, entry, imageMemory, screenReader, id, permissions, fileLimit, networkLimit, version, publisher, icon, titleBar และ update".into()))),
+            ("update" | "title" | "entry" | "width" | "height" | "imageMemory" | "screenReader" | "fileLimit" | "networkLimit" | "permissions" | "publisher" | "icon", ..) => return Err(Failure::one(&path, format!("The value of {k} in recur.json is not valid"), None)),
+            _ => return Err(Failure::one(&path, format!("Unknown setting {k} in recur.json"), Some("Available: title, width, height, entry, imageMemory, screenReader, id, permissions, fileLimit, networkLimit, version, publisher, icon, titleBar and update".into()))),
         }
     }
     if c.update.is_some() && (c.id.is_empty() || c.version.is_empty()) {
-        return Err(Failure::one(&path, "แอปที่อัปเดตตัวเองต้องมี id และ version ใน recur.json", Some("เช่น \"id\": \"com.example.notes\", \"version\": \"1.0.0\"".into())));
+        return Err(Failure::one(&path, "An app that updates itself needs id and version in recur.json", Some("Such as \"id\": \"com.example.notes\", \"version\": \"1.0.0\"".into())));
     }
     Ok(c)
 }
@@ -169,28 +169,28 @@ fn update(path: &Path, v: &serde_json::Value) -> Result<Update, Failure> {
             ("address", Some(a)) if a.len() == 1 => {
                 let ok = Address::parse(&a[0]).is_some_and(|x| can_declare(&x.origin()) && !x.path.ends_with('/') && !a[0].contains(['#', '?']));
                 if !ok {
-                    return bad(format!("ที่อยู่ {:?} ใน update ใช้ไม่ได้", a[0]), "เขียนที่อยู่เต็มของไฟล์ เช่น \"https://example.com/my-app/update.txt\" ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น");
+                    return bad(format!("The address {:?} in update cannot be used", a[0]), "Write the full address of the file, such as \"https://example.com/my-app/update.txt\". http:// works only with localhost and 127.0.0.1");
                 }
                 u.address = a[0].clone();
             }
             ("key", Some(a)) if (1..=4).contains(&a.len()) => {
                 if let Some(k) = a.iter().find(|k| !recur_native::update::is_key(k)) {
-                    return bad(format!("กุญแจ {k:?} ใน update ใช้ไม่ได้"), "ต้องเป็นตัวเลขกับ a-f 64 ตัว ทำกุญแจใหม่ด้วยคำสั่ง recur key ชื่อไฟล์ แล้วคัดลอกบรรทัดที่ได้มาใส่");
+                    return bad(format!("The key {k:?} in update cannot be used"), "It must be 64 characters of 0-9 and a-f. Make a new key with recur key and a file name, then copy in the line it prints");
                 }
                 u.keys = a;
             }
             ("also", Some(a)) => {
                 if let Some(o) = a.iter().find(|o| !can_declare(o)) {
-                    return bad(format!("ที่อยู่ {o:?} ใน update.also ใช้ไม่ได้"), "เขียนแค่ชื่อเซิร์ฟเวอร์ เช่น \"https://files.example.com\"");
+                    return bad(format!("The address {o:?} in update.also cannot be used"), "Write only the server, such as \"https://files.example.com\"");
                 }
                 u.also = a;
             }
-            ("address" | "key" | "also", _) => return bad(format!("ค่าของ {k} ใน update ไม่ถูกต้อง"), "address เป็นข้อความเดียว key เป็นข้อความหรือรายการไม่เกิน 4 อัน also เป็นรายการ"),
-            _ => return bad(format!("ไม่รู้จัก {k} ใน update"), "ใช้ได้: address, key และ also"),
+            ("address" | "key" | "also", _) => return bad(format!("The value of {k} in update is not valid"), "address is one text, key is a text or a list of up to 4, and also is a list"),
+            _ => return bad(format!("Unknown setting {k} in update"), "Available: address, key and also"),
         }
     }
     if u.address.is_empty() || u.keys.is_empty() {
-        return bad("update ต้องมี address และ key".into(), "ทำกุญแจด้วยคำสั่ง recur key ชื่อไฟล์ ดู docs/th/UPDATE.md");
+        return bad("update needs address and key".into(), "Make a key with recur key and a file name. See docs/UPDATE.md");
     }
     Ok(u)
 }
@@ -207,9 +207,9 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
     if config.own_bar && body.is_ok() {
         // The window would be there with no way to move it or to be rid of it.
         let bar = c.css.has_drag();
-        let missing = [(!bar, "ที่ลากหน้าต่าง", "ใส่ app-region: drag ใน CSS ของแถบบน"), (!c.closes, "ปุ่มปิด", "ใส่ <button windowButton=\"close\">")];
+        let missing = [(!bar, "area to drag the window by", "Add app-region: drag to the CSS of the bar at the top"), (!c.closes, "close button", "Add <button windowButton=\"close\">")];
         for (_, what, hint) in missing.iter().filter(|m| m.0) {
-            c.diags.push(Diag { level: Level::Warning, file: dir.join("recur.json"), span: (0, 0), message: format!("titleBar เป็น custom แต่แอปไม่มี{what}"), hint: Some(hint.to_string()) });
+            c.diags.push(Diag { level: Level::Warning, file: dir.join("recur.json"), span: (0, 0), message: format!("titleBar is custom, but the app has no {what}"), hint: Some(hint.to_string()) });
         }
     }
     let mut files = c.files();

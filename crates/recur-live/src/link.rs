@@ -123,7 +123,7 @@ impl Builder {
         self.link(o).map_err(|m| Failure {
             diags: vec![recur_compiler::diag::Diag {
                 level: recur_compiler::diag::Level::Error, file: dir.join("recur.json"), span: (0, 0),
-                message: format!("recur dev ยังรันโค้ดนี้ไม่ได้ ({m})"), hint: Some("นี่เป็นข้อผิดพลาดของ Recur ไม่ใช่โค้ดของคุณ ใช้ recur run แทนได้".into()),
+                message: format!("recur dev cannot run this code yet ({m})"), hint: Some("This is a problem in Recur, not in your code. Use recur run instead".into()),
             }],
         })
     }

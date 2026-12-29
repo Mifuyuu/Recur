@@ -263,7 +263,7 @@ export default function App() {
     t.change("while (i < 3) { i += 1; }", "while (i < 3) { }");
     t.s.click("n 3");
     t.shows(&["n 3"]);
-    assert!(recur_live::TROUBLE.with_borrow_mut(std::mem::take)[0].contains("ลูปนี้ไม่จบ"));
+    assert!(recur_live::TROUBLE.with_borrow_mut(std::mem::take)[0].contains("This loop does not seem to end"));
     t.change("while (i < 3) { }", "while (i < 5) { i += 1; }");
     t.s.click("n 3");
     t.shows(&["n 5"]);

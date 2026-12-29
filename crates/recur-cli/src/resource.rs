@@ -30,17 +30,17 @@ struct Picture {
 fn read(png: &[u8]) -> Result<Picture, String> {
     let mut d = png::Decoder::new_with_limits(std::io::Cursor::new(png), png::Limits { bytes: 1 << 28 });
     d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
-    let mut r = d.read_info().map_err(|_| "ไอคอนต้องเป็นไฟล์ PNG ที่ไม่เสีย".to_string())?;
+    let mut r = d.read_info().map_err(|_| "The icon must be a PNG file that is not damaged".to_string())?;
     let (w, h) = (r.info().width, r.info().height);
     if w != h || !(256..=4096).contains(&w) {
-        return Err(format!("ไอคอนต้องเป็นรูปสี่เหลี่ยมจัตุรัส ด้านละ 256 ถึง 4096 จุด รูปนี้คือ {w} x {h}"));
+        return Err(format!("The icon must be a square image, 256 to 4096 pixels on each side. This one is {w} x {h}"));
     }
-    let mut buf = vec![0; r.output_buffer_size().ok_or("ไอคอนใหญ่เกินไป")?];
-    let i = r.next_frame(&mut buf).map_err(|_| "ไอคอนต้องเป็นไฟล์ PNG ที่ไม่เสีย".to_string())?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or("The icon is too large")?];
+    let i = r.next_frame(&mut buf).map_err(|_| "The icon must be a PNG file that is not damaged".to_string())?;
     let dots = match i.color_type {
         png::ColorType::Rgba => buf,
         png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        c => return Err(format!("ไอคอนใช้สีแบบที่ยังไม่รองรับ ({c:?})")),
+        c => return Err(format!("The icon uses a kind of color that is not supported yet ({c:?})")),
     };
     Ok(Picture { size: w, dots })
 }
@@ -180,7 +180,7 @@ impl Resources {
     /// `icon` is a PNG. Without one, Recur's own is used.
     pub fn new(icon: Option<&Path>, about: &About) -> Result<Resources, String> {
         let png = match icon {
-            Some(p) => std::fs::read(p).map_err(|e| format!("อ่านไอคอน {} ไม่ได้: {e}", p.display()))?,
+            Some(p) => std::fs::read(p).map_err(|e| format!("Cannot read the icon {}: {e}", p.display()))?,
             None => include_bytes!("../assets/icon.png").to_vec(),
         };
         let picture = read(&png)?;

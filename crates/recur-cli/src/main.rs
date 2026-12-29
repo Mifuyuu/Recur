@@ -10,36 +10,36 @@ use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
 const HELP: &str = "\
-Recur v0.9: เขียนหน้าจอแบบ React กับ CSS แล้วได้โปรแกรม native
+Recur v0.9: write the screen in React-style TSX and CSS, and get a native program
 
-คำสั่ง
-  recur new   <โฟลเดอร์>    สร้างแอปใหม่
-  recur dev   <โฟลเดอร์>    เปิดแอปแล้วเปลี่ยนตามทันทีเมื่อแก้ไฟล์ (ไม่ต้องมี Rust)
-  recur check <โฟลเดอร์>    ตรวจโค้ดอย่างเดียว ไม่ build
-  recur build <โฟลเดอร์>    build เป็นโปรแกรม เก็บไว้ที่ dist/ ในโฟลเดอร์แอป
-  recur run   <โฟลเดอร์>    build แล้วเปิดเลย
-  recur installer <โฟลเดอร์>
-                            ทำตัวติดตั้งสำหรับ Windows เก็บไว้ที่ dist/
-  recur key <ไฟล์>          สร้างกุญแจลับสำหรับเซ็นไฟล์อัปเดต
-  recur update <โฟลเดอร์> --key <ไฟล์กุญแจ>
-                            ทำตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว ดู docs/th/UPDATE.md
+Commands
+  recur new   <folder>      create a new app
+  recur dev   <folder>      open the app and follow every change you save (needs no Rust)
+  recur check <folder>      only check the code, without a build
+  recur build <folder>      build a program into dist/ in the app folder
+  recur run   <folder>      build, then open it
+  recur installer <folder>
+                            make a Windows installer in dist/
+  recur key <file>          create the secret key that signs updates
+  recur update <folder> --key <key file>
+                            make an installer and a signed update file, see docs/UPDATE.md
 
-ตัวเลือกของ update
-  --key <ไฟล์>         กุญแจลับ ใส่ได้หลายครั้งตอนเปลี่ยนกุญแจ
-                       ตั้งเป็นตัวแปร RECUR_KEY แทนได้
-  --notes \"<ข้อความ>\"  บอกผู้ใช้ว่ารุ่นนี้มีอะไรใหม่
-  --setup <ไฟล์>       ใช้ตัวติดตั้งที่ทำและเซ็นชื่อไว้แล้ว แทนการทำใหม่
+Options of update
+  --key <file>         the secret key, can be given more than once while changing keys
+                       or set the variable RECUR_KEY
+  --notes \"<text>\"     tell people what is new in this version
+  --setup <file>       use an installer that is already made and signed
 
-ตัวเลือกของ build, run, installer และ update
-  --painter cpu|gpu    ตัววาด (ค่าเริ่มต้นคือ cpu ซึ่งกินแรมน้อยกว่า)
-  --target <triple>    build ข้ามระบบ เช่น x86_64-pc-windows-gnu
-  --out <ไฟล์>         ที่เก็บโปรแกรม
-  --debug              build เร็วขึ้น แต่โปรแกรมใหญ่และช้ากว่า (ใช้กับ installer และ update ไม่ได้)
-  --sign \"<คำสั่ง>\"    เซ็นชื่อโปรแกรม Windows ด้วยคำสั่งนี้ {file} คือไฟล์ที่ต้องเซ็น
-                       ตั้งเป็นตัวแปร RECUR_SIGN แทนได้ ดู docs/th/INSTALLER.md";
+Options of build, run, installer and update
+  --painter cpu|gpu    what draws the screen (cpu is the default and uses less memory)
+  --target <triple>    build for another system, such as x86_64-pc-windows-gnu
+  --out <file>         where to put the program
+  --debug              builds faster, but the program is larger and slower (not for installer and update)
+  --sign \"<command>\"   sign Windows programs with this command, {file} is the file to sign
+                       or set the variable RECUR_SIGN, see docs/INSTALLER.md";
 
 fn fail(m: impl std::fmt::Display) -> ! {
-    eprintln!("ผิดพลาด: {m}");
+    eprintln!("error: {m}");
     exit(1)
 }
 
@@ -79,7 +79,7 @@ fn main() {
     let mut o = Options { dir: PathBuf::new(), painter: "cpu".into(), target: None, out: None, debug: false, sign: std::env::var("RECUR_SIGN").ok().filter(|s| !s.trim().is_empty()) };
     let (mut keys, mut notes, mut ready) = (Vec::new(), String::new(), None);
     while let Some(a) = args.next() {
-        let mut value = |n: &str| args.next().unwrap_or_else(|| fail(format!("{n} ต้องมีค่าตามหลัง")));
+        let mut value = |n: &str| args.next().unwrap_or_else(|| fail(format!("{n} needs a value after it")));
         match a.as_str() {
             "--painter" => o.painter = value("--painter"),
             "--target" => o.target = Some(value("--target")),
@@ -89,16 +89,16 @@ fn main() {
             "--setup" if command == "update" => ready = Some(value("--setup").into()),
             "--debug" => o.debug = true,
             "--sign" => o.sign = Some(value("--sign")),
-            x if x.starts_with('-') => fail(format!("ไม่รู้จักตัวเลือก {x} (ดูทั้งหมดด้วย recur help)")),
+            x if x.starts_with('-') => fail(format!("Unknown option {x} (see them all with recur help)")),
             x if o.dir.as_os_str().is_empty() => o.dir = x.into(),
-            x => fail(format!("มีค่าเกินมา: {x}")),
+            x => fail(format!("Unexpected value: {x}")),
         }
     }
     if o.dir.as_os_str().is_empty() {
-        fail(if command == "key" { "ต้องบอกชื่อไฟล์ที่จะเก็บกุญแจด้วย เช่น recur key C:\\keys\\my-app.key" } else { "ต้องบอกโฟลเดอร์แอปด้วย เช่น recur run examples/counter" });
+        fail(if command == "key" { "Say where to keep the key too, such as recur key C:\\keys\\my-app.key" } else { "Say which app folder too, such as recur run examples/counter" });
     }
     if !matches!(o.painter.as_str(), "cpu" | "gpu") {
-        fail("--painter เลือกได้ cpu หรือ gpu");
+        fail("--painter can be cpu or gpu");
     }
     match command.as_str() {
         "new" => new(&o.dir),
@@ -107,28 +107,28 @@ fn main() {
         "dev" => dev(&o.dir),
         "check" => {
             compile(&o.dir);
-            println!("ผ่าน ไม่พบข้อผิดพลาด");
+            println!("No problems found");
         }
-        "build" => println!("เสร็จแล้ว: {}", build(&o).display()),
+        "build" => println!("Done: {}", build(&o).display()),
         "installer" => {
             let made = installer::make(o);
-            println!("เสร็จแล้ว: {} ({:.1} MB)", made.file.display(), made.size as f64 / 1048576.0);
+            println!("Done: {} ({:.1} MB)", made.file.display(), made.size as f64 / 1048576.0);
             if !made.signed {
-                println!("ไฟล์นี้ยังไม่ได้เซ็นชื่อ Windows จะเตือนคนที่เปิด และบางเครื่องจะไม่ยอมให้เปิด วิธีเซ็นอยู่ใน docs/th/INSTALLER.md");
+                println!("This file is not signed. Windows will warn whoever opens it, and some computers will not open it at all. How to sign it is in docs/INSTALLER.md");
             }
         }
         "run" => {
             let exe = build(&o);
-            let s = Command::new(&exe).status().unwrap_or_else(|e| fail(format!("เปิด {} ไม่ได้: {e}", exe.display())));
+            let s = Command::new(&exe).status().unwrap_or_else(|e| fail(format!("Cannot open {}: {e}", exe.display())));
             exit(s.code().unwrap_or(1));
         }
-        c => fail(format!("ไม่รู้จักคำสั่ง {c}\n\n{HELP}")),
+        c => fail(format!("Unknown command {c}\n\n{HELP}")),
     }
 }
 
 fn dev(dir: &Path) {
     if !dir.is_dir() {
-        fail(format!("ไม่พบโฟลเดอร์ {}", dir.display()));
+        fail(format!("Cannot find the folder {}", dir.display()));
     }
     // What the main thread has, less some room for the system. See build.rs for Windows.
     recur_live::STACK.store(if cfg!(windows) { 48 << 20 } else { 6 << 20 }, std::sync::atomic::Ordering::Relaxed);
@@ -144,7 +144,7 @@ fn compile(dir: &Path) -> recur_compiler::Output {
         Err(f) => {
             print(&f.diags, dir);
             let n = f.diags.iter().filter(|d| d.level == Level::Error).count();
-            fail(format!("พบ {n} จุดที่ต้องแก้"))
+            fail(format!("Problems to fix: {n}"))
         }
     }
 }
@@ -159,7 +159,7 @@ fn app_name(dir: &Path) -> String {
 /// Writes only when needed, so that Cargo does not rebuild for nothing.
 fn write(path: &Path, text: &str) {
     if std::fs::read_to_string(path).map_or(true, |old| old != text) {
-        std::fs::write(path, text).unwrap_or_else(|e| fail(format!("เขียน {} ไม่ได้: {e}", path.display())));
+        std::fs::write(path, text).unwrap_or_else(|e| fail(format!("Cannot write {}: {e}", path.display())));
     }
 }
 
@@ -169,7 +169,7 @@ fn home() -> PathBuf {
 
 /// A crate that is part of Recur, as a path that fits into a Cargo.toml.
 fn part(name: &str) -> String {
-    let p = full_path(&home().join("crates").join(name)).unwrap_or_else(|| fail(format!("ไม่พบ {name} ตั้ง RECUR_HOME ให้ชี้ไปที่โฟลเดอร์ของ Recur")));
+    let p = full_path(&home().join("crates").join(name)).unwrap_or_else(|| fail(format!("Cannot find {name}. Set RECUR_HOME to the folder of Recur")));
     p.display().to_string().replace('\\', "/")
 }
 
@@ -234,15 +234,15 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
         write_bytes(&file, &bytes);
         c.arg("--").arg(format!("-Clink-arg={}", file.display()));
     }
-    let r = c.output().unwrap_or_else(|e| fail(format!("เรียก cargo ไม่ได้: {e} ติดตั้ง Rust จาก https://rustup.rs ก่อน")));
+    let r = c.output().unwrap_or_else(|e| fail(format!("Cannot run cargo: {e}. Install Rust from https://rustup.rs first")));
     if !r.status.success() {
         let text = String::from_utf8_lossy(&r.stderr);
         eprintln!("{text}");
         if let (Some(t), true) = (&o.target, text.contains("target may not be installed")) {
-            fail(format!("Rust ในเครื่องนี้ยัง build สำหรับ {t} ไม่ได้ เพิ่มด้วยคำสั่ง: rustup target add {t}"));
+            fail(format!("Rust on this computer cannot build for {t} yet. Add it with: rustup target add {t}"));
         }
         if text.contains("linker `") && text.contains("not found") {
-            fail("ไม่พบโปรแกรม linker ของระบบปลายทาง ถ้าทำโปรแกรม Windows บน Linux ให้ติดตั้ง mingw-w64 (Ubuntu: gcc-mingw-w64-x86-64)");
+            fail("Cannot find the linker for the target system. To make Windows programs on Linux, install mingw-w64 (Ubuntu: gcc-mingw-w64-x86-64)");
         }
         fail((p.blame)(&text));
     }
@@ -255,7 +255,7 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
 
 fn write_bytes(path: &Path, bytes: &[u8]) {
     if std::fs::read(path).map_or(true, |old| old != bytes) {
-        std::fs::write(path, bytes).unwrap_or_else(|e| fail(format!("เขียน {} ไม่ได้: {e}", path.display())));
+        std::fs::write(path, bytes).unwrap_or_else(|e| fail(format!("Cannot write {}: {e}", path.display())));
     }
 }
 
@@ -274,20 +274,20 @@ fn place(made: &Path, out: PathBuf) -> PathBuf {
     if let Some(p) = out.parent() {
         let _ = std::fs::create_dir_all(p);
     }
-    std::fs::copy(made, &out).unwrap_or_else(|e| fail(format!("คัดลอกไป {} ไม่ได้: {e}", out.display())));
+    std::fs::copy(made, &out).unwrap_or_else(|e| fail(format!("Cannot copy to {}: {e}", out.display())));
     full_path(&out).unwrap_or(out)
 }
 
 /// Makes the app itself. Returns the file, where Cargo put it.
 fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     if o.painter == "gpu" && out.needs_cpu {
-        fail("--painter gpu ยังวาดเงา (box-shadow) ความใส (opacity) การไล่สี svg และรูปจากนอกแอปไม่ได้ ให้ build ด้วยตัววาด cpu ซึ่งเป็นค่าเริ่มต้น");
+        fail("--painter gpu cannot draw shadows (box-shadow), opacity, gradients, svg or images from outside the app yet. Build with the cpu painter, which is the default");
     }
     if o.painter == "gpu" && out.pictures > 0 {
-        fail("--painter gpu ยังวาดรูปภาพไม่ได้ ให้ build ด้วยตัววาด cpu ซึ่งเป็นค่าเริ่มต้น");
+        fail("--painter gpu cannot draw images yet. Build with the cpu painter, which is the default");
     }
     let work = work_folder(o, name);
-    std::fs::create_dir_all(work.join("src")).unwrap_or_else(|e| fail(format!("สร้าง {} ไม่ได้: {e}", work.display())));
+    std::fs::create_dir_all(work.join("src")).unwrap_or_else(|e| fail(format!("Cannot create {}: {e}", work.display())));
     let runtime = part("recur-runtime");
     let reader = if out.config.screen_reader { ", \"screen-reader\"" } else { "" };
     let network: String = [(out.network, ", \"network\""), (out.outside, ", \"pictures\""), (out.update, ", \"update\"")].iter().filter(|f| f.0).map(|f| f.1).collect();
@@ -310,7 +310,7 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     let about = resource::About { title: &out.config.title, publisher: &out.config.publisher, version: &out.config.version, file: &format!("{name}.exe"), dialogs: false };
     let resources = resource::Resources::new(out.config.icon.as_deref(), &about).unwrap_or_else(|e| fail(e));
     let known = o.target.as_ref().map_or(cfg!(target_arch = "x86_64"), |t| t.starts_with("x86_64"));
-    eprintln!("กำลัง build {name} (ครั้งแรกจะนานกว่าครั้งต่อไป)");
+    eprintln!("Building {name} (the first time takes longer than the next ones)");
     let commands = out.commands;
     cargo(
         o,
@@ -322,9 +322,9 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
             resources: (o.windows() && known).then_some(&resources),
             blame: &|text| {
                 if commands && text.lines().any(|l| l.trim_start().starts_with("-->") && l.replace('\\', "/").contains("native/")) {
-                    "build ไม่ผ่าน มีจุดที่ต้องแก้ในโค้ด Rust ของแอป (โฟลเดอร์ native) ดูบรรทัดที่ขึ้นต้นด้วย --> ด้านบน"
+                    "The build failed. The app's own Rust code (the native folder) has something to fix. See the lines above that start with -->"
                 } else {
-                    "build ไม่ผ่าน ถ้าข้อความด้านบนพูดถึง src/app.rs แปลว่าเป็นบั๊กของตัวแปล Recur ไม่ใช่โค้ดของคุณ"
+                    "The build failed. If the text above mentions src/app.rs, this is a bug in the Recur compiler, not in your code"
                 }
             },
         },
@@ -333,7 +333,7 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
 
 fn new(dir: &Path) {
     if dir.exists() && std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_some()) {
-        fail(format!("{} มีไฟล์อยู่แล้ว", dir.display()));
+        fail(format!("{} already has files in it", dir.display()));
     }
     let _ = std::fs::create_dir_all(dir.join("src"));
     let name = app_name(dir);
@@ -344,11 +344,11 @@ fn new(dir: &Path) {
     write(&dir.join("recur.d.ts"), include_str!("new/recur.d.ts"));
     write(
         &dir.join("src/App.tsx"),
-        "import { useState } from \"recur\";\nimport \"./app.css\";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n\n  return (\n    <div className=\"app\">\n      <h1>สวัสดี</h1>\n      <button className=\"button\" onClick={() => setCount(count + 1)}>\n        กดแล้ว {count} ครั้ง\n      </button>\n    </div>\n  );\n}\n",
+        "import { useState } from \"recur\";\nimport \"./app.css\";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n\n  return (\n    <div className=\"app\">\n      <h1>Hello</h1>\n      <button className=\"button\" onClick={() => setCount(count + 1)}>\n        Clicked {count} times\n      </button>\n    </div>\n  );\n}\n",
     );
     write(
         &dir.join("src/app.css"),
         "body {\n  margin: 0;\n}\n\n.app {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 12px;\n  height: 100vh;\n}\n\n.button {\n  padding: 10px 18px;\n  border: none;\n  border-radius: 8px;\n  background: #2563eb;\n  color: white;\n  font-size: 16px;\n  cursor: pointer;\n}\n\n.button:hover {\n  background: #1d4ed8;\n}\n",
     );
-    println!("สร้างแล้ว ลองเปิดด้วย: recur dev {}", dir.display());
+    println!("Created. Open it with: recur dev {}", dir.display());
 }

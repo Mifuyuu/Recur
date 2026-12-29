@@ -185,7 +185,7 @@ fn here() -> usize {
 }
 pub fn trouble(m: String) {
     TROUBLE.with_borrow_mut(|t| if !t.contains(&m) {
-        eprintln!("ผิดพลาดตอนทำงาน: {m}");
+        eprintln!("error while running: {m}");
         t.push(m);
     });
 }
@@ -211,7 +211,7 @@ impl Live {
 
     fn enter(self: &Rc<Live>, c: &Code, mut slots: Vec<V>, at: &mut At) -> Done {
         if BASE.get().abs_diff(here()) > STACK.load(Ordering::Relaxed) {
-            return stop("ฟังก์ชันเรียกตัวเองลึกเกินไป");
+            return stop("A function calls itself too deeply");
         }
         slots.resize(c.size as usize, V::Nothing);
         match self.run(&c.body, &mut slots, at) {
@@ -293,7 +293,7 @@ impl Live {
                 while truth(self.run(test, f, at)?)? {
                     self.run(body, f, at)?;
                     if since.elapsed() > most {
-                        return stop("ลูปนี้ไม่จบสักที จึงหยุดให้ ถ้าตั้งใจให้นานขนาดนี้ ลองด้วย recur run ซึ่งเร็วกว่ามาก");
+                        return stop("This loop does not seem to end, so it was stopped. If it is meant to take this long, try recur run, which is much faster");
                     }
                 }
                 V::Nothing
@@ -795,9 +795,9 @@ impl Live {
             }
             Do::StartTask => {
                 if let Some(f) = fail(call(next())?) {
-                    st.later(Box::new(move |st| f(st, Failure::new("not_in_dev", "recur dev ยังเรียกคำสั่ง Rust ของแอปไม่ได้ ลองคำสั่งนี้ด้วย recur run"))));
+                    st.later(Box::new(move |st| f(st, Failure::new("not_in_dev", "recur dev cannot call the app's Rust commands yet. Try this command with recur run"))));
                 } else {
-                    trouble("recur dev ยังเรียกคำสั่ง Rust ของแอปไม่ได้ ลองคำสั่งนี้ด้วย recur run".into());
+                    trouble("recur dev cannot call the app's Rust commands yet. Try this command with recur run".into());
                 }
                 JobRef::NONE
             }
@@ -917,7 +917,7 @@ pub fn one(name: &str) -> Option<One> {
         "parse_float" => |v| Ok(V::Num(value::parse_float(&text(v)?))),
         "chars" => |v| Ok(V::list(value::chars(&text(v)?).iter().cloned().map(V::Str).collect())),
         "reversed" => |v| Ok(V::List(value::reversed(&list(v)?))),
-        "known" => |v| maybe(v)?.ok_or_else(|| Out::Stop("ค่าที่บอกว่ามีแน่ (เช่นด้วย !) เป็น null หรือ undefined".into())),
+        "known" => |v| maybe(v)?.ok_or_else(|| Out::Stop("A value that was said to be there (with ! for example) is null or undefined".into())),
         "array_len" => |v| {
             let n = num(v)?;
             if n >= 4294967296.0 { stop(format!("Array.from: length {n} is too large")) } else { Ok(V::Num(value::array_len(n) as f64)) }

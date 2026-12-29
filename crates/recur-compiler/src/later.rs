@@ -123,10 +123,10 @@ impl<'b, 'a> Look<'b, 'a> {
             Expression::TSNonNullExpression(x) => self.at(&x.expression),
             Expression::AwaitExpression(a) => {
                 if self.maybe > 0 {
-                    self.bad.get_or_insert((a.span, "await ในเงื่อนไขแบบ ? : หรือ && ยังใช้ไม่ได้"));
+                    self.bad.get_or_insert((a.span, "await in a ? : or && condition does not work yet"));
                 }
                 if self.called.is_some() {
-                    self.bad.get_or_insert((a.span, "มีการเรียกฟังก์ชันอื่นก่อน await ในบรรทัดเดียวกัน"));
+                    self.bad.get_or_insert((a.span, "Another function is called before await on the same line"));
                 }
                 let n = self.read.len();
                 self.at(&a.argument);
@@ -254,14 +254,14 @@ impl<'a> Compiler<'a> {
     pub fn async_body(&mut self, f: FnLike<'a>) -> R<(String, Ty)> {
         let head = Span::new(f.span.start, f.span.start + 5);
         if self.frame.drawing {
-            return self.fail_hint(head, "ใช้ฟังก์ชัน async ระหว่างวาดหน้าจอไม่ได้", "เรียกใน useEffect หรือในปุ่ม");
+            return self.fail_hint(head, "An async function cannot be used while rendering", "Call it in useEffect or in a button");
         }
         let (mode, alone) = match &self.frame.ret {
             Ret::Want(Ty::Promise(t)) => (Ret::Want((**t).clone()), false),
             Ret::Want(Ty::Void) if f.ret.is_none() => (Ret::Infer(None), true),
             Ret::Want(t) => {
                 let s = self.show(&t.clone());
-                return self.fail_hint(f.ret.map_or(head, |r| r.span), format!("ฟังก์ชัน async คืน Promise เสมอ แต่ตรงนี้ต้องเป็น {s}"), format!("เขียนชนิดเป็น Promise<{s}>"));
+                return self.fail_hint(f.ret.map_or(head, |r| r.span), format!("An async function always returns a Promise, but the type here is {s}"), format!("Write the type as Promise<{s}>"));
             }
             _ => (Ret::Infer(None), false),
         };
@@ -282,12 +282,12 @@ impl<'a> Compiler<'a> {
         let (out, fail, code) = r?;
         if let (Body::Block(s), true) = (f.body, ret != Ty::Void) {
             if !always_returns(s) {
-                return self.fail(head, format!("ฟังก์ชันนี้ต้อง return {} ทุกทาง", self.show(&ret)));
+                return self.fail(head, format!("This function must return {} on every path", self.show(&ret)));
             }
         }
         let fails = task.and_then(|t| t.fails);
         if let (true, Some(at)) = (alone, fails) {
-            self.warn(at, "ถ้าขั้นนี้ทำไม่สำเร็จ คนใช้แอปจะไม่รู้", Some("ครอบด้วย try { ... } catch (e) { ... } แล้วแสดง e.message"));
+            self.warn(at, "If this step fails, people using the app will not know", Some("Wrap it in try { ... } catch (e) { ... } and show e.message"));
         }
         self.risky = fails.is_some();
         let end = if ret == Ty::Void { format!("{out}.resolve(st, ());") } else { "unreachable!();".into() };
@@ -313,9 +313,9 @@ impl<'a> Compiler<'a> {
 
     fn good_places(&mut self, l: &Look) -> R<()> {
         match l.bad {
-            Some((s, m)) => self.fail_hint(s, m, "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const data = await load() ถ้ามีเงื่อนไขให้ใช้ if"),
+            Some((s, m)) => self.fail_hint(s, m, "Put the await in a const of its own first, such as const data = await load(). For a condition, use if"),
             None => match l.before.iter().find(|(_, n)| self.local(n).is_some_and(|l| l.cell)) {
-                Some((s, n)) => self.fail_hint(*s, format!("{n} ถูกอ่านก่อน await ในบรรทัดเดียวกัน จึงอาจเป็นค่าเก่าเมื่อรอเสร็จ"), "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const more = await load() แล้วค่อยใช้ในบรรทัดถัดไป"),
+                Some((s, n)) => self.fail_hint(*s, format!("{n} is read before await on the same line, so it may be an old value once the wait is over"), "Put the await in a const of its own first, such as const more = await load(), and use it on the next line"),
                 None => Ok(()),
             },
         }
@@ -462,7 +462,7 @@ impl<'a> Compiler<'a> {
             }
             Statement::VariableDeclaration(v) => {
                 if v.declarations.len() > 1 {
-                    return self.fail_hint(v.span, "ประกาศหลายตัวพร้อม await ในคำสั่งเดียวยังไม่ได้", "แยกเป็น const ละบรรทัด");
+                    return self.fail_hint(v.span, "Several variables cannot be declared together with await in one statement yet", "Split it into one const per line");
                 }
                 if let Some(code) = self.several(&v.declarations[0], rest, then)? {
                     return Ok(code);
@@ -497,7 +497,7 @@ impl<'a> Compiler<'a> {
     }
     fn no_wait(&mut self, e: &[&Expression]) -> R<()> {
         match e.iter().find_map(|e| look([*e]).found.first().map(|a| a.span)) {
-            Some(s) => self.fail_hint(s, "ใช้ await ในหัวของลูปนี้ไม่ได้", "ย้าย await ไปไว้ก่อนลูปหรือข้างในลูป หรือใช้ while (await ...)"),
+            Some(s) => self.fail_hint(s, "await cannot be used in the head of this loop", "Move the await before the loop or into it, or use while (await ...)"),
             None => Ok(()),
         }
     }
@@ -509,17 +509,17 @@ impl<'a> Compiler<'a> {
             Some(Expression::AwaitExpression(a)) => promise_all(a.argument.without_parentheses()).and_then(|l| match l.without_parentheses() { Expression::ArrayExpression(a) => Some(a), _ => None }),
             _ => None,
         };
-        let Some(list) = list else { return self.fail_hint(names.span, "แกะรายการด้วย [ ] ได้เฉพาะกับ await Promise.all([ ... ])", "เช่น const [a, b] = await Promise.all([loadA(), loadB()])") };
+        let Some(list) = list else { return self.fail_hint(names.span, "A list can only be taken apart with [ ] from await Promise.all([ ... ])", "Such as const [a, b] = await Promise.all([loadA(), loadB()])") };
         if names.rest.is_some() || names.elements.len() > list.elements.len() {
-            return self.fail(names.span, format!("ตรงนี้มี {} ค่า", list.elements.len()));
+            return self.fail(names.span, format!("The number of values here is {}", list.elements.len()));
         }
         let mut code = String::from("    { let gate = Gate::new(); ");
         let mut types = Vec::new();
         for (i, x) in list.elements.iter().enumerate() {
-            let Some(x) = x.as_expression() else { return self.fail(x.span(), "ยังไม่รองรับ ... ตรงนี้") };
+            let Some(x) = x.as_expression() else { return self.fail(x.span(), "... is not supported here yet") };
             let l = look([x]);
             if let Some(a) = l.found.first() {
-                return self.fail_hint(a.span, "ใน Promise.all ไม่ต้องใส่ await", "ใส่การเรียกตรง ๆ เช่น Promise.all([loadA(), loadB()])");
+                return self.fail_hint(a.span, "await is not needed in Promise.all", "Put the calls in directly, such as Promise.all([loadA(), loadB()])");
             }
             self.count_risk(x);
             let (c, t) = self.promise(x)?;
@@ -532,7 +532,7 @@ impl<'a> Compiler<'a> {
             for (i, p) in names.elements.iter().enumerate() {
                 if let Some(p) = p {
                     if types[i] == Ty::Void {
-                        return c.fail(p.span(), "ตรงนี้ไม่มีค่าให้เก็บ");
+                        return c.fail(p.span(), "There is no value to keep here");
                     }
                     out += &c.pattern(p, format!("l{i}.value()"), &types[i].clone())?;
                 }
@@ -551,10 +551,10 @@ impl<'a> Compiler<'a> {
     fn promise(&mut self, x: &'a Expression<'a>) -> R<(String, Ty)> {
         match self.expr(x, None)? {
             (c, Ty::Promise(t)) => Ok((c, (*t).clone())),
-            (_, Ty::Task) => self.fail_hint(x.span(), "await ใช้กับงานที่มี onDone หรือ onError ไม่ได้", "เอา onDone และ onError ออก แล้วใช้ค่าที่ await ได้ ส่วนข้อผิดพลาดใช้ try/catch"),
+            (_, Ty::Task) => self.fail_hint(x.span(), "await cannot be used on a task that has onDone or onError", "Remove onDone and onError, use the value that await gives, and catch errors with try/catch"),
             (_, t) => {
                 let s = self.show(&t);
-                self.fail_hint(x.span(), format!("ตรงนี้เป็น {s} ไม่ใช่ Promise"), "ไม่ต้องใส่ await")
+                self.fail_hint(x.span(), format!("This is {s}, not a Promise"), "Remove await")
             }
         }
     }
@@ -579,8 +579,8 @@ impl<'a> Compiler<'a> {
                 self.seen(&v);
                 Ok((if t.is_copy() { v } else { format!("{v}.clone()") }, t))
             }
-            Some(None) => self.fail_hint(a.span, "ใช้ await ตรงนี้ไม่ได้", "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const data = await load()"),
-            None => self.fail_hint(a.span, "ใช้ await ได้ในฟังก์ชัน async เท่านั้น", "เติม async หน้าฟังก์ชัน เช่น async () => { ... }"),
+            Some(None) => self.fail_hint(a.span, "await cannot be used here", "Put the await in a const of its own first, such as const data = await load()"),
+            None => self.fail_hint(a.span, "await only works in an async function", "Add async before the function, such as async () => { ... }"),
         }
     }
 
@@ -650,12 +650,12 @@ impl<'a> Compiler<'a> {
     /// `throw x`
     pub fn throw(&mut self, t: &'a ThrowStatement<'a>) -> R<String> {
         if self.frame.task.is_none() {
-            return self.fail_hint(Span::new(t.span.start, t.span.start + 5), "ใช้ throw ได้ในฟังก์ชัน async เท่านั้น", "ฟังก์ชันธรรมดาให้คืนค่าที่บอกว่าไม่สำเร็จ เช่น \"\" หรือ -1");
+            return self.fail_hint(Span::new(t.span.start, t.span.start + 5), "throw only works in an async function", "In a plain function, return a value that means it failed, such as \"\" or -1");
         }
         self.trouble_here(t.span);
         let e = self.error_type();
         if matches!(t.argument.without_parentheses(), Expression::StringLiteral(_) | Expression::TemplateLiteral(_) | Expression::NumericLiteral(_)) {
-            return self.fail_hint(t.argument.span(), "throw ต้องเป็น new Error หรือข้อผิดพลาดที่ได้จาก catch", "เช่น throw new Error(\"ชื่อว่างไม่ได้\")");
+            return self.fail_hint(t.argument.span(), "throw needs a new Error or an error that came from catch", "Such as throw new Error(\"The name cannot be empty\")");
         }
         let code = self.expr_as(&t.argument, &e)?;
         let fail = self.fail_name();
@@ -669,7 +669,7 @@ impl<'a> Compiler<'a> {
         let mut fin = None;
         if let Some(f) = &t.finalizer {
             if f.body.iter().any(waits) || f.body.iter().any(contains_return) {
-                return self.fail(Span::new(f.span.start, f.span.start + 1), "ใน finally ยังใช้ await, try และ return ไม่ได้");
+                return self.fail(Span::new(f.span.start, f.span.start + 1), "await, try and return do not work in finally yet");
             }
             let (clones, b) = self.after(|c| c.block(&f.body))?;
             let n = self.hidden("finally", Ty::Str);
@@ -700,7 +700,7 @@ impl<'a> Compiler<'a> {
                 let (clones, b) = self.after(|s| {
                     let mut start = String::new();
                     if let Some(p) = &c.param {
-                        let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "หลัง catch ใส่ได้แค่ชื่อเดียว เช่น catch (e)") };
+                        let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "Only one name can follow catch, such as catch (e)") };
                         let made = s.error_from("e.code", "e.message", "e.status");
                         let ty = s.error_type();
                         let l = s.bind(&i.name, ty);
@@ -724,17 +724,17 @@ impl<'a> Compiler<'a> {
 
     /// `new Error("...")` and `new Promise<T>((resolve, reject) => ...)`
     pub fn new_(&mut self, n: &'a NewExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
-        let Expression::Identifier(i) = &n.callee else { return self.fail(n.span, "ยังไม่รองรับ new แบบนี้") };
+        let Expression::Identifier(i) = &n.callee else { return self.fail(n.span, "This use of new is not supported yet") };
         let args: Vec<&'a Expression<'a>> = n.arguments.iter().filter_map(|a| a.as_expression()).collect();
         match (i.name.as_str(), &args[..]) {
             ("Error", [m]) => {
                 let m = self.expr_as(m, &Ty::Str)?;
                 Ok((self.error_from("Str::Static(\"error\")", &m, "0f64"), self.error_type()))
             }
-            ("Error", _) => self.fail_hint(n.span, "new Error ต้องมีข้อความ", "เช่น new Error(\"ชื่อว่างไม่ได้\")"),
+            ("Error", _) => self.fail_hint(n.span, "new Error needs a message", "Such as new Error(\"The name cannot be empty\")"),
             ("Promise", [f]) => {
                 if self.frame.drawing {
-                    return self.fail(n.span, "สร้าง Promise ระหว่างวาดหน้าจอไม่ได้");
+                    return self.fail(n.span, "A Promise cannot be created while rendering");
                 }
                 let t = match (n.type_arguments.as_ref().map(|t| &t.params[..]), want) {
                     (Some([t]), _) => self.ty(t)?,
@@ -754,20 +754,20 @@ impl<'a> Compiler<'a> {
                      let bad = {{ let l = l.clone(); let f: {bt} = Rc::new(move |st: &mut Store, e: {et}| {{ l.reject(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status }}); }}); f }}; run({st}, good, bad); l }}"
                 ), Ty::Promise(std::rc::Rc::new(t))))
             }
-            ("Promise", _) => self.fail_hint(n.span, "new Promise ต้องมีฟังก์ชันหนึ่งตัว", "เช่น new Promise<void>((resolve) => setTimeout(resolve, 1000))"),
-            ("Date", _) => self.fail_hint(n.span, "ยังไม่รองรับ new Date", "ใช้ Date.now() ได้"),
-            (x, _) => self.fail(n.span, format!("ยังไม่รองรับ new {x}")),
+            ("Promise", _) => self.fail_hint(n.span, "new Promise needs one function", "Such as new Promise<void>((resolve) => setTimeout(resolve, 1000))"),
+            ("Date", _) => self.fail_hint(n.span, "new Date is not supported yet", "Date.now() works"),
+            (x, _) => self.fail(n.span, format!("new {x} is not supported yet")),
         }
     }
 
     /// Methods of `Promise` itself, and of one that was made.
     pub fn promise_static(&mut self, name: &str, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
         if self.frame.drawing {
-            return self.fail(span, "ใช้ Promise ระหว่างวาดหน้าจอไม่ได้");
+            return self.fail(span, "Promise cannot be used while rendering");
         }
-        let [list] = args else { return self.fail(span, "เขียนแบบ Promise.all([loadA(), loadB()])") };
+        let [list] = args else { return self.fail(span, "Write Promise.all([loadA(), loadB()])") };
         if name != "all" {
-            return self.fail_hint(span, format!("ยังไม่มี Promise.{name}"), "ใช้ได้: Promise.all และ new Promise");
+            return self.fail_hint(span, format!("There is no Promise.{name} yet"), "Available: Promise.all and new Promise");
         }
         if let Expression::ArrayExpression(a) = list.without_parentheses() {
             // Each may bring something else. Without names for them that is of no use, but waiting is.
@@ -792,19 +792,19 @@ impl<'a> Compiler<'a> {
                 Ty::Promise(t) => Ok((format!("{{ let a = {c}; Later::all({}, a) }}", self.frame.st), Ty::Promise(std::rc::Rc::new(Ty::Array(t.clone()))))),
                 _ => {
                     let s = self.show(&t);
-                    self.fail(list.span(), format!("Promise.all ต้องการรายการของ Promise แต่ได้ {s}"))
+                    self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
                 }
             },
             _ => {
                 let s = self.show(&t);
-                self.fail(list.span(), format!("Promise.all ต้องการรายการของ Promise แต่ได้ {s}"))
+                self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
             }
         }
     }
     pub fn promise_method(&mut self, name: &str, o: String, t: &Ty, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
-        let [f] = args else { return self.fail(span, format!("{name} ต้องการ 1 ค่า")) };
+        let [f] = args else { return self.fail(span, format!("{name} expects 1 value")) };
         if name != "catch" {
-            return self.fail_hint(span, format!("ยังไม่รองรับ .{name}() ของ Promise"), "ใช้ await แทน เช่น const data = await load()");
+            return self.fail_hint(span, format!(".{name}() of a Promise is not supported yet"), "Use await instead, such as const data = await load()");
         }
         let error = self.error_type();
         let f = self.expr_as(f, &Ty::func(vec![error], Ty::Void))?;

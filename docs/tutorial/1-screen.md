@@ -108,6 +108,4 @@ h1 {
 
 Change `<h1>` to `<h9>` and save. The app stays as it was, and a red bar shows which line is wrong. Change it back and the bar goes away.
 
-The bar's text is in Thai for now, but the file name and line number tell you where to look.
-
 Nothing happens yet when you click Add. In the next part, the app will remember what you type.

@@ -82,7 +82,7 @@ pub fn draw(svg: &El) -> Result<Done, Vec<Problem>> {
                 Some(v) if v > 0.0 => size[i] = Some(v),
                 // `100%` is what a picture without a size does anyway.
                 _ if a.1.trim().ends_with('%') => {}
-                _ => problems.push((a.2, format!("{n}=\"{}\" ไม่ถูกต้อง", a.1), Some("ใช้ตัวเลข เช่น 24".into()))),
+                _ => problems.push((a.2, format!("{n}=\"{}\" is not valid", a.1), Some("Use a number, such as 24".into()))),
             }
         }
     }
@@ -90,20 +90,20 @@ pub fn draw(svg: &El) -> Result<Done, Vec<Problem>> {
         Some(a) => match numbers(&a.1).as_deref() {
             Some(&[x, y, w, h]) if w > 0.0 && h > 0.0 => [x, y, w, h],
             _ => {
-                problems.push((a.2, "viewBox ต้องเป็นสี่ตัวเลข".into(), Some("เช่น viewBox=\"0 0 24 24\"".into())));
+                problems.push((a.2, "viewBox must be four numbers".into(), Some("Such as viewBox=\"0 0 24 24\"".into())));
                 [0.0, 0.0, 1.0, 1.0]
             }
         },
         None => match size {
             [Some(w), Some(h)] => [0.0, 0.0, w, h],
             _ => {
-                problems.push((svg.pos, "<svg> ต้องมี viewBox".into(), Some("เช่น viewBox=\"0 0 24 24\"".into())));
+                problems.push((svg.pos, "<svg> needs a viewBox".into(), Some("Such as viewBox=\"0 0 24 24\"".into())));
                 [0.0, 0.0, 1.0, 1.0]
             }
         },
     };
     if let Some(a) = get("preserveAspectRatio").filter(|a| !matches!(a.1.trim(), "xMidYMid" | "xMidYMid meet")) {
-        problems.push((a.2, "ยังไม่รองรับ preserveAspectRatio แบบอื่นนอกจากค่าเริ่มต้น".into(), Some("ลบออก Recur วางรูปไว้ตรงกลางและคงสัดส่วนเสมอ".into())));
+        problems.push((a.2, "preserveAspectRatio only supports its default value for now".into(), Some("Remove it. Recur always centers the image and keeps its proportions".into())));
     }
     let start = Look { fill: Ink::Rgba(0xff00_0000), stroke: Ink::None, width: 1.0, cap: 0, join: 0, miter: 4.0, dash: Vec::new(), dash_at: 0.0, even: false, fill_part: 1.0, stroke_part: 1.0, whole: 1.0, map: SAME };
     let mut shapes = Vec::new();
@@ -133,15 +133,15 @@ fn walk(e: &El, from: &Look, out: &mut Vec<String>, problems: &mut Vec<Problem>)
     }
     for &(n, v, p) in &attrs {
         let r = if n == "opacity" {
-            fraction(v).map(|o| faint = Some((o, p))).ok_or((p, format!("opacity=\"{v}\" ไม่ถูกต้อง"), Some("ใช้ตัวเลข 0 ถึง 1".to_string())))
+            fraction(v).map(|o| faint = Some((o, p))).ok_or((p, format!("opacity=\"{v}\" is not valid"), Some("Use a number from 0 to 1".to_string())))
         } else if n == "transform" && e.tag == "svg" {
-            fail(p, "ใส่ transform ที่ <svg> ไม่ได้", "ใช้ transform ใน CSS หรือครอบข้างในด้วย <g transform=\"...\">")
+            fail(p, "transform cannot be put on the <svg>", "Use transform in CSS, or wrap what is inside in <g transform=\"...\">")
         } else if PAINT.contains(&n) {
             look.set(n, v, p)
         } else if own(&e.tag, n) || ignored(n) {
             Ok(())
         } else {
-            fail(p, format!("ยังไม่รองรับ {n} บน <{}>", e.tag), "")
+            fail(p, format!("{n} on <{}> is not supported yet", e.tag), "")
         };
         if let Err(x) = r {
             problems.push(x);
@@ -158,13 +158,13 @@ fn walk(e: &El, from: &Look, out: &mut Vec<String>, problems: &mut Vec<Problem>)
         }
     } else if look.whole != 1.0 {
         if let Some((_, p)) = faint.or(shape.then_some((1.0, e.pos))) {
-            problems.push((p, "opacity ใน <svg> ใช้ได้กับรูปทรงที่มีแค่พื้นหรือแค่เส้น".into(), Some(if e.tag == "svg" { "ใช้ opacity ใน CSS ของ <svg> แทน" } else { "ใช้ fill-opacity หรือ stroke-opacity แทน" }.into())));
+            problems.push((p, "opacity in an <svg> only works on shapes with just a fill or just a stroke".into(), Some(if e.tag == "svg" { "Use opacity in the CSS of the <svg> instead" } else { "Use fill-opacity or stroke-opacity instead" }.into())));
         }
     }
     let get = |n: &str| attrs.iter().find(|a| a.0 == n).map(|a| (a.1, a.2));
     if shape {
         if let Some(k) = e.kids.iter().find(|k| !describes(&k.tag)) {
-            problems.push((k.pos, format!("<{}> มีแท็กข้างในไม่ได้", e.tag), None));
+            problems.push((k.pos, format!("<{}> cannot have tags in it", e.tag), None));
         }
         match outline(e, &get) {
             Ok(path) => match look.code(&path, e.pos) {
@@ -182,10 +182,10 @@ fn walk(e: &El, from: &Look, out: &mut Vec<String>, problems: &mut Vec<Problem>)
             t if SHAPES.contains(&t) => walk(k, &look, out, problems),
             t if describes(t) => {}
             "defs" if k.kids.is_empty() => {}
-            "defs" | "linearGradient" | "radialGradient" => problems.push((k.pos, "ยังไม่รองรับการไล่สีและส่วนที่นิยามไว้ใช้ซ้ำใน <svg>".into(), Some("ใช้สีเดียว หรือแปลงรูปเป็น .png".into()))),
-            "text" | "tspan" => problems.push((k.pos, "ยังไม่รองรับข้อความใน <svg>".into(), Some("แปลงตัวอักษรเป็นเส้น (convert to path) ในโปรแกรมวาดรูป หรือวางข้อความนอก <svg>".into()))),
-            "animate" | "animateTransform" | "animateMotion" | "set" => problems.push((k.pos, format!("ยังไม่รองรับ <{}>", k.tag), Some("ใช้ animation ใน CSS กับ <svg> ทั้งรูปแทน".into()))),
-            t => problems.push((k.pos, format!("ยังไม่รองรับ <{t}> ใน <svg>"), Some(format!("ใช้ได้: g, {}", SHAPES.join(", "))))),
+            "defs" | "linearGradient" | "radialGradient" => problems.push((k.pos, "Gradients and parts defined for reuse in an <svg> are not supported yet".into(), Some("Use a single color, or convert the image to .png".into()))),
+            "text" | "tspan" => problems.push((k.pos, "Text in an <svg> is not supported yet".into(), Some("Convert the letters to paths in a drawing program, or put the text outside the <svg>".into()))),
+            "animate" | "animateTransform" | "animateMotion" | "set" => problems.push((k.pos, format!("<{}> is not supported yet", k.tag), Some("Animate the whole <svg> with animation in CSS instead".into()))),
+            t => problems.push((k.pos, format!("<{t}> in an <svg> is not supported yet"), Some(format!("Available: g, {}", SHAPES.join(", "))))),
         }
     }
 }
@@ -219,27 +219,27 @@ fn own(tag: &str, n: &str) -> bool {
 impl Look {
     fn set(&mut self, n: &str, v: &str, p: Pos) -> Res<()> {
         let v = v.trim();
-        let wrong = |h: &str| fail(p, format!("{n}=\"{v}\" ใช้ไม่ได้"), h);
+        let wrong = |h: &str| fail(p, format!("{n}=\"{v}\" cannot be used"), h);
         let part = |list: &[&str]| list.iter().position(|x| *x == v).map(|i| i as u8);
         match n {
             "fill" | "stroke" => {
                 let ink = if v == "none" { Ink::None } else if v.starts_with("url(") {
-                    return fail(p, format!("ยังไม่รองรับ {n}=\"{v}\""), "ใช้สีเดียว หรือแปลงรูปเป็น .png");
+                    return fail(p, format!("{n}=\"{v}\" is not supported yet"), "Use a single color, or convert the image to .png");
                 } else {
-                    match color_of(v) { Ok(None) => Ink::Current, Ok(Some(c)) => Ink::Rgba(c), Err(_) => return wrong("ใช้สี เช่น #0ea5e9, currentColor หรือ none") }
+                    match color_of(v) { Ok(None) => Ink::Current, Ok(Some(c)) => Ink::Rgba(c), Err(_) => return wrong("Use a color, such as #0ea5e9, currentColor or none") }
                 };
                 if n == "fill" { self.fill = ink } else { self.stroke = ink }
             }
-            "stroke-width" => match number(v) { Some(w) if w >= 0.0 => self.width = w, _ => return wrong("ใช้ตัวเลข เช่น 2") },
-            "stroke-miterlimit" => match number(v) { Some(w) if w >= 1.0 => self.miter = w, _ => return wrong("ใช้ตัวเลขตั้งแต่ 1") },
-            "stroke-dashoffset" => match number(v) { Some(w) => self.dash_at = w, _ => return wrong("ใช้ตัวเลข") },
-            "stroke-dasharray" => self.dash = if v == "none" { Vec::new() } else { match numbers(v) { Some(l) if l.iter().all(|x| *x >= 0.0) => l, _ => return wrong("ใช้ตัวเลขคั่นด้วยช่องว่าง เช่น 4 2") } },
-            "stroke-linecap" => match part(&["butt", "round", "square"]) { Some(i) => self.cap = i, None => return wrong("ใช้ได้: butt, round และ square") },
-            "stroke-linejoin" => match part(&["miter", "round", "bevel"]) { Some(i) => self.join = i, None => return wrong("ใช้ได้: miter, round และ bevel") },
-            "fill-rule" => match part(&["nonzero", "evenodd"]) { Some(i) => self.even = i == 1, None => return wrong("ใช้ได้: nonzero และ evenodd") },
-            "fill-opacity" => match fraction(v) { Some(o) => self.fill_part = o, None => return wrong("ใช้ตัวเลข 0 ถึง 1") },
-            "stroke-opacity" => match fraction(v) { Some(o) => self.stroke_part = o, None => return wrong("ใช้ตัวเลข 0 ถึง 1") },
-            _ => match transform(v) { Some(m) => self.map = join(self.map, m), None => return wrong("ใช้ได้: translate, scale, rotate, matrix, skewX และ skewY") },
+            "stroke-width" => match number(v) { Some(w) if w >= 0.0 => self.width = w, _ => return wrong("Use a number, such as 2") },
+            "stroke-miterlimit" => match number(v) { Some(w) if w >= 1.0 => self.miter = w, _ => return wrong("Use a number from 1") },
+            "stroke-dashoffset" => match number(v) { Some(w) => self.dash_at = w, _ => return wrong("Use a number") },
+            "stroke-dasharray" => self.dash = if v == "none" { Vec::new() } else { match numbers(v) { Some(l) if l.iter().all(|x| *x >= 0.0) => l, _ => return wrong("Use numbers separated by spaces, such as 4 2") } },
+            "stroke-linecap" => match part(&["butt", "round", "square"]) { Some(i) => self.cap = i, None => return wrong("Available: butt, round and square") },
+            "stroke-linejoin" => match part(&["miter", "round", "bevel"]) { Some(i) => self.join = i, None => return wrong("Available: miter, round and bevel") },
+            "fill-rule" => match part(&["nonzero", "evenodd"]) { Some(i) => self.even = i == 1, None => return wrong("Available: nonzero and evenodd") },
+            "fill-opacity" => match fraction(v) { Some(o) => self.fill_part = o, None => return wrong("Use a number from 0 to 1") },
+            "stroke-opacity" => match fraction(v) { Some(o) => self.stroke_part = o, None => return wrong("Use a number from 0 to 1") },
+            _ => match transform(v) { Some(m) => self.map = join(self.map, m), None => return wrong("Available: translate, scale, rotate, matrix, skewX and skewY") },
         }
         Ok(())
     }
@@ -258,7 +258,7 @@ impl Look {
         let m = self.map;
         let (long, wide) = (m[0].hypot(m[1]), m[2].hypot(m[3]));
         if stroke.is_some() && ((long - wide).abs() > 0.001 * long.max(wide) || (m[0] * m[2] + m[1] * m[3]).abs() > 0.001 * long * wide) {
-            return fail(pos, "ยังวาดเส้นของรูปทรงที่ถูกบิดหรือยืดด้านเดียวไม่ได้", "ใช้ scale เท่ากันทั้งสองด้าน หรือใช้แค่ fill");
+            return fail(pos, "The stroke of a shape that is skewed or stretched in one direction cannot be drawn yet", "Scale both directions equally, or use only a fill");
         }
         let (mut ops, mut at) = (String::new(), String::new());
         for o in path {
@@ -337,7 +337,7 @@ const ROUND: f32 = 0.552_284_8;
 fn outline<'a>(e: &El, get: &dyn Fn(&str) -> Option<(&'a str, Pos)>) -> Res<Vec<Op>> {
     let n = |name: &str| match get(name) {
         None => Ok(0.0),
-        Some((v, p)) => number(v).ok_or((p, format!("{name}=\"{v}\" ไม่ถูกต้อง"), Some("ใช้ตัวเลข เช่น 12".to_string()))),
+        Some((v, p)) => number(v).ok_or((p, format!("{name}=\"{v}\" is not valid"), Some("Use a number, such as 12".to_string()))),
     };
     let round = |cx: f32, cy: f32, rx: f32, ry: f32| {
         if rx <= 0.0 || ry <= 0.0 {
@@ -375,8 +375,8 @@ fn outline<'a>(e: &El, get: &dyn Fn(&str) -> Option<(&'a str, Pos)>) -> Res<Vec<
             ]
         }
         "polyline" | "polygon" => {
-            let (v, p) = get("points").ok_or((e.pos, format!("<{}> ต้องมี points", e.tag), None))?;
-            let Some(l) = numbers(v).filter(|l| l.len() % 2 == 0) else { return fail(p, "points ต้องเป็นคู่ของตัวเลข", "เช่น points=\"4 12 10 18 20 6\"") };
+            let (v, p) = get("points").ok_or((e.pos, format!("<{}> needs points", e.tag), None))?;
+            let Some(l) = numbers(v).filter(|l| l.len() % 2 == 0) else { return fail(p, "points must be pairs of numbers", "Such as points=\"4 12 10 18 20 6\"") };
             let mut out: Vec<Op> = l.chunks(2).enumerate().map(|(i, p)| if i == 0 { Op::Move((p[0], p[1])) } else { Op::Line((p[0], p[1])) }).collect();
             if e.tag == "polygon" && !out.is_empty() {
                 out.push(Op::Close);
@@ -384,8 +384,8 @@ fn outline<'a>(e: &El, get: &dyn Fn(&str) -> Option<(&'a str, Pos)>) -> Res<Vec<
             out
         }
         _ => {
-            let (v, p) = get("d").ok_or((e.pos, "<path> ต้องมี d".to_string(), None))?;
-            path(v).map_err(|m| (p, format!("อ่าน d ของ <path> ไม่ได้: {m}"), None))?
+            let (v, p) = get("d").ok_or((e.pos, "<path> needs d".to_string(), None))?;
+            path(v).map_err(|m| (p, format!("Cannot read the d of this <path>: {m}"), None))?
         }
     })
 }
@@ -446,13 +446,13 @@ fn path(d: &str) -> Result<Vec<Op>, String> {
             cmd = c;
             s.i += 1;
         } else if cmd == 0 || cmd == b'Z' || cmd == b'z' {
-            return Err(format!("ไม่คาดว่าจะเจอ {:?}", c as char));
+            return Err(format!("{:?} was not expected", c as char));
         }
         let own = cmd.is_ascii_lowercase();
         if out.is_empty() && !matches!(cmd, b'M' | b'm') {
-            return Err("ต้องเริ่มด้วย M".into());
+            return Err("it must start with M".into());
         }
-        let bad = || format!("ตัวเลขหลัง {} ไม่ครบ", cmd as char);
+        let bad = || format!("there are not enough numbers after {}", cmd as char);
         let base = if own { at } else { (0.0, 0.0) };
         let pair = |s: &mut Scan| -> Result<P, String> { Ok((s.number().ok_or_else(bad)? + base.0, s.number().ok_or_else(bad)? + base.1)) };
         let (c0, q0) = (cubic.take(), quad.take());
@@ -503,7 +503,7 @@ fn path(d: &str) -> Result<Vec<Op>, String> {
                 out.push(Op::Close);
                 at = start;
             }
-            _ => return Err(format!("ไม่รู้จักคำสั่ง {}", cmd as char)),
+            _ => return Err(format!("unknown command {}", cmd as char)),
         }
     }
     Ok(out)
@@ -554,7 +554,7 @@ pub fn file(text: &str) -> Result<Done, Vec<Problem>> {
         let p = e.pos();
         let line: usize = text.split_inclusive('\n').take(p.row.saturating_sub(1) as usize).map(|l| l.len()).sum();
         let at = line + text[line..].chars().take(p.col.saturating_sub(1) as usize).map(char::len_utf8).sum::<usize>();
-        vec![((at, at + 1), format!("ไฟล์ svg เขียนผิดรูปแบบ: {e}"), None)]
+        vec![((at, at + 1), format!("The svg file is not well formed: {e}"), None)]
     })?;
     fn el(n: roxmltree::Node) -> El {
         const SVG: &str = "http://www.w3.org/2000/svg";
@@ -570,7 +570,7 @@ pub fn file(text: &str) -> Result<Done, Vec<Problem>> {
     }
     let root = el(doc.root_element());
     if root.tag != "svg" {
-        return Err(vec![(root.pos, "ไฟล์นี้ไม่ได้ขึ้นต้นด้วย <svg>".into(), None)]);
+        return Err(vec![(root.pos, "This file does not start with <svg>".into(), None)]);
     }
     draw(&root)
 }
@@ -621,8 +621,8 @@ mod tests {
         assert_eq!(d.code, "vector::Drawing { view: [0.0, 0.0, 24.0, 12.0], size: [48.0, 24.0], shapes: &[vector::Shape { path: b\"ML\", at: &[2.0, 2.0, 6.0, 2.0, ], fill: vector::Ink::None, even: false, \
             stroke: Some(&vector::Stroke { ink: vector::Ink::Rgba(0xffff0000), width: 2.0, cap: 0, join: 0, miter: 4.0, dash: &[], dash_at: 0.0 }) }] }");
         for (inside, says) in [
-            ("<linearGradient/>", "ไล่สี"), ("<text>a</text>", "ข้อความ"), ("<rect fill='url(#a)'/>", "url"), ("<image/>", "<image>"), ("<g opacity='.5'><path d='M0 0h1'/><path d='M0 0h1'/></g>", "opacity"),
-            ("<rect width='50%'/>", "width"), ("<path d='M0 0h1' stroke='red' transform='scale(1 2)'/>", "ยืด"), ("<path d='q'/>", "M"), ("<circle clip-path='x'/>", "clip-path"), ("<use/>", "<use>"),
+            ("<linearGradient/>", "Gradients"), ("<text>a</text>", "Text"), ("<rect fill='url(#a)'/>", "url"), ("<image/>", "<image>"), ("<g opacity='.5'><path d='M0 0h1'/><path d='M0 0h1'/></g>", "opacity"),
+            ("<rect width='50%'/>", "width"), ("<path d='M0 0h1' stroke='red' transform='scale(1 2)'/>", "stretched"), ("<path d='q'/>", "M"), ("<circle clip-path='x'/>", "clip-path"), ("<use/>", "<use>"),
         ] {
             let e = file(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'>{inside}</svg>")).err().unwrap_or_else(|| panic!("{inside} was accepted"));
             assert!(e[0].1.contains(says), "{inside}: {}", e[0].1);
