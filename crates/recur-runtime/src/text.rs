@@ -657,9 +657,12 @@ mod tests {
         let s = f.shape("שלום abc", &ROOT_TEXT);
         assert!(s.clusters.windows(2).all(|w| w[0] <= w[1]));
         // Asking for what no font has must not look through all of them every time.
-        let t = std::time::Instant::now();
-        (0..1000).for_each(|_| { f.system_font('\u{e123}', false); });
-        assert!(t.elapsed().as_millis() < 500);
+        let c = '\u{e123}';
+        let hit = f.system_font(c, false);
+        assert_eq!(f.found.get(&(c, false)), Some(&hit));
+        // An answer that no search gives, so it can only come from what was remembered.
+        f.found.insert((c, false), Some(u8::MAX));
+        assert_eq!(f.system_font(c, false), Some(u8::MAX));
     }
 
     #[test]
