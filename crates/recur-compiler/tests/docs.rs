@@ -9,11 +9,20 @@ fn blocks(page: &str, language: &str) -> Vec<String> {
 
 #[test]
 fn the_tutorial_compiles_after_every_page() {
-    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/tutorial");
+    follow("tutorial");
+}
+
+#[test]
+fn the_thai_tutorial_compiles_after_every_page() {
+    follow("th/tutorial");
+}
+
+fn follow(tutorial: &str) {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs").join(tutorial);
     let mut pages: Vec<_> = std::fs::read_dir(docs).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect();
     pages.sort();
     assert_eq!(pages.len(), 5);
-    let dir = std::env::temp_dir().join(format!("recur-docs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("recur-docs-{}-{}", tutorial.replace('/', "-"), std::process::id()));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let (mut app, mut css, mut json) = (String::new(), String::new(), String::new());
     for p in pages {

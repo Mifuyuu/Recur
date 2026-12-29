@@ -1,13 +1,13 @@
-# งานหนักด้วย Rust
+# Heavy work in Rust
 
-งานที่คำนวณนานจนจอค้าง ให้เขียนเป็นคำสั่ง Rust แล้วเรียกจาก TypeScript
+If a calculation takes long enough to freeze the screen, write it as a Rust command and call it from TypeScript.
 
-เขียนตัวงานด้วย Rust ในไฟล์ `native/mod.rs` ข้าง ๆ `src` แล้วประกาศชนิดใน TypeScript
+Write the work in Rust in `native/mod.rs`, next to `src`, and declare its types in TypeScript.
 
 ```ts
 import { command } from "recur";
 
-// ข้อมูลเข้า, ผล, event (ไม่มีก็ได้)
+// input, result, event (optional)
 export const countWords = command<{ text: string }, { words: number }, number>("words.count");
 ```
 
@@ -17,8 +17,8 @@ use super::commands::*;
 pub fn words_count(input: WordsCountInput, job: &Job<WordsCountEvent>) -> Result<WordsCountOutput, Failure> {
     let mut words = 0;
     for (i, _) in input.text.split_whitespace().enumerate() {
-        job.check()?;             // หยุดถ้าถูกยกเลิก
-        job.latest(i as f64)?;    // บอกความคืบหน้า
+        job.check()?;             // stop if cancelled
+        job.latest(i as f64)?;    // report progress
         words += 1;
     }
     Ok(WordsCountOutput { words: words as f64 })
@@ -34,14 +34,14 @@ const task = startTask(countWords, { text }, {
 task.cancel();
 ```
 
-- สิทธิ์ใน `recur.json` คือ `"command:words.count"` ต้องเขียนชื่อเต็ม ไม่มี `*`
-- Recur สร้างชนิดฝั่ง Rust จากชนิดใน TypeScript ถ้าสองฝั่งไม่ตรงกัน build ไม่ผ่าน
-- เก็บงานไว้ใน state ได้ด้วย `useState<Task>(noTask)`
-- ทุกงานจบด้วย `onDone` หรือ `onError` อย่างใดอย่างหนึ่ง ครั้งเดียว
-- หลัง `cancel()` จะไม่มี event หรือ `onDone` อีก และ `onError` ได้ `cancelled` เมื่องานหยุดจริง
-- งานหยุดได้เมื่อเรียก `job.check()`, `job.send()` หรือ `job.latest()` งานที่ไม่เรียกเลยจะทำต่อจนจบ แต่ผลถูกทิ้ง
-- `job.send(x)` ส่งครบทุกตัวตามลำดับ `job.latest(x)` ส่งเฉพาะตัวล่าสุด เหมาะกับแถบความคืบหน้า
-- ถ้าโค้ด Rust panic งานนั้นได้ `crashed` แอปไม่ปิด
-- `native/mod.rs` ใช้ได้เฉพาะไลบรารีมาตรฐานของ Rust ยังเพิ่ม crate อื่นไม่ได้
+- The permission in `recur.json` is `"command:words.count"`. Write the full name, because there is no `*`.
+- Recur creates the Rust types from your TypeScript types. If the two sides do not match, the build fails.
+- You can keep the task in state with `useState<Task>(noTask)`.
+- Every task ends with either `onDone` or `onError`, once.
+- After `cancel()` there are no more events and no `onDone`. `onError` gets `cancelled` once the work has really stopped.
+- Work can stop where it calls `job.check()`, `job.send()` or `job.latest()`. If it never calls them, it runs to the end and the result is thrown away.
+- `job.send(x)` delivers every event in order. `job.latest(x)` delivers only the newest one, which suits a progress bar.
+- If the Rust code panics, that task gets `crashed` and the app stays open.
+- `native/mod.rs` can use only the Rust standard library. You cannot add other crates yet.
 
-**สิทธิ์คุมว่าหน้าจอเรียกคำสั่งไหนได้ ไม่ได้คุมว่าโค้ด Rust ของคุณทำอะไร** โค้ดใน `native/` ทำได้ทุกอย่างที่โปรแกรมทั่วไปทำได้ จึงควรตรวจข้อมูลเข้าเองเสมอ
+**Permissions control which commands the screen can call. They do not control what your Rust code does.** Code in `native/` can do anything a normal program can, so always check its input.

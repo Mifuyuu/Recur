@@ -1,6 +1,6 @@
-# รายการยาวมาก
+# Very long lists
 
-`<VirtualList>` สร้างเฉพาะแถวที่อยู่ใกล้จอ รายการ 100,000 แถวจึงใช้แรมและเวลาใกล้เคียงรายการสั้น
+`<VirtualList>` creates only the rows near the screen, so a list of 100,000 rows takes about as much memory and time as a short one.
 
 ```tsx
 import { VirtualList } from "recur";
@@ -10,13 +10,13 @@ import { VirtualList } from "recur";
 </VirtualList>
 ```
 
-- เขียนข้างในเหมือน `.map()` แต่**ต้องมี `key`**
-- แต่ละแถวสูงไม่เท่ากันได้ ไม่ต้องบอกความสูง
-- ตัวรายการเลื่อนเองถ้ามี `height` หรือถูกจำกัดความสูงด้วย flex หรือ grid ถ้าไม่จำกัด จะเลื่อนไปกับหน้า
-- แถวที่เลื่อนพ้นจอถูกเก็บไป แต่ `useState` ที่เคยเปลี่ยนแล้วยังอยู่ เมื่อเลื่อนกลับมาค่ายังเดิม
-- `useEffect` ของแถวจบเมื่อแถวพ้นจอ และเริ่มใหม่เมื่อกลับมา
-- ช่องกรอกที่เก็บค่าเอง (`defaultValue`) และมีคนพิมพ์แล้ว จะไม่ถูกเก็บไป
-- ปุ่ม Tab, การเลือกและคัดลอกข้อความ ข้ามแถวที่ยังไม่ได้สร้างได้ครบ
-- เมื่อเพิ่มหรือลบแถวข้างบน สิ่งที่กำลังดูอยู่ไม่ขยับ
-- `<VirtualList>` ที่ซ้อนอยู่ในแถวของอีกอัน สร้างทุกแถวตามปกติ
-- รายการที่สูงรวมเกินราว 8 ล้าน px (เช่น 250,000 แถว แถวละ 32 px) ตำแหน่งเริ่มปัดเป็น px เต็ม ตัวหนังสืออาจขยับไม่เกิน 1 px
+- Write the inside as you would with `.map()`, but **a `key` is required**.
+- Rows can have different heights, and you do not have to state them.
+- The list scrolls by itself if it has a `height`, or if flex or grid limits its height. Otherwise it scrolls with the page.
+- Rows that scroll out of view are put away, but any `useState` that has changed is kept. When you scroll back, the value is still there.
+- A row's `useEffect` ends when the row leaves the screen, and starts again when it returns.
+- Fields that keep their own value (`defaultValue`) are not put away once someone has typed in them.
+- The Tab key, and selecting and copying text, work across rows that have not been created yet.
+- When rows are added or removed above, what you are looking at does not move.
+- A `<VirtualList>` inside a row of another one creates all its rows as usual.
+- In lists taller than about 8 million px in total (for example 250,000 rows of 32 px), positions start to round to whole px. Text may move by up to 1 px.

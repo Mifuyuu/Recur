@@ -1,10 +1,10 @@
-# แถบหัวหน้าต่างที่แอปวาดเอง
+# Custom title bars
 
-ปกติหน้าต่างใช้แถบของระบบ ถ้าอยากออกแบบแถบเอง ทำ 3 อย่าง
+Windows normally have the system's title bar. To design your own, do three things:
 
-1. ใน `recur.json` ใส่ `"titleBar": "custom"`
-2. ใน CSS ใส่ `app-region: drag` ให้ส่วนที่ลากหน้าต่างได้
-3. ใส่ `windowButton` ให้ปุ่มย่อ ขยาย และปิด
+1. In `recur.json`, set `"titleBar": "custom"`.
+2. In CSS, set `app-region: drag` on the part that moves the window.
+3. Add `windowButton` to the minimize, maximize and close buttons.
 
 ```tsx
 import { useWindow } from "recur";
@@ -13,10 +13,10 @@ function TitleBar() {
   const { maximized, focused } = useWindow();
   return (
     <header className={focused ? "bar" : "bar away"}>
-      <span className="name">แอปของฉัน</span>
-      <button windowButton="minimize">_</button>
-      <button windowButton="maximize">{maximized ? "คืน" : "ขยาย"}</button>
-      <button windowButton="close">ปิด</button>
+      <span className="name">My app</span>
+      <button windowButton="minimize" aria-label="Minimize">_</button>
+      <button windowButton="maximize" aria-label={maximized ? "Restore" : "Maximize"}>{maximized ? "Restore" : "Maximize"}</button>
+      <button windowButton="close" aria-label="Close">Close</button>
     </header>
   );
 }
@@ -28,44 +28,44 @@ function TitleBar() {
 .away { opacity: 0.7; }
 ```
 
-แอปที่ทำครบแล้วคือ `examples/journal`
+A complete app that does this is `examples/journal`.
 
-## มีอะไรให้ใช้
+## What you can use
 
-| ชื่อ | ทำอะไร |
+| Name | What it does |
 |---|---|
-| `app-region: drag` | ลากแล้วหน้าต่างย้าย ดับเบิลคลิกแล้วขยาย คลิกขวาได้เมนูของหน้าต่าง เขียน `-webkit-app-region` แบบ Electron ก็ได้ |
-| `app-region: no-drag` | ตัดบางส่วนในแถบออกจากการลาก |
-| `windowButton="minimize"`, `"maximize"`, `"close"` | ใส่กับ `<button>` ปุ่มขยายกดซ้ำแล้วคืนขนาดเดิม |
-| `useWindow()` | ได้ `maximized` กับ `focused` และวาดใหม่เมื่อค่าเปลี่ยน |
-| `minimizeWindow()`, `maximizeWindow()`, `closeWindow()` | สั่งจากโค้ด เช่น จากเมนูของแอป ใช้ได้แม้แอปใช้แถบของระบบ |
+| `app-region: drag` | Dragging moves the window, double-clicking maximizes it, and right-clicking opens the window's menu. `-webkit-app-region`, as in Electron, also works |
+| `app-region: no-drag` | Leaves part of the bar out of the dragging area |
+| `windowButton="minimize"`, `"maximize"`, `"close"` | Goes on a `<button>`. Pressing maximize again restores the size |
+| `useWindow()` | Gives you `maximized` and `focused`, and redraws when they change |
+| `minimizeWindow()`, `maximizeWindow()`, `closeWindow()` | Do the same from code, for example from your app's menu. They also work with the system's title bar |
 
-- **ปุ่มและช่องกรอกในแถบ** กดและพิมพ์ได้เอง ไม่ต้องใส่ `no-drag`
-- **กล่องที่ลอยทับแถบ** เช่น เมนู ไม่ถูกนับเป็นที่ลาก
-- **ถามก่อนปิด:** ใส่ `onClick` ที่ปุ่มปิด แล้วเรียก `e.preventDefault()` หน้าต่างจะยังอยู่ วิธีนี้กันได้เฉพาะปุ่มนี้ ไม่กัน Alt+F4
-- ถ้าเลือก `custom` แต่ไม่มีที่ลากหรือไม่มีปุ่มปิด ตัวแปลจะเตือน
+- **Buttons and fields in the bar** can be clicked and typed in without `no-drag`.
+- **Boxes floating over the bar**, such as menus, are not part of the dragging area.
+- **Asking before closing:** add `onClick` to the close button and call `e.preventDefault()`, and the window stays open. This covers only that button, not Alt+F4.
+- If you choose `custom` but there is no dragging area or no close button, the compiler warns you.
 
-## อะไรของระบบที่ยังอยู่
+## What the system still does
 
-| เรื่อง | Windows | Linux (X11) |
+| Feature | Windows | Linux (X11) |
 |---|---|---|
-| ปรับขนาดจากขอบและมุมทั้ง 8 | ได้ | ได้ จับที่ขอบในกว้าง 5 จุด |
-| ดับเบิลคลิกแถบแล้วขยาย | ได้ | ได้ |
-| จัดชิดขอบจอ, Win+ลูกศร | ได้ | แล้วแต่ตัวจัดการหน้าต่าง |
-| เมนูเลือกผังของ Windows 11 เมื่อชี้ปุ่มขยาย | ได้ | ไม่มี |
-| Alt+F4, Alt+Space | ได้ | แล้วแต่ตัวจัดการหน้าต่าง |
-| เมนูคลิกขวาที่แถบ | ได้ | ได้ ถ้าตัวจัดการหน้าต่างมี |
-| ปิดแล้วเก็บข้อมูลที่ค้างให้เสร็จก่อน | ได้ ทางเดียวกับปุ่มปิดของระบบ | ได้ |
-| ขยายเต็มจอแล้วไม่ล้นขอบ มุมบนขวาสุดกดปิดได้ | ได้ | ได้ |
-| จอที่ขยาย 150% และย้ายไปจอที่ขยายต่างกัน | ตัวตรวจผ่านใน Wine และผู้ใช้ติ๊กผ่านข้อลากข้ามจอ ตัวตรวจบน Windows จริงรันที่ 100% | ได้ |
-| เงาและมุมมนของหน้าต่าง | ได้ เป็นของระบบเอง | ไม่มี ถ้าอยากได้ขอบให้วาดเอง |
-| ชื่อปุ่มสำหรับโปรแกรมอ่านหน้าจอ | มีให้เอง: ย่อหน้าต่าง, ขยายหน้าต่าง, คืนขนาดหน้าต่าง, ปิดหน้าต่าง เปลี่ยนได้ด้วย `aria-label` | เหมือนกัน |
+| Resizing from all 8 edges and corners | Yes | Yes, within 5 pixels inside the edge |
+| Double-clicking the bar to maximize | Yes | Yes |
+| Snapping to the screen edge, Win+arrow keys | Yes | Depends on the window manager |
+| The Windows 11 layout menu when pointing at the maximize button | Yes | No |
+| Alt+F4, Alt+Space | Yes | Depends on the window manager |
+| Right-click menu on the bar | Yes | Yes, if the window manager has one |
+| Finishing unsaved work before closing | Yes, the same way as the system's close button | Yes |
+| No overflow when maximized, and the top right corner closes the window | Yes | Yes |
+| Screens at 150%, and moving between screens with different scales | The checker passed in Wine, and a user ticked off dragging between screens. The checker on real Windows ran at 100% | Yes |
+| Window shadow and rounded corners | Yes, from the system itself | No. Draw your own border if you want one |
+| Button names for screen readers | Built in, but in Thai. Set your own with `aria-label` | The same |
 
-ช่อง "ได้" ของ Windows มาจาก Windows 11 24H2 จริงหนึ่งเครื่อง ทั้งตัวตรวจ 18 ข้อและการลองด้วยมือ 8 ข้อ ส่วนการอ่านชื่อปุ่มด้วย Narrator และ Alt+F4 ยังไม่มีคนยืนยัน
+"Yes" for Windows comes from one real Windows 11 24H2 computer, with 18 automated checks and 8 checks by hand. Nobody has confirmed reading the button names with Narrator, or Alt+F4.
 
-## ข้อควรรู้
+## Good to know
 
-- **บน Windows** กรอบของระบบยังอยู่ทุกอย่าง Recur แค่ให้หน้าแอปคลุมส่วนที่เป็นแถบ จึงไม่ต้องทำเรื่องขยายหรือจัดหน้าต่างขึ้นใหม่
-- **ขอบบน** ใช้ปรับขนาดด้วย แถบจึงควรสูงอย่างน้อย 30 จุด เพื่อให้เหลือที่ลาก
-- **Wayland** ยังไม่ได้ลอง
-- **ยังไม่มี:** หน้าต่างโปร่งแสง หน้าต่างไม่มีกรอบที่รูปทรงอื่น และหลายหน้าต่าง
+- **On Windows**, the system's frame is all still there. Recur only lets the app cover the part that is the title bar, so it does not have to redo maximizing or snapping.
+- **The top edge** is also used for resizing. Make the bar at least 30 pixels tall so that there is room to drag.
+- **Wayland** has not been tried.
+- **Not available yet:** transparent windows, frameless windows in other shapes, and several windows.

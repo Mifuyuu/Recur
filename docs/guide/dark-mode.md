@@ -1,6 +1,6 @@
-# โหมดมืด
+# Dark mode
 
-ตั้งสีเป็นตัวแปร แล้วบอกค่าอีกชุดสำหรับโหมดมืด
+Put your colors in variables, then give them a second set of values for dark mode.
 
 ```css
 :root { color-scheme: light dark; --page: #ffffff; --ink: #1d2533; }
@@ -10,8 +10,8 @@
 body { background: var(--page); color: var(--ink); }
 ```
 
-- ตามการตั้งค่าของ Windows และเปลี่ยนเองเมื่อผู้ใช้สลับ บน Linux ดูจาก `gsettings` ตอนเปิดแอปและตอนกลับมาที่หน้าต่าง
-- `color-scheme: light dark` ทำให้ช่องกรอก แถบเลื่อน และเมนูคลิกขวาเปลี่ยนตามด้วย ถ้าไม่ใส่ ส่วนนี้คงสีสว่าง
-- `setTheme("dark")`, `setTheme("light")` และ `setTheme("system")` จาก `"recur"` ให้ผู้ใช้เลือกเอง แอปต้องจำค่าที่เลือกไว้เองด้วย `saveData`
-- แอปที่ไม่ได้เขียนโหมดมืด หน้าตาเหมือนเดิมทุกอย่าง
-- รูปและไอคอนไม่เปลี่ยนสีเอง ให้ใช้ `currentColor` ใน `<svg>`
+- The app follows the Windows setting and changes by itself when the user switches. On Linux it reads `gsettings` when the app opens and when the user comes back to the window.
+- `color-scheme: light dark` also changes fields, scrollbars and the right-click menu. Without it, those stay light.
+- `setTheme("dark")`, `setTheme("light")` and `setTheme("system")` from `"recur"` let the user choose. Your app has to remember the choice itself, with `saveData`.
+- An app without dark mode looks the same as always.
+- Pictures and icons do not change color by themselves. Use `currentColor` in your `<svg>`.

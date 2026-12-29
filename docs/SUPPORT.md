@@ -1,104 +1,104 @@
-# รองรับระบบไหนบ้าง v0.9
+# Platform support, v0.9
 
-ข้อมูล ณ 26 ธันวาคม 2026 ตารางนี้แยก "ลองแล้ว" ออกจาก "คาดว่าได้"
+As of December 26, 2026. This page keeps "tested" apart from "expected to work".
 
-- **ลองแล้ว:** มีผลจากระบบนั้นจริง
-- **คาดว่าได้:** ไม่มีใครลอง แต่เครื่องมือที่ใช้บอกว่ารองรับ
-- **ไม่รองรับ:** ใช้ไม่ได้ หรือยังไม่ได้ทำ
+- **Tested:** there are results from that system.
+- **Expected to work:** nobody has tried it, but the tools we use say it is supported.
+- **Not supported:** it does not work, or has not been built.
 
-## เปิดแอป Recur
+## Running Recur apps
 
-| ระบบ | สถานะ | หลักฐาน |
+| System | Status | Evidence |
 |---|---|---|
-| Windows 11 รุ่น 24H2 (build 26100) x64 | **ลองแล้ว เกือบครบ** | แอปตัวอย่างของ v0.9 ทั้ง 12 ตัวเปิดได้ ตัวตรวจผ่าน 85 จาก 85 ข้อ (เครื่องเดียว รอบเดียว) ผู้ใช้ลองด้วยมือแล้วติ๊กผ่าน เช่น พิมพ์ไทย ภาพลื่น และแก้ไฟล์ใน `live/` **เปิดและบันทึกไฟล์ข้อความ เลื่อนรายชื่อยาว emoji และ Narrator ยังไม่มีคนยืนยัน** ส่วน v0.4 วัดเทียบกับ Tauri แล้ว |
-| Windows 11 รุ่นอื่น x64 | คาดว่าได้ | ยังไม่ได้ลอง |
-| Windows 10 และ Server 2016 ขึ้นไป x64 | คาดว่าได้ | Rust รองรับตั้งแต่รุ่นนี้ ยังไม่ได้ลอง |
-| Windows 11 บน ARM | คาดว่าได้ | ต้องพึ่งตัวแปลง x64 ของ Windows ยังไม่ได้ลอง ยังไม่มีโปรแกรมแบบ ARM64 |
-| Windows 32 บิต, 8.1 และเก่ากว่า | ไม่รองรับ | Rust ไม่รองรับแล้ว |
-| Ubuntu 24.04 x64 (X11) | **ลองแล้ว** | ชุดทดสอบทั้งหมดผ่าน รวมหน้าต่างจริงบนจอจำลอง |
-| Linux รุ่นอื่น x64 (X11) | คาดว่าได้ | ยังไม่ได้ลอง |
-| Linux ที่ใช้ Wayland | คาดว่าได้ ผ่าน XWayland | ยังไม่ได้ทำแบบแท้ และยังไม่ได้ลอง |
-| macOS | ไม่รองรับ | ยังไม่ได้ทำ |
+| Windows 11 24H2 (build 26100) x64 | **Tested, almost everything** | All 12 example apps of v0.9 open. The checker passed 85 of 85 checks (one computer, one round). A user ticked off things by hand, such as typing Thai, smooth animation and editing the files in `live/`. **Nobody has confirmed opening and saving text files, scrolling the long list of people, emoji or Narrator.** v0.4 was measured against Tauri |
+| Other Windows 11 versions, x64 | Expected to work | Not tried |
+| Windows 10 and Server 2016 or later, x64 | Expected to work | Rust supports these. Not tried |
+| Windows 11 on ARM | Expected to work | Relies on Windows running x64 programs. Not tried, and there is no ARM64 program yet |
+| 32-bit Windows, 8.1 and older | Not supported | Rust no longer supports them |
+| Ubuntu 24.04 x64 (X11) | **Tested** | The whole test suite passes, including real windows on a virtual display |
+| Other Linux distributions, x64 (X11) | Expected to work | Not tried |
+| Linux with Wayland | Expected to work through XWayland | No native support, and not tried |
+| macOS | Not supported | Not built yet |
 
-## แถบหัวหน้าต่างที่แอปวาดเอง โหมดมืด และ async
+## Custom title bars, dark mode and async
 
-| ระบบ | แถบที่วาดเอง | โหมดมืดตามระบบ | async และ useRef |
+| System | Custom title bar | Dark mode from the system | async and useRef |
 |---|---|---|---|
-| Ubuntu 24.04 x64 (X11 กับ Openbox) | **ลองแล้ว** ด้วยเมาส์จริงบนจอจำลอง | **ลองแล้ว** เฉพาะในชุดทดสอบ การอ่านค่าจากเดสก์ท็อปจริง (`gsettings`) ยังไม่ได้ลอง | **ลองแล้ว** ผลตรงกับ Node.js |
-| Wine 9.0 | **ลองแล้ว** ผ่าน 18 จาก 18 ข้อ ที่จอ 100% และ 150% และเปลี่ยนการขยายระหว่างเปิด | **ลองแล้ว** อ่านค่าตอนเปิดแอป และเปลี่ยนตามเมื่อสลับแล้วกลับมาที่หน้าต่าง ส่วนการเปลี่ยนทันทีขณะที่หน้าต่างอยู่ข้างหลังยังไม่ได้ลอง | **ลองแล้ว** ผ่านแอปทดสอบ |
-| Windows 11 24H2 จริง | **ลองแล้ว** ตัวตรวจผ่าน 18 จาก 18 ข้อ ที่จอ 100% (เครื่องเดียว รอบเดียว) และผู้ใช้ติ๊กผ่านครบ 8 ข้อที่ลองด้วยมือ | **ลองแล้ว** ตัวตรวจผ่าน และผู้ใช้ติ๊กผ่านการสลับใน Settings | **ลองแล้ว** ผ่านแอปบันทึกประจำวัน (เครื่องเดียว) |
-| Wayland | ยังไม่ได้ลอง | ยังไม่ได้ลอง | ไม่เกี่ยวกับระบบ |
+| Ubuntu 24.04 x64 (X11 with Openbox) | **Tested** with a real mouse pointer on a virtual display | **Tested** only in the test suite. Reading the setting of a real desktop (`gsettings`) has not been tried | **Tested**, with the same results as Node.js |
+| Wine 9.0 | **Tested**, 18 of 18 checks, at 100% and 150%, and changing the scale while open | **Tested** reading the setting on opening, and following a change after coming back to the window. An immediate change while the window is in the background has not been tried | **Tested** with a test app |
+| Real Windows 11 24H2 | **Tested**. The checker passed 18 of 18 checks at 100% (one computer, one round), and a user ticked off all 8 checks by hand | **Tested**. The checker passed, and a user ticked off switching in Settings | **Tested** with the journal app (one computer) |
+| Wayland | Not tried | Not tried | Does not depend on the system |
 
-เรื่องที่ Wine บอกไม่ได้คือเมนูเลือกผังของ Windows 11, การจัดชิดขอบจอ, เงากับมุมมน และการลากข้ามจอ ผู้ใช้ติ๊กผ่านทั้งหมดบน Windows จริงหนึ่งเครื่อง ข้อลากข้ามจอเขียนไว้ว่า "ถ้ามีสองจอ" และเราไม่รู้ว่าจอทั้งสองขยายเท่าไร
+Wine cannot tell us about the Windows 11 layout menu, snapping, shadows and rounded corners, or dragging between screens. A user ticked off all of these on one real Windows computer. The check for dragging between screens said "if you have two screens", and we do not know the scale of either screen.
 
-## ติดตั้งด้วยตัวติดตั้ง
+## Installing with the installer
 
-| ระบบ | สถานะ | หลักฐาน |
+| System | Status | Evidence |
 |---|---|---|
-| Windows 11 รุ่น 24H2 (build 26100.4946) x64 | **ลองแล้ว (ตัวติดตั้งของ v0.5 ถึง v0.9)** | ผ่าน 22 จาก 22 ข้อทั้งห้ารุ่น ในเครื่องเดียว รุ่นละรอบเดียว ตอนปิด Smart App Control ผลดิบอยู่ใน `check-windows-raw.txt`, `check-windows-v0.6-raw.txt`, `check-windows-v0.7-raw.txt`, `check-windows-v0.8-raw.txt` และ `check-windows-v0.9-raw.txt` |
-| Windows 11 รุ่นอื่น และ Windows 10 x64 | คาดว่าได้ | ยังไม่ได้ลอง |
-| Wine 9.0 (ตัวจำลอง Windows บน Linux) | **ลองแล้ว** | ผ่านครบ ทั้ง 22 ข้อหลัก และกรณีผิดปกติ |
-| Windows บน ARM | คาดว่าได้ | ยังไม่ได้ลอง |
-| macOS, Linux | ไม่มีตัวติดตั้ง | |
+| Windows 11 24H2 (build 26100.4946) x64 | **Tested (installers of v0.5 to v0.9)** | 22 of 22 checks passed for all five versions, on one computer, one round each, with Smart App Control turned off. The raw results are in [`docs/`](https://github.com/Mifuyuu/Recur/tree/main/docs), in the files named `check-windows-*raw.txt` |
+| Other Windows 11 versions, and Windows 10, x64 | Expected to work | Not tried |
+| Wine 9.0 (runs Windows programs on Linux) | **Tested** | All 22 main checks passed, and so did the failure cases |
+| Windows on ARM | Expected to work | Not tried |
+| macOS, Linux | No installer | |
 
-ผู้ใช้ลองติดตั้งด้วยมือแล้วติ๊กผ่านหน้าต่างติดตั้ง เมนู Start และการถอนใน Settings ส่วนที่ยังไม่ครอบคลุม
+A user installed by hand and ticked off the installer window, the Start menu and uninstalling in Settings. Not covered:
 
-- อัปเดตขณะแอปเปิดอยู่ด้วยมือ ผู้ใช้ใส่ขีดไว้ ยังไม่รู้ความหมาย (ตัวตรวจผ่านข้อนี้แบบไม่ถามอะไร)
-- คำเตือนของ SmartScreen ตอนเปิดตัวติดตั้งเอง
-- เครื่องที่เปิด Smart App Control
-- ไฟล์เสีย ดิสก์เต็ม และการถูกปิดกลางคัน ซึ่งลองใน Wine เท่านั้น
+- Updating by hand while the app is open. The user put a dash there, and we do not know what it means (the checker passed this without questions)
+- The SmartScreen warning when opening the installer yourself
+- Computers with Smart App Control turned on
+- Damaged files, a full disk and being closed halfway, which were tried only in Wine
 
-Wine ไม่ใช่ Windows เรื่องที่ Wine บอกไม่ได้คือ SmartScreen, Smart App Control, โปรแกรมป้องกันไวรัส, หน้า Settings, เมนู Start จริง และแรมแบบ Private Working Set
+Wine is not Windows. It cannot tell us about SmartScreen, Smart App Control, antivirus programs, the Settings page, the real Start menu or Private Working Set memory.
 
-## รูปจากข้างนอก และแอปอัปเดตตัวเอง
+## Images from outside, and self-updating
 
-| ระบบ | รูปจากเน็ตและจากผู้ใช้ | อัปเดตตัวเอง |
+| System | Images from the internet and the user | Self-updating |
 |---|---|---|
-| Windows 11 24H2 (build 26100.4946) x64 | **ลองแล้ว** กับเซิร์ฟเวอร์จำลอง ผ่าน 12 จาก 12 ข้อ (เครื่องเดียว รอบเดียว) ผู้ใช้ติ๊กผ่านรูปจากเว็บจริงและรูปจากมือถือ | **ลองแล้ว** กับเซิร์ฟเวอร์จำลอง ผ่าน 20 จาก 20 ข้อ (เครื่องเดียว รอบเดียว ปิด Smart App Control) ผู้ใช้กดอัปเดตด้วยมือแล้วติ๊กผ่าน ต้องลงด้วยตัวติดตั้งของ Recur |
-| Windows 11 รุ่นอื่น และ Windows 10 x64 | คาดว่าได้ ยังไม่ได้ลอง | คาดว่าได้ ยังไม่ได้ลอง |
-| Wine 9.0 | **ลองแล้ว** กับเซิร์ฟเวอร์จำลอง ผ่าน 11 จาก 11 ข้อ และเลือกรูปผ่านหน้าต่างเลือกไฟล์ได้ | **ลองแล้ว** ผ่าน 20 จาก 20 ข้อ รวมไฟล์ปลอมและเสีย 11 แบบ และถูกปิดกลางคัน 18 ครั้ง |
-| Ubuntu 24.04 x64 | **ลองแล้ว** กับเซิร์ฟเวอร์จำลอง | ไม่รองรับ ได้ `not_installed` (ค้นหารุ่นใหม่ได้) |
+| Windows 11 24H2 (build 26100.4946) x64 | **Tested** with a simulated server, 12 of 12 checks (one computer, one round). A user ticked off images from a real website and from a phone | **Tested** with a simulated server, 20 of 20 checks (one computer, one round, Smart App Control off). A user updated by hand and ticked it off. The app has to be installed with Recur's installer |
+| Other Windows 11 versions, and Windows 10, x64 | Expected to work, not tried | Expected to work, not tried |
+| Wine 9.0 | **Tested** with a simulated server, 11 of 11 checks, and picking an image in the file dialog works | **Tested**, 20 of 20 checks, including 11 kinds of forged and damaged files and being closed halfway 18 times |
+| Ubuntu 24.04 x64 | **Tested** with a simulated server | Not supported, you get `not_installed` (looking for a new version works) |
 
-เรื่องที่ Wine บอกไม่ได้คือตัวช่วยคลี่รูปถูกจำกัดสิทธิ์จริงไหม ข้อนี้ผ่านแล้วบน Windows จริง ส่วนเครื่องที่เปิด Smart App Control ยังไม่ได้ลอง
+Wine cannot tell us whether the image helper's rights are really restricted. That check passed on real Windows. Computers with Smart App Control turned on have not been tried.
 
-## ทำแอปบนเครื่องไหนได้
+## Where you can build apps
 
-| เครื่องที่ใช้ build | สถานะ |
+| Computer you build on | Status |
 |---|---|
-| Linux x64 ทำแอป Linux และ Windows (`x86_64-pc-windows-gnu`) | **ลองแล้ว** ด้วย Rust 1.100.1 |
-| Windows x64 ด้วย Rust แบบ GNU | คาดว่าได้ |
-| Windows x64 ด้วย Rust แบบ MSVC | **ลองแล้ว** ด้วย Rust 1.101.0 บน Windows 11 24H2 หนึ่งเครื่อง: แอปเปิดได้ กดปุ่มได้ ปิดได้ และสร้างตัวติดตั้งได้ (ยังไม่ได้ติดตั้งจริงจากตัวนี้) |
+| Linux x64, for Linux and Windows apps (`x86_64-pc-windows-gnu`) | **Tested** with Rust 1.100.1 |
+| Windows x64 with GNU Rust | Expected to work |
+| Windows x64 with MSVC Rust | **Tested** with Rust 1.101.0 on one Windows 11 24H2 computer: the app opens, its buttons work, it closes, and the installer can be created (but was not installed from) |
 
-## ต่อเน็ต
+## Network
 
-| ระบบ | ใช้อะไร | สถานะ |
+| System | What it uses | Status |
 |---|---|---|
-| Windows | WinHTTP ที่มากับ Windows ใช้ใบรับรองและการตั้งค่า proxy ของเครื่อง | **ลองแล้ว** บน Windows 11 24H2 จริง ผ่าน 9 จาก 9 ข้อกับเซิร์ฟเวอร์จำลอง และดึงข้อมูลจากเว็บ Frankfurter จริงได้ (v0.7 และ v0.8 เครื่องเดียว รุ่นละรอบเดียว) |
-| Linux | ไลบรารี `ureq` กับ `rustls` ที่ติดไปในแอป ใช้ใบรับรองของเครื่อง | **ลองแล้ว** กับเซิร์ฟเวอร์จำลองในเครื่อง |
+| Windows | WinHTTP, which comes with Windows, with the computer's certificates and proxy settings | **Tested** on real Windows 11 24H2, 9 of 9 checks with a simulated server, and it got data from the real Frankfurter website (v0.7 and v0.8, one computer, one round each) |
+| Linux | The `ureq` and `rustls` libraries inside the app, with the computer's certificates | **Tested** with a simulated server on the same computer |
 
-บน Linux ยังไม่เคยลองกับเว็บจริงบนอินเทอร์เน็ต เพราะเครื่องที่ใช้ทำต่อออกไปที่เว็บนั้นไม่ได้
+On Linux it has never been tried with a real website, because the computer used for development could not reach one.
 
-## แก้แล้วเห็นผลทันที (`recur dev`)
+## Seeing edits right away (`recur dev`)
 
-| ระบบ | สถานะ |
+| System | Status |
 |---|---|
-| Linux x64 (X11) | **ลองแล้ว** กับหน้าต่างจริงบนจอจำลอง |
-| Wine 9.0 | **ลองแล้ว** ใช้ `recur.exe` ไฟล์เดียว ไม่ต้องมี Rust |
-| Windows 11 24H2 จริง | **ลองแล้ว** ด้วยตัวตรวจของ v0.7 ถึง v0.9 ผ่าน 4 จาก 4 ข้อ (เครื่องเดียว รุ่นละรอบเดียว) และผู้ใช้แก้ไฟล์ด้วยมือแล้วติ๊กผ่าน |
+| Linux x64 (X11) | **Tested** with a real window on a virtual display |
+| Wine 9.0 | **Tested** with only `recur.exe`, without Rust |
+| Real Windows 11 24H2 | **Tested** with the checkers of v0.7 to v0.9, 4 of 4 checks (one computer, one round each), and a user edited files by hand and ticked it off |
 
-## ชุดทดสอบของแต่ละระบบ
+## Tests for each system
 
-| ระบบ | รันอย่างไร | ครอบคลุม |
+| System | How to run them | What they cover |
 |---|---|---|
-| Linux | `cargo test` และสคริปต์ใน `tests/` | ทุกส่วน ยกเว้นของที่มีเฉพาะ Windows |
-| Wine | `tests/installer/wine.py` | ตัวติดตั้ง และแถบหัวหน้าต่าง ราว 2 นาที |
-| Windows จริง | ดับเบิลคลิก `windows/recur-check.exe` | แถบหัวหน้าต่างและโหมดมืด 18 ข้อ รูป 12 ข้อ อัปเดตตัวเอง 20 ข้อ ต่อเน็ต 9 ข้อ แก้แล้วเห็นผล 4 ข้อ ตัวติดตั้ง 22 ข้อ แรมและ CPU ของทุกแอป และ CPU ของแอปอากาศ v0.8 สลับกับ v0.9 ราว 5 นาที |
+| Linux | `cargo test` and the scripts in `tests/` | Everything except what exists only on Windows |
+| Wine | `tests/installer/wine.py` | The installer and the title bar, about 2 minutes |
+| Real Windows | Double-click `windows/recur-check.exe` | Title bar and dark mode (18 checks), images (12), self-updating (20), network (9), live editing (4), installer (22), the memory and CPU of every app, and the CPU of the weather app in v0.8 and v0.9 in turns. About 5 minutes |
 
-แผนตั้งไว้ว่าจะบอกว่ารองรับได้ ก็ต่อเมื่อมีชุดทดสอบที่รันเอง ชุดทดสอบของ Windows ต้องมีคนกดเปิด แล้วรันเองจนจบ ชุดของ v0.9 รันผ่านแล้วบน Windows 11 24H2 ผลได้รับวันที่ 26 ธันวาคม 2026 ส่วน Windows รุ่นอื่นต้องรันในเครื่องรุ่นนั้น
+Our rule is to call a system supported only when there is a test suite for it that runs by itself. Someone has to start the Windows checker, but then it runs to the end by itself. The one for v0.9 passed on Windows 11 24H2, with results received on December 26, 2026. For other versions of Windows it has to be run on a computer with that version.
 
-## Windows รุ่นที่ Microsoft ยังดูแล
+## Windows versions Microsoft still supports
 
-- Windows 11 24H2 ถึง 12 ตุลาคม 2027 (Home และ Pro)
-- Windows 10 หมดการดูแลปกติแล้ว เหลือโครงการอัปเดตความปลอดภัยเพิ่มเติม ซึ่งมีข่าวว่าขยายถึงตุลาคม 2027
+- Windows 11 24H2, until October 12, 2027 (Home and Pro)
+- Windows 10 is past its normal support. What remains is the extended security update program, reported to be extended to October 2027
 
-ที่มา: [รุ่นขั้นต่ำของ Rust](https://doc.rust-lang.org/rustc/platform-support.html), [รุ่นของ Windows 11](https://www.versio.io/en/product-release-end-of-life-eol-microsoft-windows-11.html), [Windows 10](https://www.bleepingcomputer.com/news/microsoft/microsoft-quietly-extends-free-windows-10-esu-support-to-october-2027/amp/)
+Sources: [Rust's minimum versions](https://doc.rust-lang.org/rustc/platform-support.html), [Windows 11 versions](https://www.versio.io/en/product-release-end-of-life-eol-microsoft-windows-11.html), [Windows 10](https://www.bleepingcomputer.com/news/microsoft/microsoft-quietly-extends-free-windows-10-esu-support-to-october-2027/amp/)

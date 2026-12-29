@@ -1,76 +1,76 @@
-# ภาษาที่ใช้ได้
+# Supported language
 
-หลักสำคัญ: อะไรที่ยังไม่รองรับ ตัวแปลจะบอกเป็น error พร้อมบรรทัดและวิธีแก้ ไม่ข้ามไปเงียบ ๆ
-ข้อยกเว้นที่ตัวแปลมองไม่เห็นอยู่[ท้ายหน้านี้](#ต่างจากเบราว์เซอร์ตรงไหน)
+The main rule: if something is not supported, the compiler reports an error with the line and how to fix it. Nothing is skipped silently.
+The exceptions that the compiler cannot see are [at the end of this page](#differences-from-browsers).
 
-เรื่องที่มีหน้าของตัวเอง
+Topics with their own page:
 
-- **หน้าจอ:** [CSS](reference/css.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md)
-- **โค้ด:** [useRef](guide/ref.md), [async และ await](guide/async.md), [งานหนักด้วย Rust](guide/native.md)
-- **ข้อมูล:** [ไฟล์ของแอป](guide/files.md), [ไฟล์ที่ผู้ใช้เลือก](guide/picked-files.md), [อินเทอร์เน็ต](guide/network.md)
-- **อ้างอิง:** [recur.json](reference/recur-json.md), [รหัส error และเพดาน](reference/errors.md), [recur dev](guide/dev.md)
+- **Screen:** [CSS](reference/css.md), [dark mode](guide/dark-mode.md), [images](guide/images.md), [svg icons](guide/icons.md), [very long lists](guide/long-lists.md), [text fields](guide/fields.md), [right-click menus](guide/menus.md), [custom title bars](WINDOW.md)
+- **Code:** [useRef](guide/ref.md), [async and await](guide/async.md), [heavy work in Rust](guide/native.md)
+- **Data:** [the app's files](guide/files.md), [files the user picks](guide/picked-files.md), [the internet](guide/network.md)
+- **Reference:** [recur.json](reference/recur-json.md), [error codes and limits](reference/errors.md), [recur dev](guide/dev.md)
 
-## คอมโพเนนต์
+## Components
 
-- ฟังก์ชันที่ชื่อขึ้นต้นด้วยตัวใหญ่และ return JSX
-- props ต้องบอกชนิด ใส่ `?` กับค่าเริ่มต้นได้ และรับ `children: ReactNode` ได้
-- props ที่ใส่ `?` แล้วไม่มีค่าเริ่มต้น เป็น `undefined` เมื่อไม่ได้ส่งมา ดู [ค่าที่อาจไม่มี](#ค่าที่อาจไม่มี-null-และ-undefined)
-- `useState` ทำงานเหมือน React รวมทั้ง `setX(old => new)` และ state ที่ติดกับ `key`
-- `useEffect` พร้อมฟังก์ชันเก็บกวาดและรายการ `[ ]` ทำงานตามลำดับเดียวกับ React
-- `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
-- `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
-- แยกหลายไฟล์ด้วย `import` / `export` ได้
+- Functions whose name starts with a capital letter and that return JSX
+- Props need types. They can have `?` and default values, and can include `children: ReactNode`.
+- A prop with `?` and no default value is `undefined` when it is not passed. See [values that may be missing](#values-that-may-be-missing-null-and-undefined).
+- `useState` works as in React, including `setX(old => new)` and state that belongs to a `key`.
+- `useEffect`, with its cleanup function and `[ ]` list, runs in the same order as in React.
+- `useRef`, both for keeping values and for pointing at tags, and `useWindow`, which tells you whether the window is maximized or in use
+- `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` with `key`
+- Several files, with `import` / `export`
 
-## แท็ก
+## Tags
 
-- กล่อง: `div p h1 h2 h3 h4 h5 h6 section header footer main nav article aside form`
-- ในบรรทัดข้อความ: `span strong b em i small code label br`
-- ควบคุม: `button input textarea`
-- รูป: `img` และ `svg`
+- Boxes: `div p h1 h2 h3 h4 h5 h6 section header footer main nav article aside form`
+- Within a line of text: `span strong b em i small code label br`
+- Controls: `button input textarea`
+- Images: `img` and `svg`
 
-ข้อความกับแท็กอยู่บรรทัดเดียวกันได้ เช่น `<p>สวัสดี <strong>คุณ</strong> ครับ</p>`
+Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
-## แอตทริบิวต์
+## Attributes
 
-| ใช้กับ | มีอะไร |
+| Used on | What there is |
 |---|---|
-| ทุกแท็ก | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| All tags | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
 | `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
-| กล่องติ๊ก | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
-| `textarea` | เหมือน `input` และมี `rows` |
-| `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` ดู [WINDOW.md](WINDOW.md) |
+| Checkboxes | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| `textarea` | The same as `input`, and `rows` |
+| `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` (see [custom title bars](WINDOW.md)) |
 | `form` | `onSubmit` |
 | `img` | `src`, `alt`, `width`, `height`, `onLoad`, `onError` |
-| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` และเพื่อน, `aria-hidden` |
+| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` and the like, `aria-hidden` |
 
-- `email`, `url`, `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
-- เหตุการณ์มี `preventDefault()` และ `stopPropagation()`
-- `onChange` มี `e.target.value` กับ `e.target.checked`
-- `onKeyDown` มี `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`
+- `email`, `url` and `tel` accept text just like `text`, but do not check that it is well formed.
+- Events have `preventDefault()` and `stopPropagation()`.
+- `onChange` has `e.target.value` and `e.target.checked`.
+- `onKeyDown` has `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`.
 
-## โค้ดในปุ่มและฟังก์ชัน
+## Code in buttons and functions
 
-- ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"` และ `type` / `interface`
-- `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, คำนวณ, เทียบด้วย `===`
-- วนซ้ำ: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
-- เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
-- ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
-- `[...items, x]` และ `{ ...item, done: true }`
-- รายการ: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
-- ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
-- ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
-- เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
-- `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
+- Types: `number`, `string`, `boolean`, `T[]`, `{ ... }`, functions, `"a" | "b"`, and `type` / `interface`
+- `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, arithmetic, comparing with `===`
+- Loops: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
+- Changing variables declared with `let`: `=`, `+=`, `++` and the like
+- Text such as `` `Hello ${name}` ``, and joining with `+`
+- `[...items, x]` and `{ ...item, done: true }`
+- Lists: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
+- Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
+- Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
+- `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string`, `useMemo` และแพ็กเกจ npm
+Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, `useMemo` and npm packages
 
-**รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
+**Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 
-เงื่อนไขใน `if`, `while`, `? :` และ `!` ใช้ข้อความ ตัวเลข หรือค่าที่อาจไม่มีได้เหมือน JavaScript ยกเว้นตัวเลขหน้า `&&` ใน JSX ซึ่ง React จะแสดงเลข 0 ออกมา ให้เขียน `n > 0 && ...`
+Conditions in `if`, `while`, `? :` and `!` can be text, numbers or values that may be missing, as in JavaScript. The exception is a number before `&&` in JSX, where React would show a 0. Write `n > 0 && ...`.
 
-ค่าใน `"a" | "b"` ใช้เป็น string ธรรมดา Recur ไม่ตรวจว่าสะกดตรงกับตัวเลือกไหม แต่ editor ตรวจให้ ดู [ใช้กับ editor](guide/dev.md#ใช้กับ-editor)
+Values in `"a" | "b"` are used as ordinary strings. Recur does not check that the spelling matches one of the choices, but your editor does. See [using an editor](guide/dev.md#using-an-editor).
 
-### ค่าที่อาจไม่มี: null และ undefined
+### Values that may be missing: null and undefined
 
 ```tsx
 type Person = { id: number; name: string; nick?: string; boss: string | null };
@@ -78,41 +78,41 @@ type Person = { id: number; name: string; nick?: string; boss: string | null };
 const [chosen, setChosen] = useState<number | null>(null);
 const person = people.find((p) => p.id === chosen);   // Person | undefined
 
-if (!person) return <p>ยังไม่ได้เลือก</p>;
+if (!person) return <p>Nobody selected</p>;
 return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>;
 ```
 
-- ใช้ได้ใน state, props, ช่องของ `type`, พารามิเตอร์, `useRef`, ไฟล์, เน็ต และคำสั่ง Rust (ฝั่ง Rust ได้ `Option`)
-- **ต้องเช็กก่อนใช้** ด้วย `if`, `? :`, `&&`, `?.` หรือ `??` ถ้าลืม ตัวแปลแจ้ง error ไม่ปล่อยให้แอปล้มตอนใช้จริง
-- `find`, `at` และ `xs[i]` อาจได้ `undefined` เสมอ ถ้าแน่ใจว่ามี เขียน `xs[0]!` ได้
-- `null` กับ `undefined` ต่างกันเหมือน JavaScript และ `== null` เช็กได้ทั้งคู่
+- They work in state, props, fields of a `type`, parameters, `useRef`, files, the network and Rust commands (Rust gets an `Option`).
+- **Check them before use** with `if`, `? :`, `&&`, `?.` or `??`. If you forget, the compiler reports an error instead of letting the app fail while someone uses it.
+- `find`, `at` and `xs[i]` may always give `undefined`. If you are sure the value is there, you can write `xs[0]!`.
+- `null` and `undefined` are different, as in JavaScript, and `== null` checks for both.
 
-## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
+## The Tab key and screen readers
 
-- Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน
-- Enter และ Space กดปุ่มหรือกล่องติ๊กได้
-- โปรแกรมอ่านหน้าจอเห็นหัวข้อ ปุ่ม ช่องกรอก กล่องติ๊ก รูปที่มี `alt` และข้อความใน `aria-live`
-- รายการที่เลื่อนได้และสร้างด้วย `.map()` ถูกบอกเป็นรายการ พร้อมจำนวนแถวและลำดับของแต่ละแถว
-- โปรแกรมอ่านหน้าจอเห็นเฉพาะส่วนที่อยู่ใกล้จอ เพื่อประหยัดแรม แถวไกลจะเห็นเมื่อเลื่อนไปถึง แต่สิ่งที่ Tab เลือกอยู่เห็นเสมอ
-- `tabIndex` ใช้เพิ่มหรือตัดออกจากลำดับ ตัวเลขมากกว่า 0 ไม่ได้จัดลำดับใหม่
+- Tab and Shift+Tab move in the order of the code, skip disabled buttons, and show a line around where you are.
+- Enter and Space press buttons and checkboxes.
+- Screen readers see headings, buttons, fields, checkboxes, images with `alt`, and text in `aria-live`.
+- Lists that scroll and are made with `.map()` are announced as lists, with the number of rows and the position of each row.
+- To save memory, screen readers see only what is near the screen. Rows further away appear when you scroll to them, but whatever Tab has selected is always visible.
+- Use `tabIndex` to add something to the order or take it out. Numbers above 0 do not change the order.
 
-## ต่างจากเบราว์เซอร์ตรงไหน
+## Differences from browsers
 
-- **กล่องที่ขยับด้วย `transform`** หยุดที่จุดเต็มของจอ การขยับช้ามากจึงเห็นเป็นก้าวละ 1 จุด ส่วนรูปใน `<svg>` ขยับได้ละเอียดกว่านั้น
-- **`rotate()`** หมุนเฉพาะรูปใน `<svg>` ถ้าใส่พื้นหลัง ขอบ หรือเงาให้ `<svg>` ส่วนนั้นไม่หมุน
-- **การหมุนและย่อขยาย** ใช้กลางกล่องเป็นจุดหมุนเสมอ
-- **ไล่สีของ `body`** คลุมทั้งหน้าต่างผืนเดียว ส่วนเบราว์เซอร์วาดซ้ำเมื่อเนื้อหาสั้นกว่าหน้าต่าง
-- **`transition` ตอนปรับขนาดหน้าต่าง** ค่าที่เปลี่ยนเพราะ `@media` เปลี่ยนทันที
-- **`position: fixed` ในกล่องที่มี `transform`** ยึดกับหน้าต่าง ส่วนเบราว์เซอร์ยึดกับกล่องนั้น
-- **`position: absolute` ที่เป็นลูกของ grid** ยึดกับทั้งกล่อง ไม่ใช่ช่องที่ระบุด้วย `grid-column` หรือ `grid-row`
-- **`position: absolute` ที่ไม่บอก `top` หรือ `left` และอยู่กลางประโยค** เริ่มที่ต้นบรรทัด ไม่ใช่ต่อท้ายคำ
-- **เลือกข้อความด้วยคีย์บอร์ด** บนหน้ายังไม่ได้ นอกจาก Ctrl+A ใช้เมาส์แทน
-- **ปุ่มและช่องกรอกใช้ฟอนต์ของแอป** ไม่ใช่ฟอนต์ระบบ
-- **ฟอนต์** มี Sarabun ตัวปกติและตัวหนามาให้ ตัวเอียงได้จากการเอนตัวปกติ ตัวอักษรที่ Sarabun ไม่มี เช่น จีน ญี่ปุ่น และ emoji ใช้ฟอนต์ของเครื่องผู้ใช้ หน้าตาจึงต่างกันได้ในแต่ละเครื่อง
-- **ภาษาที่เขียนจากขวาไปซ้าย** ยังไม่รองรับ
-- **รูป** ยังไม่มี gif, ภาพเคลื่อนไหวใน WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` และการส่งรูปขึ้นเซิร์ฟเวอร์ รูปที่ `import` ใช้ได้เฉพาะ PNG กับ JPEG
-- **ตัววาด GPU** ยังวาดรูป svg ไล่สี เงา และ `opacity` ไม่ได้ ถ้าแอปใช้ ตัวแปลจะไม่ยอม build แบบ `--painter gpu`
-- **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน, cookie และการอ่านเนื้อหาของคำตอบที่เป็น error
-- **ไฟล์ของผู้ใช้** เปิดได้ทีละไฟล์ เฉพาะข้อความและรูป ยังเลือกหลายไฟล์ ทั้งโฟลเดอร์ หรือไฟล์ชนิดอื่นไม่ได้
-- **ช่องบรรทัดเดียว** เริ่มช้าเมื่อข้อความยาวเกินราว 10 KB ถ้าต้องการข้อความยาวให้ใช้ `textarea` ซึ่งลองถึง 1 MB แล้วยังเร็ว
-- **`<label>`** ต้องครอบช่องไว้ข้างใน ยังใช้ `htmlFor` ไม่ได้
+- **Boxes moved with `transform`** stop on whole pixels, so very slow movement shows as steps of 1 pixel. Shapes in `<svg>` move more finely than that.
+- **`rotate()`** turns only the shapes in an `<svg>`. If the `<svg>` has a background, border or shadow, those do not turn.
+- **Rotation and scaling** always use the center of the box.
+- **A gradient on `body`** covers the whole window once. Browsers repeat it when the content is shorter than the window.
+- **`transition` while resizing the window:** values that change because of `@media` change at once.
+- **`position: fixed` inside a box with `transform`** is fixed to the window. Browsers fix it to that box.
+- **`position: absolute` for a child of a grid** is placed in the whole box, not in the cell given by `grid-column` or `grid-row`.
+- **`position: absolute` without `top` or `left`, in the middle of a sentence,** starts at the beginning of the line, not after the word.
+- **Selecting text on the page with the keyboard** does not work yet, except Ctrl+A. Use the mouse.
+- **Buttons and fields use the app's font**, not the system font.
+- **Fonts:** Sarabun regular and bold are included. Italics are made by slanting the regular font. Characters that Sarabun does not have, such as Chinese, Japanese and emoji, use the fonts on the user's computer, so they can look different on each one.
+- **Languages written from right to left** are not supported yet.
+- **Images:** not available yet are gif, animated WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` and uploading images to a server. Images you `import` have to be PNG or JPEG.
+- **The GPU painter** cannot draw svg, gradients, shadows or `opacity` yet. If your app uses them, the compiler refuses to build with `--painter gpu`.
+- **`localStorage` and `fetch`** do not exist. Use `saveData` and `fetchJson`. WebSocket, streaming, cookies and reading the contents of an error response are not available yet.
+- **The user's files** can be opened one at a time, and only text and images. Picking several files, whole folders or other kinds of files does not work yet.
+- **Single-line fields** get slow when the text is longer than about 10 KB. For long text use `textarea`, which was still fast with 1 MB in a test.
+- **`<label>`** has to contain its field. `htmlFor` does not work yet.

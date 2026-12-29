@@ -1,150 +1,149 @@
-# ตัวติดตั้งสำหรับ Windows
+# Windows installer
 
 ```sh
 recur installer my-app
 ```
 
-ได้ไฟล์เดียวที่ `my-app/dist/my-app-1.0.0-setup.exe` ส่งให้คนอื่นเปิดได้เลย ทำบน Linux ก็ได้
+You get a single file, `my-app/dist/my-app-1.0.0-setup.exe`, that other people can open. You can also create it on Linux.
 
-ลอง (ด้วย v0.9) บน Windows 11 24H2 จริงแล้วหนึ่งเครื่อง ติดตั้ง อัปเดต ย้อนรุ่น และถอน ผ่าน 22 จาก 22 ข้อ เป็นการรันแบบไม่ถามอะไรและไม่ได้เซ็นชื่อ โดย Smart App Control ปิดอยู่ ผู้ใช้ลองติดตั้งและถอนด้วยมือแล้วติ๊กผ่านด้วย ส่วนที่ยังไม่ได้ลองอยู่ใน [SUPPORT.md](SUPPORT.md)
+It was tried (with v0.9) on one real Windows 11 24H2 computer. Installing, updating, going back a version and uninstalling passed 22 of 22 checks. Those ran without questions and without a signature, with Smart App Control turned off. A user also installed and uninstalled by hand and ticked it off. What has not been tried is in [platform support](SUPPORT.md).
 
-## ต้องมีอะไรใน recur.json
+## What recur.json needs
 
 ```json
 {
-  "title": "สิ่งที่ต้องทำ",
+  "title": "To-do list",
   "id": "com.example.todo",
   "version": "1.0.0",
-  "publisher": "ชื่อคุณหรือบริษัท",
+  "publisher": "Your name or company",
   "icon": "icon.png"
 }
 ```
 
-| ชื่อ | จำเป็น | คืออะไร |
+| Name | Required | What it is |
 |---|---|---|
-| `id` | ใช่ | บอกว่าเป็นแอปเดียวกัน **ห้ามเปลี่ยนหลังแจกแล้ว** ถ้าเปลี่ยน Windows จะเห็นเป็นอีกแอป และแอปจะไม่เห็นข้อมูลเดิม ควรขึ้นต้นด้วยชื่อที่ไม่ซ้ำใคร |
-| `version` | ใช่ | เลข 1 ถึง 4 ตัว คั่นด้วยจุด ต้องเพิ่มทุกครั้งที่ออกรุ่นใหม่ |
-| `publisher` | ควรมี | ชื่อที่ผู้ใช้เห็นตอนติดตั้ง |
-| `icon` | ไม่ | รูป PNG สี่เหลี่ยมจัตุรัส ด้านละ 256 จุดขึ้นไป ถ้าไม่มีจะใช้รูปของ Recur |
+| `id` | Yes | Says that it is the same app. **Do not change it after you share the app.** If you do, Windows sees a different app, and the app does not see its old data. Start it with a name nobody else uses |
+| `version` | Yes | 1 to 4 numbers separated by dots. Increase it for every release |
+| `publisher` | Recommended | The name people see when installing |
+| `icon` | No | A square PNG, at least 256 pixels on each side. Without one, Recur's icon is used |
 
-ชื่อโฟลเดอร์แอปคือชื่อไฟล์โปรแกรม เช่น `my-app.exe`
+The name of the app's folder becomes the name of the program file, such as `my-app.exe`.
 
-## ผู้ใช้เจออะไร
+## What people see
 
-| ตอนไหน | เกิดอะไร |
+| When | What happens |
 |---|---|
-| ติดตั้ง | ถามหนึ่งครั้ง แล้วติดตั้งให้เฉพาะบัญชีนั้น ไม่ขอสิทธิ์ผู้ดูแล มีทางลัดในเมนู Start และมีชื่อใน Settings > Apps > Installed apps |
-| อัปเดต | เปิดตัวติดตั้งรุ่นใหม่ทับได้เลย ข้อมูลในแอปอยู่เหมือนเดิม |
-| แอปเปิดอยู่ | ถามก่อน แล้วปิดแอปแบบเดียวกับกดปุ่ม X แอปจึงบันทึกให้เสร็จก่อน ตัวติดตั้งไม่บังคับปิด |
-| ในเครื่องมีรุ่นใหม่กว่า | เตือนก่อน เพราะรุ่นเก่าอาจเปิดข้อมูลของรุ่นใหม่ไม่ได้ |
-| ถอนการติดตั้ง | เก็บข้อมูลไว้ ถ้าอยากลบด้วย ให้ติ๊กช่องในหน้าต่างนั้น |
+| Installing | It asks once, then installs for that account only, without administrator rights. The app gets a shortcut in the Start menu and an entry in Settings > Apps > Installed apps |
+| Updating | They can open the new installer on top of the old version. The app's data stays as it was |
+| The app is open | It asks first, then closes the app the same way as the X button, so the app finishes saving. The installer never forces it to close |
+| A newer version is installed | It warns first, because the older version may not be able to open the newer version's data |
+| Uninstalling | The data is kept. To delete it too, tick the box in that window |
 
-หน้าต่างเป็นภาษาไทยเมื่อ Windows เป็นภาษาไทย นอกนั้นเป็นภาษาอังกฤษ
+The windows are in Thai when Windows is in Thai, and in English otherwise.
 
-## อะไรอยู่ที่ไหน
+## Where things are
 
-| อะไร | ที่ |
+| What | Where |
 |---|---|
-| โปรแกรมและตัวถอน | `%LOCALAPPDATA%\Programs\<id>` |
-| ข้อมูลของแอป | `%LOCALAPPDATA%\<id>` |
-| ทางลัด | เมนู Start ของบัญชีนั้น ชื่อเดียวกับ `title` |
-| รายการแอป | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<id>` |
+| The program and the uninstaller | `%LOCALAPPDATA%\Programs\<id>` |
+| The app's data | `%LOCALAPPDATA%\<id>` |
+| The shortcut | The Start menu of that account, named after `title` |
+| The entry in the list of apps | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<id>` |
 
-หลังถอนการติดตั้ง ตัวถอนย้ายตัวเองไปที่โฟลเดอร์ `%TEMP%` เพราะโปรแกรมที่กำลังทำงานลบตัวเองไม่ได้ เป็นไฟล์เดียวราว 0.4 MB ลบได้ทุกเมื่อ และตัวติดตั้งของแอป Recur ครั้งถัดไปลบให้
+After uninstalling, the uninstaller moves itself to the `%TEMP%` folder, because a running program cannot delete itself. It is one file of about 0.4 MB that can be deleted at any time. The next Recur installer deletes it.
 
-## ถ้ามีอะไรผิดพลาด
+## If something goes wrong
 
-- ตัวติดตั้งเขียนไฟล์ใหม่ทั้งหมดให้เสร็จก่อน แล้วค่อยสลับ ถ้าดิสก์เต็มหรือไฟล์เสีย รุ่นเดิมยังใช้ได้
-- ถ้าถูกปิดหรือไฟดับกลางคัน ไฟล์แอปเป็นรุ่นเก่าหรือรุ่นใหม่แบบเต็มไฟล์ ไม่ใช่ครึ่ง ๆ เปิดตัวติดตั้งอีกครั้งเพื่อให้เสร็จ
-- ลบเฉพาะไฟล์ที่ตัวเองวาง ถ้ามีไฟล์อื่นในโฟลเดอร์ โฟลเดอร์นั้นยังอยู่
-- ถ้ามีโปรแกรมอื่นใช้ `id` หรือชื่อทางลัดเดียวกัน จะไม่เขียนทับของโปรแกรมนั้น
+- The installer writes all the new files first, and only then swaps them in. If the disk is full or a file is damaged, the old version still works.
+- If it is closed or the power fails halfway, the app's file is either the complete old version or the complete new one, never half of it. Open the installer again to finish.
+- It deletes only the files it put there. If the folder has other files, the folder stays.
+- If another program uses the same `id` or shortcut name, that program's files are not overwritten.
 
-## ติดตั้งแบบไม่ถามอะไร
+## Installing without questions
 
-สำหรับสคริปต์และผู้ดูแลเครื่อง
+For scripts and administrators.
 
-| คำสั่ง | ทำอะไร |
+| Command | What it does |
 |---|---|
-| `setup.exe --silent` | ติดตั้งหรืออัปเดต (ใช้ `/S` ก็ได้) |
-| `--close-app` | ปิดแอปให้ถ้าเปิดอยู่ |
-| `--allow-older` | ยอมให้ลงรุ่นเก่าทับรุ่นใหม่ |
-| `--log <ไฟล์>` | จดว่าทำอะไรไปบ้าง |
-| `--from-app` | แอปใช้ตอนอัปเดตตัวเอง: ไม่ถาม ปิดแอป ติดตั้งเฉพาะเมื่อใหม่กว่า แล้วเปิดแอปให้ ดู [UPDATE.md](UPDATE.md) |
-| `uninstall.exe --silent` | ถอน โดยเก็บข้อมูลไว้ |
-| `uninstall.exe --silent --delete-data` | ถอนและลบข้อมูล |
+| `setup.exe --silent` | Installs or updates (`/S` also works) |
+| `--close-app` | Closes the app if it is open |
+| `--allow-older` | Allows an older version over a newer one |
+| `--log <file>` | Records what was done |
+| `--from-app` | Used by apps that update themselves: asks nothing, closes the app, installs only if newer, then opens the app. See [self-updating](UPDATE.md) |
+| `uninstall.exe --silent` | Uninstalls and keeps the data |
+| `uninstall.exe --silent --delete-data` | Uninstalls and deletes the data |
 
-| รหัสที่ได้ | แปลว่า |
+| Exit code | Meaning |
 |---|---|
-| 0 | เสร็จ |
-| 1 | ผู้ใช้ยกเลิก |
-| 2 | ใส่ตัวเลือกผิด |
-| 3 | แอปเปิดอยู่ |
-| 4 | ในเครื่องมีรุ่นใหม่กว่า |
-| 5 | ทำไม่สำเร็จ |
-| 6 | กำลังติดตั้งหรือถอนแอปนี้อยู่แล้ว |
+| 0 | Done |
+| 1 | The user cancelled |
+| 2 | Wrong options |
+| 3 | The app is open |
+| 4 | A newer version is installed |
+| 5 | It failed |
+| 6 | This app is already being installed or uninstalled |
 
-## เซ็นชื่อโปรแกรม
+## Signing your program
 
-### ไม่เซ็นแล้วเกิดอะไร
+### What happens without a signature
 
-- **คนที่ดาวน์โหลดจะเจอคำเตือน** "Windows protected your PC" ต้องกด More info แล้ว Run anyway เอง และคำเตือนเริ่มนับใหม่ทุกครั้งที่ออกรุ่น
-- **บางเครื่องเปิดไม่ได้เลย** ถ้า Windows 11 เปิด Smart App Control ไว้ โปรแกรมที่ไม่ได้เซ็นและ Microsoft ไม่รู้จักจะถูกบล็อก โดยไม่มีปุ่มให้ข้าม
-- บริษัทบางแห่งตั้งไม่ให้เปิดโปรแกรมที่ไม่ได้เซ็น
+- **People who download it get a warning**, "Windows protected your PC". They have to click More info and then Run anyway themselves, and the warning starts over with every release.
+- **Some computers cannot open it at all.** If Smart App Control is on in Windows 11, programs that are not signed and not known to Microsoft are blocked, with no button to continue.
+- Some companies do not allow programs without a signature.
 
-ไฟล์ตัวอย่างทุกไฟล์ที่มากับ Recur **ยังไม่ได้เซ็น**
+None of the example files that come with Recur are signed.
 
-### เซ็นแล้วได้อะไร
+### What a signature gives you
 
-ผู้ใช้เห็นชื่อผู้พัฒนาที่ตรวจแล้ว และ Smart App Control ยอมให้เปิด แต่**คำเตือนยังไม่หายทันที** ต้องมีคนโหลดไปใช้สักพักก่อน ตั้งแต่ปี 2024 ใบรับรองแบบ EV ก็ไม่ข้ามคำเตือนแล้ว จึงไม่ต้องจ่ายแพงกว่าเพื่อเรื่องนี้
+People see the developer's verified name, and Smart App Control lets the program open. However, **the warning does not go away at once**. People have to download the program for a while first. Since 2024, EV certificates do not skip the warning either, so there is no need to pay more for that.
 
-### ทางเลือก
+### Your options
 
-ราคาและเงื่อนไขมาจากหน้าของ Microsoft ฉบับวันที่ 10 พฤศจิกายน 2026 ควรดูอีกครั้งก่อนซื้อ
+The prices and conditions come from Microsoft's page as of November 10, 2026. Check them again before you buy.
 
-| ทาง | ราคาราว | ใครใช้ได้ |
+| Option | Approximate price | Who can use it |
 |---|---|---|
-| Azure Artifact Signing | 9.99 ดอลลาร์ต่อเดือน | องค์กรในสหรัฐฯ แคนาดา EU และสหราชอาณาจักร บุคคลเฉพาะสหรัฐฯ กับแคนาดา |
-| ใบรับรองแบบ OV | 150 ถึง 300 ดอลลาร์ต่อปี | ทั่วโลก ต้องยืนยันตัวตน และเก็บกุญแจในอุปกรณ์ USB หรือบริการของผู้ออก |
-| ใบรับรองแบบ EV | 400 ดอลลาร์ขึ้นไปต่อปี | ทั่วโลก |
-| Microsoft Store | ดูเงื่อนไขที่ Store | ถ้าส่งเป็น MSIX ทาง Store เซ็นให้ แต่ Recur ยังทำ MSIX ไม่ได้ |
+| Azure Artifact Signing | $9.99 a month | Organizations in the US, Canada, the EU and the UK. Individuals only in the US and Canada |
+| OV certificate | $150 to $300 a year | Worldwide. You have to prove your identity, and keep the key on a USB device or in the issuer's service |
+| EV certificate | $400 or more a year | Worldwide |
+| Microsoft Store | See the Store's conditions | The Store signs MSIX packages for you, but Recur cannot create MSIX yet |
 
-จากตารางนี้ นักพัฒนาหรือบริษัทในไทยที่แจกเองใช้ได้คือ OV หรือ EV ใบที่ออกตั้งแต่ 24 กุมภาพันธ์ 2026 อายุไม่เกิน 459 วัน
+Certificates issued from February 24, 2026 are valid for at most 459 days.
 
-การซื้อใบรับรองและเปิดบัญชีเป็นเรื่องที่คุณตัดสินใจและทำเอง
+Buying a certificate and opening an account is up to you.
 
-### วิธีเซ็นเมื่อมีใบรับรองแล้ว
+### How to sign once you have a certificate
 
-ใส่คำสั่งเซ็นของคุณไว้ใน `--sign` โดยใช้ `{file}` แทนชื่อไฟล์
+Put your signing command in `--sign`, with `{file}` in place of the file name.
 
 ```sh
-recur installer my-app --sign "signtool sign /n \"ชื่อในใบรับรอง\" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 {file}"
+recur installer my-app --sign "signtool sign /n \"Name on the certificate\" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 {file}"
 ```
 
-หรือตั้งเป็นตัวแปร `RECUR_SIGN` จะได้ไม่ต้องพิมพ์ทุกครั้ง
+Or set it as the `RECUR_SIGN` variable, so you do not have to type it every time.
 
-- `signtool` มากับ Windows SDK ปกติอยู่ใต้ `C:\Program Files (x86)\Windows Kits\10\bin\`
-- `/tr` ใส่เวลาที่เซ็นลงไป ลายเซ็นจึงยังใช้ได้หลังใบรับรองหมดอายุ
-- Recur เซ็น 3 ไฟล์ตามลำดับ: ตัวแอป ตัวถอน แล้วจึงตัวติดตั้ง แอปที่ลงในเครื่องผู้ใช้จึงมีลายเซ็นด้วย
-- หลังแต่ละไฟล์ Recur ตรวจว่ามีลายเซ็นจริง ถ้าไม่มีจะหยุด
-- **อย่าใส่รหัสผ่านหรือกุญแจใน `recur.json` หรือในโค้ด**
+- `signtool` comes with the Windows SDK, usually under `C:\Program Files (x86)\Windows Kits\10\bin\`.
+- `/tr` adds the time of signing, so the signature stays valid after the certificate expires.
+- Recur signs three files in order: the app, the uninstaller, and then the installer. The app on the user's computer is therefore signed too.
+- After each file, Recur checks that it really has a signature, and stops if it does not.
+- **Do not put passwords or keys in `recur.json` or in your code.**
 
-ตรวจผล: `signtool verify /pa /v my-app-1.0.0-setup.exe`
+Check the result with `signtool verify /pa /v my-app-1.0.0-setup.exe`.
 
-ขั้นตอนนี้ลองแล้วบน Linux ด้วย `osslsigncode` กับใบรับรองที่ทำขึ้นเองเพื่อทดสอบ ลายเซ็นทั้ง 3 ไฟล์ถูกต้อง **ยังไม่เคยลองกับ `signtool` หรือใบรับรองจริง**
+This was tried on Linux with `osslsigncode` and a certificate made for testing, and the signatures on all three files were correct. **It has never been tried with `signtool` or a real certificate.**
 
-## ยังไม่มี
+## Not available yet
 
-- อัปเดตตัวเองจากอินเทอร์เน็ต ผู้ใช้ต้องเปิดตัวติดตั้งรุ่นใหม่เอง
-- ติดตั้งให้ทุกบัญชีในเครื่อง หรือเลือกโฟลเดอร์เอง
-- ทางลัดบนเดสก์ท็อป และการเปิดไฟล์ด้วยแอปเมื่อดับเบิลคลิก
-- ไฟล์รวมสัญญาอนุญาตของฟอนต์และไลบรารีที่อยู่ในแอป ก่อนแจกจริงควรแนบไปเอง (รายชื่ออยู่ใน `README.md`)
-- MSI, MSIX และตัวติดตั้งแบบ ARM64
-- ตัวติดตั้งของ macOS และ Linux
+- Installing for all accounts on the computer, or choosing the folder
+- Desktop shortcuts, and opening files with the app by double-clicking them
+- A file with the licenses of the fonts and libraries in the app. Add one yourself before you share the app (they are listed in `README.md`)
+- MSI, MSIX and ARM64 installers
+- Installers for macOS and Linux
 
-## ที่มา
+## Sources
 
-- [ตัวเลือกการเซ็นของ Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
-- [คำเตือนของ SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
+- [Microsoft's signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+- [SmartScreen warnings](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 - [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003)
 - [SignTool](https://learn.microsoft.com/en-us/windows/win32/SecCrypto/signtool)
-- [อายุใบรับรอง](https://knowledge.digicert.com/alerts/code-signing-certificates-459-day-validity)
+- [How long certificates are valid](https://knowledge.digicert.com/alerts/code-signing-certificates-459-day-validity)

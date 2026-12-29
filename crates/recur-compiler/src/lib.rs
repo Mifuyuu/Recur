@@ -115,7 +115,7 @@ fn config(dir: &Path) -> Result<Config, Failure> {
             ("screenReader", ..) if v.is_boolean() => c.screen_reader = v == true,
             ("titleBar", Some("system"), _) => c.own_bar = false,
             ("titleBar", Some("custom"), _) => c.own_bar = true,
-            ("titleBar", ..) => return Err(Failure::one(&path, "titleBar ใน recur.json ใช้ค่านี้ไม่ได้", Some("ใช้ \"system\" คือแถบของระบบ หรือ \"custom\" คือวาดเองใน TSX และ CSS ดู docs/WINDOW.md".into()))),
+            ("titleBar", ..) => return Err(Failure::one(&path, "titleBar ใน recur.json ใช้ค่านี้ไม่ได้", Some("ใช้ \"system\" คือแถบของระบบ หรือ \"custom\" คือวาดเองใน TSX และ CSS ดู docs/th/WINDOW.md".into()))),
             ("fileLimit", _, Some(n)) if (0.001..=64.0).contains(&n) => c.file_limit = n as f32,
             ("networkLimit", _, Some(n)) if (0.001..=64.0).contains(&n) => c.network_limit = n as f32,
             ("id", Some(s), _) if recur_native::name::check_id(s) => c.id = s.into(),
@@ -190,7 +190,7 @@ fn update(path: &Path, v: &serde_json::Value) -> Result<Update, Failure> {
         }
     }
     if u.address.is_empty() || u.keys.is_empty() {
-        return bad("update ต้องมี address และ key".into(), "ทำกุญแจด้วยคำสั่ง recur key ชื่อไฟล์ ดู docs/UPDATE.md");
+        return bad("update ต้องมี address และ key".into(), "ทำกุญแจด้วยคำสั่ง recur key ชื่อไฟล์ ดู docs/th/UPDATE.md");
     }
     Ok(u)
 }

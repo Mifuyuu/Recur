@@ -1,22 +1,22 @@
-# แอปอัปเดตตัวเอง
+# Apps that update themselves
 
-แอปหารุ่นใหม่จากเซิร์ฟเวอร์ของคุณ โหลดตัวติดตั้ง ตรวจว่ามาจากคุณจริง แล้วติดตั้งแทนตัวเอง ใช้ได้บน **Windows กับแอปที่ลงด้วยตัวติดตั้งของ Recur** เท่านั้น
+Your app looks for a new version on your server, downloads the installer, checks that it really comes from you, and installs it in place of itself. This works only on **Windows, for apps installed with Recur's installer**.
 
-**ลองแล้วกับเซิร์ฟเวอร์จำลอง ใน Wine และบน Windows 11 24H2 จริง** ผ่าน 20 จาก 20 ข้อทั้งสองที่ บน Windows จริงเป็นเครื่องเดียว รอบเดียว และปิด Smart App Control อยู่ ผู้ใช้กดอัปเดตจากในแอปด้วยมือแล้วติ๊กผ่านด้วย ยังไม่เคยลองกับเซิร์ฟเวอร์จริงบนอินเทอร์เน็ต
+**Tried with a simulated server, in Wine and on real Windows 11 24H2.** Both passed 20 of 20 checks. Real Windows was one computer, one round, with Smart App Control turned off. A user also updated from inside an app by hand and ticked it off. It has never been tried with a real server on the internet.
 
-## ทำครั้งแรก
+## Setting it up
 
-**1. สร้างกุญแจ** นอกโฟลเดอร์โค้ด
+**1. Create a key** outside your code folder.
 
 ```sh
 recur key C:\keys\my-app.key
 ```
 
-- ไฟล์นี้เป็น **กุญแจลับ** ใครได้ไปจะส่งโปรแกรมอะไรก็ได้เข้าเครื่องของผู้ใช้ทุกคน อย่าใส่ใน git และอย่าส่งให้ใคร
-- เก็บสำรองไว้อีกที่ **ถ้าหาย แอปที่แจกไปแล้วจะอัปเดตเองไม่ได้อีก** ผู้ใช้ต้องโหลดตัวติดตั้งเอง
-- คำสั่งพิมพ์กุญแจฝั่งเปิดเผยออกมา ตัวนั้นบอกใครก็ได้
+- This file is your **private key**. Anyone who gets it can send any program to all your users' computers. Do not put it in git, and do not send it to anyone.
+- Keep a backup somewhere else. **If you lose it, the apps you have shared can no longer update themselves**, and people have to download the installer themselves.
+- The command prints the public key. That one is not a secret.
 
-**2. บอกแอปว่ารุ่นใหม่อยู่ที่ไหน** ใน `recur.json`
+**2. Tell the app where new versions are**, in `recur.json`.
 
 ```json
 {
@@ -24,122 +24,122 @@ recur key C:\keys\my-app.key
   "version": "1.0.0",
   "update": {
     "address": "https://example.com/my-app/update.txt",
-    "key": "กุญแจฝั่งเปิดเผย 64 ตัว"
+    "key": "the 64 characters of your public key"
   }
 }
 ```
 
-ไม่ต้องขอสิทธิ์ `network:` เพิ่ม ถ้าเซิร์ฟเวอร์ส่งต่อไปโหลดที่อื่น ให้บอกไว้ด้วย เช่น `"also": ["https://files.example.com"]`
+You do not need a `network:` permission for this. If the server redirects the download elsewhere, declare that too, as in `"also": ["https://files.example.com"]`.
 
-**3. ใส่ปุ่มในแอป**
+**3. Add a button to your app.**
 
 ```tsx
 import { appVersion, checkUpdate, installUpdate } from "recur";
 
 checkUpdate({
-  onDone: (u) => setText(u.available ? `มีรุ่น ${u.version}: ${u.notes}` : "เป็นรุ่นล่าสุดแล้ว"),
+  onDone: (u) => setText(u.available ? `Version ${u.version} is ready: ${u.notes}` : "You have the latest version"),
   onError: (e) => setText(e.message),
 });
 
 installUpdate({
-  onProgress: (part) => setPart(part),       // 0 ถึง 1
+  onProgress: (part) => setPart(part),       // 0 to 1
   onError: (e) => setText(e.message),
 });
 ```
 
-| ชื่อ | คืออะไร |
+| Name | What it is |
 |---|---|
-| `appVersion` | เลขรุ่นของแอปที่เปิดอยู่ |
-| `checkUpdate({ onDone, onError })` | ถามอย่างเดียว ได้ `Update` ที่มี `available`, `version`, `notes` และ `size` (ไบต์) |
-| `installUpdate({ onProgress, onError })` | โหลด ตรวจ แล้วติดตั้ง ถ้าสำเร็จแอปจะปิดและเปิดเป็นรุ่นใหม่ จึงไม่มี `onDone` |
+| `appVersion` | The version of the running app |
+| `checkUpdate({ onDone, onError })` | Only asks. You get an `Update` with `available`, `version`, `notes` and `size` (in bytes) |
+| `installUpdate({ onProgress, onError })` | Downloads, checks and installs. If it works, the app closes and opens as the new version, so there is no `onDone` |
 
-ทั้งสองตัวคืน `Task` สั่ง `cancel()` ได้จนกว่าตัวติดตั้งจะเริ่ม
+Both return a `Task`. You can `cancel()` it until the installer starts.
 
-Recur ไม่ตรวจหรือติดตั้งเองเงียบ ๆ จะถามผู้ใช้ก่อนหรือไม่ แอปของคุณเป็นคนเลือก แนะนำให้ถาม เพราะแอปต้องปิด
+Recur never checks or installs anything silently. Whether to ask the user first is up to your app. We recommend asking, because the app has to close.
 
-ตัวอย่างเต็มอยู่ใน `examples/album` กุญแจในนั้นใช้จริงไม่ได้ เพราะครึ่งที่เป็นความลับถูกทิ้งไปแล้ว ให้ทำของคุณเอง
+There is a complete example in `examples/album`. You cannot really use its key, because the private half was thrown away. Create your own.
 
-## ปล่อยรุ่นใหม่
+## Releasing a new version
 
-1. เพิ่ม `version` ใน `recur.json`
-2. ทำไฟล์
+1. Increase `version` in `recur.json`.
+2. Create the files:
    ```sh
-   recur update my-app --key C:\keys\my-app.key --notes "แก้ปุ่มพิมพ์"
+   recur update my-app --key C:\keys\my-app.key --notes "Fixed the print button"
    ```
-   ได้สองไฟล์ใน `my-app/dist/` คือ `my-app-1.1.0-setup.exe` และ `update.txt`
-3. เอา **ตัวติดตั้งขึ้นเซิร์ฟเวอร์ก่อน** ไว้โฟลเดอร์เดียวกับ `update.txt`
-4. แล้วค่อยเอา `update.txt` ขึ้นทับของเดิม
+   You get two files in `my-app/dist/`: `my-app-1.1.0-setup.exe` and `update.txt`.
+3. **Upload the installer first**, to the same folder as `update.txt`.
+4. Then upload `update.txt` over the old one.
 
-เซิร์ฟเวอร์เป็นที่ฝากไฟล์ธรรมดาก็ได้ ขอแค่เป็น `https` Recur ไม่ได้อัปโหลดอะไรให้
+Any file host works as the server, as long as it uses `https`. Recur does not upload anything for you.
 
-- `--sign` เซ็นชื่อแบบ Windows ใช้ร่วมกันได้ เป็นคนละเรื่องกับกุญแจนี้ ดู [INSTALLER.md](INSTALLER.md)
-- `--setup <ไฟล์>` ใช้ตัวติดตั้งที่ทำและเซ็นไว้แล้วบนเครื่องอื่น ต้องเป็นไฟล์ของรุ่นเดียวกับใน `recur.json`
-- ตั้ง `RECUR_KEY` เป็นที่อยู่ของกุญแจแทน `--key` ได้
+- You can also use `--sign` for a Windows signature. It has nothing to do with this key. See [Windows installer](INSTALLER.md).
+- `--setup <file>` uses an installer that was created and signed on another computer. It has to be the same version as in `recur.json`.
+- You can set `RECUR_KEY` to the location of the key instead of using `--key`.
 
-แอปที่อัปเดตตัวเองมีไลบรารีตรวจลายเซ็นของคนอื่นติดไปด้วย ให้แนบ [LICENSES-update.txt](https://github.com/Mifuyuu/Recur/blob/main/docs/LICENSES-update.txt) ไปกับแอป
+Apps that update themselves include other people's signature-checking libraries. Add [LICENSES-update.txt](https://github.com/Mifuyuu/Recur/blob/main/docs/LICENSES-update.txt) to your app.
 
-## เปลี่ยนกุญแจ
+## Changing the key
 
-1. ทำกุญแจใหม่ แล้วใส่ทั้งคู่ใน `recur.json`: `"key": ["กุญแจเดิม", "กุญแจใหม่"]`
-2. ปล่อยรุ่นนั้นด้วย `--key เดิม.key --key ใหม่.key`
-3. เมื่อผู้ใช้ส่วนใหญ่อัปเดตแล้ว ค่อยเอากุญแจเดิมออก ใครยังใช้รุ่นก่อนหน้านั้นอยู่ ต้องลงใหม่เอง
+1. Create a new key and put both in `recur.json`: `"key": ["old key", "new key"]`.
+2. Release that version with `--key old.key --key new.key`.
+3. When most people have updated, remove the old key. Anyone still on an earlier version has to install the app again themselves.
 
-ถ้ากุญแจลับหลุด ให้ทำขั้นนี้ทันที แต่คนที่ได้กุญแจไปยังส่งไฟล์ให้แอปรุ่นเก่าได้ ถ้าเขาคุมเซิร์ฟเวอร์หรือสายเน็ตของผู้ใช้ด้วย
+If your private key leaks, do this right away. Even then, whoever has the key can still send files to older versions of the app, if they also control the server or the user's connection.
 
-## แอปตรวจอะไรบ้าง
+## What the app checks
 
-| ตรวจ | ถ้าไม่ผ่าน |
+| Check | If it fails |
 |---|---|
-| `update.txt` มีลายเซ็นของกุญแจที่แอปรู้จัก (Ed25519) | `bad_signature` |
-| เป็นของ `id` นี้ | `bad_update` |
-| เลขรุ่นใหม่กว่าที่เปิดอยู่ | `no_update` ไม่ถอยรุ่น ถึงลายเซ็นจะถูก |
-| ตัวติดตั้งมีขนาดและค่า SHA-256 ตรงกับที่เซ็นไว้ ตรวจจากไฟล์ในดิสก์ และล็อกไฟล์ไว้จนเริ่มทำงาน | `bad_update` ลบทิ้ง |
-| ที่อยู่ทุกแห่งเป็น `https` ที่ประกาศไว้ รวมที่ที่ถูกส่งต่อ | `redirected` |
-| ตัวติดตั้งเองตรวจซ้ำว่าใหม่กว่าที่ลงไว้ และไฟล์ข้างในครบ | `install_failed` |
+| `update.txt` is signed with a key the app knows (Ed25519) | `bad_signature` |
+| It belongs to this `id` | `bad_update` |
+| The version is newer than the running one | `no_update`. It never goes back a version, even with a correct signature |
+| The installer's size and SHA-256 match what was signed. This is checked on the file on disk, which stays locked until it starts | `bad_update`, and the file is deleted |
+| Every address is `https` and declared, including redirects | `redirected` |
+| The installer itself checks again that it is newer than what is installed, and that the files inside are complete | `install_failed` |
 
-ไฟล์รูปแบบนี้ อ่านได้ด้วย Notepad
+This is what the file looks like. You can read it in Notepad.
 
 ```text
 recur-update 1
-sig <ลายเซ็น 128 ตัว>
-{"id":"com.example.my-app","version":"1.1.0","file":"my-app-1.1.0-setup.exe","size":1787392,"sha256":"...","notes":"แก้ปุ่มพิมพ์"}
+sig <signature, 128 characters>
+{"id":"com.example.my-app","version":"1.1.0","file":"my-app-1.1.0-setup.exe","size":1787392,"sha256":"...","notes":"Fixed the print button"}
 ```
 
-## กันอะไรได้ และกันอะไรไม่ได้
+## What it protects against, and what it does not
 
-**กันได้**
+**Protected**
 
-- เซิร์ฟเวอร์ถูกยึด หรือมีคนดักสายเน็ต แล้วส่งโปรแกรมอื่นมาแทน
-- ไฟล์ของแอปอื่น หรือไฟล์รุ่นเก่าที่มีช่องโหว่ ถูกส่งกลับมาให้ติดตั้ง
-- ไฟล์เสีย ขาด หรือยาวเกิน
+- Someone who takes over the server, or intercepts the connection, and sends another program instead
+- Files from another app, or old versions with vulnerabilities, sent back for you to install
+- Files that are damaged, cut short or too long
 
-**กันไม่ได้**
+**Not protected**
 
-- **กุญแจลับหลุด** คนที่ได้ไปทำไฟล์ที่แอปเชื่อได้
-- **ถูกกันไม่ให้เห็นรุ่นใหม่** คนที่คุมเซิร์ฟเวอร์ซ่อนรุ่นใหม่ไว้ หรือให้ `update.txt` เก่าได้ แอปจะคิดว่ายังไม่มีอะไรใหม่ และไม่รู้ว่าถูกซ่อน
-- **รุ่นใหม่ที่คุณทำพังเอง** ยังไม่มีการถอยกลับเอง ให้ปล่อยรุ่นที่ใหม่กว่าเพื่อแก้
-- **โปรแกรมร้ายที่ทำงานในบัญชีเดียวกันอยู่แล้ว** มันแก้ไฟล์ของแอปได้โดยไม่ต้องผ่านการอัปเดต
-- **การติดตั้งครั้งแรก** ผู้ใช้ยังต้องเชื่อที่ที่โหลดมา การเซ็นชื่อแบบ Windows ช่วยเรื่องนี้
+- **A leaked private key.** Whoever has it can create files the app trusts.
+- **Being kept from seeing a new version.** Whoever controls the server can hide it, or serve an old `update.txt`. The app thinks there is nothing new, and cannot tell that something was hidden.
+- **A new version that you broke yourself.** There is no automatic way back. Release an even newer version to fix it.
+- **Malware already running in the same account.** It can change the app's files without going through an update.
+- **The first installation.** People still have to trust where they downloaded it. A Windows signature helps with this.
 
-## ถ้าอะไรขาดกลางทาง
+## If something stops halfway
 
-- **สายหลุด ปิดแอป หรือยกเลิกตอนโหลด:** ไม่มีอะไรเปลี่ยน ไฟล์ที่ค้างถูกลบ หรือถูกลบตอนตรวจหาครั้งถัดไป
-- **ดิสก์เต็ม หรือตัวติดตั้งทำไม่สำเร็จ:** ไฟล์รุ่นเดิมถูกใส่กลับ และแอปเดิมเปิดขึ้นมาใหม่
-- **ไฟดับหรือถูกปิดระหว่างติดตั้ง:** ไฟล์แอปเป็นรุ่นเก่าหรือรุ่นใหม่แบบเต็มไฟล์ แต่แอปไม่เปิดเอง ผู้ใช้เปิดจากเมนู Start
-- **ข้อมูลของแอป:** ตัวติดตั้งไม่แตะ แอปบันทึกให้เสร็จก่อนปิดเหมือนกดปุ่ม X
+- **The connection drops, the app closes or the download is cancelled:** nothing changes. The unfinished file is deleted then, or at the next check.
+- **The disk is full, or the installer fails:** the old version's files are put back, and the old app opens again.
+- **The power fails or the installer is closed while installing:** the app's file is either the complete old version or the complete new one, but the app does not open by itself. The user opens it from the Start menu.
+- **The app's data:** the installer does not touch it. The app finishes saving before it closes, as with the X button.
 
-## ผู้ใช้เห็นอะไร
+## What the user sees
 
-กดอัปเดตในแอป แล้วแอปปิดและเปิดใหม่เอง ไม่มีคำถามจากตัวติดตั้ง และไม่ขอสิทธิ์ผู้ดูแล ถ้าใช้เวลานานกว่าครึ่งวินาทีจะเห็นหน้าต่าง "กำลังทำงาน"
+They click update in the app, and the app closes and opens again by itself. The installer asks nothing and does not need administrator rights. If it takes longer than half a second, they see a window saying that it is working.
 
-ถ้าแอปไม่ยอมปิดใน 12 วินาที ตัวติดตั้งถามว่าจะลองอีกครั้งหรือยกเลิก
+If the app does not close within 12 seconds, the installer asks whether to try again or cancel.
 
-**เครื่องที่เปิด Smart App Control** อาจไม่ให้ตัวติดตั้งที่ไม่ได้เซ็นชื่อแบบ Windows ทำงาน แอปจะได้ `blocked` และรุ่นเดิมยังอยู่ ยังไม่ได้ลองบนเครื่องแบบนี้
+**Computers with Smart App Control turned on** may not allow an installer without a Windows signature. The app then gets `blocked`, and the old version stays. This has not been tried on such a computer.
 
-## ยังไม่มี
+## Not available yet
 
-- อัปเดตตัวเองบน Linux และแอปที่คัดลอกมาเปิดโดยไม่ได้ติดตั้ง (ได้ `not_installed`)
-- โหลดเฉพาะส่วนที่เปลี่ยน ตอนนี้โหลดตัวติดตั้งทั้งไฟล์ ราว 1.8 MB
-- โหลดต่อจากที่ค้าง ถ้าสายหลุดต้องเริ่มใหม่
-- ถอยรุ่นเองเมื่อรุ่นใหม่เปิดไม่ได้
-- ทยอยปล่อยให้ผู้ใช้บางส่วนก่อน
+- Self-updating on Linux, and for apps that were copied instead of installed (you get `not_installed`)
+- Downloading only what changed. The whole installer is downloaded, about 1.8 MB
+- Resuming a download. If the connection drops, it starts over
+- Going back by itself when the new version does not open
+- Releasing to some of your users first

@@ -1,76 +1,76 @@
-# รหัส error และเพดาน
+# Error codes and limits
 
-## รหัส error
+## Error codes
 
-`onError` ได้ `CommandError` ที่มี `code` ไว้ให้โค้ดเช็ก และ `message` ภาษาไทยไว้แสดง
+`onError` gets a `CommandError` with a `code` for your code to check, and a `message` you can show. **The `message` is in Thai**, so in an app in another language, write your own text for each `code`.
 
-| `code` | แปลว่า |
+| `code` | Meaning |
 |---|---|
-| `denied` | ไม่ได้ขอสิทธิ์นี้ไว้ |
-| `not_found` | ไม่มีไฟล์นี้ |
-| `bad_name` | ชื่อไฟล์ใช้ไม่ได้ |
-| `damaged` | ไฟล์เสีย และไม่มีชุดก่อนหน้าที่ใช้ได้ |
-| `mismatch` | ข้อมูลไม่ตรงกับชนิดที่บอก |
-| `too_large`, `too_deep` | ใหญ่หรือซ้อนลึกเกินเพดาน |
-| `disk_full` | พื้นที่เต็ม |
-| `in_use` | แอปเปิดอยู่อีกหน้าต่าง |
-| `busy` | คิวเต็ม |
-| `cancelled` | ถูกยกเลิก |
-| `crashed` | โค้ดของคำสั่ง panic |
-| `closing` | แอปกำลังปิด |
-| `changed` | โปรแกรมอื่นแก้ไฟล์ที่เลือกไว้ หรือไฟล์ถูกเปลี่ยนเป็นอย่างอื่น |
-| `not_text`, `not_file` | สิ่งที่เลือกไม่ใช่ข้อความ หรือไม่ใช่ไฟล์ธรรมดา |
-| `no_file` | ยังไม่ได้เลือกไฟล์ |
-| `read_only`, `no_access` | ไฟล์อ่านได้อย่างเดียว หรือระบบไม่ให้เข้าถึง |
-| `dialog_open`, `no_dialog` | หน้าต่างเลือกไฟล์เปิดอยู่แล้ว หรือเปิดไม่ได้ |
-| `unavailable`, `io` | เปิดโฟลเดอร์ หรืออ่านเขียนไม่ได้ |
-| `no_connection` | ต่อเน็ตไม่ได้ หาเซิร์ฟเวอร์ไม่พบ หรือสายหลุดกลางคัน |
-| `timeout` | ไม่ได้คำตอบในเวลาที่ตั้ง |
-| `http` | เซิร์ฟเวอร์ตอบว่าทำให้ไม่ได้ ดูเลขที่ `status` เช่น 404 |
-| `certificate` | ยืนยันตัวตนของเซิร์ฟเวอร์ไม่ได้ |
-| `redirected` | เซิร์ฟเวอร์ส่งต่อไปที่ที่ไม่ได้ประกาศ หรือส่งต่อหลายครั้งเกินไป |
-| `bad_answer` | อ่านคำตอบไม่ได้ |
-| `bad_address`, `bad_header` | ที่อยู่หรือ `headers` ใช้ไม่ได้ |
-| `not_image` | ไม่ใช่รูป JPEG, PNG หรือ WebP หรือไฟล์เสีย |
-| `bad_signature`, `bad_update` | ไฟล์อัปเดตไม่ได้มาจากผู้ทำแอป หรือเสีย หรือเป็นของแอปอื่น |
-| `no_update` | ไม่มีรุ่นที่ใหม่กว่า |
-| `not_installed` | แอปไม่ได้ลงด้วยตัวติดตั้ง จึงอัปเดตเองไม่ได้ |
-| `blocked`, `install_failed` | Windows ไม่ยอมให้ตัวติดตั้งทำงาน หรือติดตั้งไม่สำเร็จ แอปเดิมยังอยู่ |
-| `not_in_dev` | คำสั่ง Rust ใน `native/` ใช้ใน `recur dev` ไม่ได้ ใช้ `recur run` แทน |
+| `denied` | The app did not ask for this permission |
+| `not_found` | There is no such file |
+| `bad_name` | The file name is not allowed |
+| `damaged` | The file is damaged, and there is no usable earlier version |
+| `mismatch` | The data does not match the type you gave |
+| `too_large`, `too_deep` | Larger or more deeply nested than the limit |
+| `disk_full` | The disk is full |
+| `in_use` | The app is open in another window |
+| `busy` | The queue is full |
+| `cancelled` | It was cancelled |
+| `crashed` | The command's code panicked |
+| `closing` | The app is closing |
+| `changed` | Another program changed the picked file, or it was replaced by something else |
+| `not_text`, `not_file` | What was picked is not text, or not an ordinary file |
+| `no_file` | No file has been picked yet |
+| `read_only`, `no_access` | The file is read-only, or the system refuses access |
+| `dialog_open`, `no_dialog` | A file dialog is already open, or it cannot be opened |
+| `unavailable`, `io` | The folder cannot be opened, or reading or writing failed |
+| `no_connection` | No connection, the server was not found, or the connection was lost halfway |
+| `timeout` | No answer within the time you set |
+| `http` | The server said it could not do it. See `status`, for example 404 |
+| `certificate` | The server's identity could not be confirmed |
+| `redirected` | The server redirected to a place you did not declare, or too many times |
+| `bad_answer` | The answer could not be read |
+| `bad_address`, `bad_header` | The address or `headers` are not allowed |
+| `not_image` | Not a JPEG, PNG or WebP image, or the file is damaged |
+| `bad_signature`, `bad_update` | The update file is not from the app's maker, is damaged, or belongs to another app |
+| `no_update` | There is no newer version |
+| `not_installed` | The app was not installed with the installer, so it cannot update itself |
+| `blocked`, `install_failed` | Windows did not let the installer run, or installing failed. The old app is still there |
+| `not_in_dev` | Rust commands in `native/` do not work in `recur dev`. Use `recur run` instead |
 
-คำสั่งของแอปเองใส่รหัสอื่นได้ด้วย `Failure::new("code", "ข้อความ")`
+Your app's own commands can use other codes with `Failure::new("code", "text")`.
 
-## เพดาน
+## Limits
 
-| อะไร | เพดาน | เกินแล้ว |
+| What | Limit | Beyond it |
 |---|---|---|
-| ไฟล์หนึ่งไฟล์ หรือข้อมูลเข้าออกหนึ่งคำสั่ง | 4 MB (ตั้งด้วย `fileLimit`) | `too_large` |
-| ข้อมูลซ้อนกัน | 64 ชั้น | `too_deep` |
-| คำสั่ง native ที่ค้างอยู่ | 64 ทำพร้อมกัน 2 | `busy` |
-| คำสั่งไฟล์ที่ค้างอยู่ | 256 หรือรวม 32 MB ทำทีละคำสั่งตามลำดับ | `busy` |
-| event ที่หน้าจอยังไม่รับ | 64 ต่องาน | `job.send` รอ |
-| รายชื่อไฟล์ | 1,000 ชื่อ | `too_large` |
-| คำตอบจากเน็ตหนึ่งครั้ง หลังคลายการบีบอัด | 4 MB (ตั้งด้วย `networkLimit` สูงสุด 64) | `too_large` |
-| คำขอเน็ตที่ค้างอยู่ | 64 ทำพร้อมกัน 4 | `busy` |
-| เวลาของหนึ่งคำขอ | 30 วินาที (ตั้งด้วย `timeout` สูงสุด 10 นาที) เริ่มต่อสายไม่เกิน 10 วินาที | `timeout` |
-| รูปจากข้างนอกหนึ่งไฟล์ | 32 MB, ด้านละ 30,000 จุด, รวม 120 ล้านจุด | `too_large` |
-| แรมตอนคลี่รูปหนึ่งรูป (ในโปรแกรมแยก) | 64 MB WebP ต้องคลี่ทั้งรูป ลองแล้ว 12 ล้านจุดได้ 20 ล้านจุดไม่ได้ ส่วน JPEG ลองถึง 81 ล้านจุด | `not_image` |
-| ตัวติดตั้งที่ใช้อัปเดต | 512 MB | `bad_update` |
+| One file, or the data in or out of one command | 4 MB (set with `fileLimit`) | `too_large` |
+| Nested data | 64 levels | `too_deep` |
+| Unfinished native commands | 64, with 2 running at a time | `busy` |
+| Unfinished file commands | 256, or 32 MB in total. They run one by one, in order | `busy` |
+| Events the screen has not received yet | 64 for each task | `job.send` waits |
+| File names in a list | 1,000 | `too_large` |
+| One answer from the network, after decompression | 4 MB (set with `networkLimit`, up to 64) | `too_large` |
+| Unfinished network requests | 64, with 4 running at a time | `busy` |
+| Time for one request | 30 seconds (set with `timeout`, up to 10 minutes), with at most 10 seconds to connect | `timeout` |
+| One image file from outside | 32 MB, 30,000 pixels on each side, 120 million pixels in total | `too_large` |
+| Memory for decoding one image (in the separate program) | 64 MB. WebP has to be decoded whole: 12 million pixels worked in a test and 20 million did not. JPEG was tested up to 81 million pixels | `not_image` |
+| An installer used for updating | 512 MB | `bad_update` |
 
-จำนวนไฟล์และพื้นที่รวมของแอปยังไม่มีเพดาน
+There is no limit yet on the number of files or the total space an app uses.
 
-## ตอนปิดแอป
+## When the app closes
 
-1. ถ้ากำลังบันทึกอยู่ หน้าต่างรอให้เสร็จก่อน ไม่เกิน 5 วินาที
-2. ถ้าบันทึกพลาดระหว่างนั้น หรือเพิ่งพลาดไปไม่ถึง 1.5 วินาที หน้าต่างยังอยู่ให้เห็นข้อความ กดปิดอีกครั้งคือปิดเลย
-3. ฟังก์ชันเก็บกวาดของ `useEffect` ทำงาน และสั่งบันทึกครั้งสุดท้ายได้ (ต่างจากเบราว์เซอร์)
-4. งาน native ถูกสั่งหยุด รอไม่เกิน 2 วินาที แล้วโปรแกรมจบ
+1. If something is being saved, the window waits for it to finish, for up to 5 seconds.
+2. If saving fails during that time, or failed less than 1.5 seconds ago, the window stays so that the message can be seen. Closing it again closes it for good.
+3. The cleanup functions of `useEffect` run, and can save one last time (unlike in browsers).
+4. Native work is told to stop. The program waits up to 2 seconds and then ends.
 
-## log
+## Log
 
-- อยู่ที่โฟลเดอร์ `logs` ของแอป ไม่เกินราว 512 KB และมีเฉพาะแอปที่มี `id`
-- จดการปฏิเสธสิทธิ์ การอ่านเขียนที่พลาด และ `console.log`, `warn`, `error`
-- ไม่จดชื่อไฟล์ เนื้อหา หรือที่อยู่ของโฟลเดอร์
-- ใน `console.log` คำที่เขียนไว้ในโค้ดแสดงตามจริง ข้อความอื่นกลายเป็น `[ซ่อน 10 ตัวอักษร]` และตัวเลขตั้งแต่หนึ่งล้านถูกซ่อน เพราะอาจเป็นเบอร์โทรหรือเลขบัตร
-- ในหน้าต่างคำสั่งตอนพัฒนา เห็นข้อความเต็ม
-- โค้ด Rust ใน `native/` ที่เขียน log เอง Recur ไม่ได้กรองให้
+- It is in the app's `logs` folder, takes up to about 512 KB, and exists only for apps with an `id`.
+- It records refused permissions, failed reads and writes, and `console.log`, `warn` and `error`.
+- It does not record file names, contents or folder locations.
+- In `console.log`, words written in your code appear as they are. Other text becomes `[ซ่อน 10 ตัวอักษร]` ("10 characters hidden"), and numbers of a million or more are hidden, because they may be phone or card numbers.
+- In the terminal during development, you see the full text.
+- Recur does not filter what Rust code in `native/` logs by itself.

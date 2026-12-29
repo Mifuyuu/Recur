@@ -38,7 +38,7 @@ Recur is a framework for building desktop apps. You write the interface in React
 > [!NOTE]
 > Recur has not reached 1.0, and it supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. The full list, including the exceptions the compiler cannot detect, is in [docs/LANGUAGE.md](docs/LANGUAGE.md).
 >
-> The detailed documentation and the messages from the `recur` command are currently in Thai.
+> The messages from the `recur` command are currently in Thai.
 
 ## Getting started
 
@@ -182,9 +182,9 @@ Data is stored as plain text and is not encrypted. Other programs running under 
 
 ## Documentation
 
-**Website: <https://mifuyuu.github.io/Recur/>** (in Thai) has a five-part tutorial that builds an app from an empty window to an installer.
+**Website: <https://mifuyuu.github.io/Recur/>** has a five-part tutorial that builds an app from an empty window to an installer.
 
-The same pages are in `docs/`. To see them on your computer, run `npm install` and `npm run dev` in that folder.
+The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them on your computer, run `npm install` and `npm run dev` in that folder.
 
 | Document | Contents |
 |---|---|
@@ -193,8 +193,8 @@ The same pages are in `docs/`. To see them on your computer, run `npm install` a
 | [INSTALLER.md](docs/INSTALLER.md) | Installers and code signing |
 | [UPDATE.md](docs/UPDATE.md) | Self-updating and keys |
 | [SUPPORT.md](docs/SUPPORT.md) | Supported platforms, with evidence |
-| [MEMORY.md](docs/MEMORY.md) | Memory and CPU measurements |
-| [PLAN.md](docs/PLAN.md) | Plan and progress |
+| [MEMORY.md](docs/MEMORY.md) | Memory and CPU measurements. The full record is in Thai |
+| [PLAN.md](docs/PLAN.md) | Plan and progress, in Thai |
 
 ## Repository layout
 

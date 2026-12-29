@@ -1,14 +1,18 @@
-# เริ่มใช้งาน
+# Getting started
 
-Recur แปลงโค้ด `.tsx` กับ `.css` ที่เขียนแบบ React เป็นโปรแกรมเดสก์ท็อปไฟล์เดียว ไม่มีเบราว์เซอร์และไม่มีตัวรัน JavaScript อยู่ข้างใน
+Recur compiles React-style `.tsx` and `.css` files into a single desktop program. There is no browser and no JavaScript engine inside.
 
-::: warning Recur ยังไม่ถึงรุ่น 1.0
-ใช้ได้บน Windows 11 และ Linux (X11) รองรับ React กับ CSS เพียงบางส่วน ถ้าใช้สิ่งที่ยังไม่รองรับ ตัวแปลจะแจ้ง error พร้อมบรรทัดและวิธีแก้ ดู [ระบบที่รองรับ](SUPPORT.md)
+::: warning Recur has not reached 1.0
+It runs on Windows 11 and Linux (X11), and supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. See [platform support](SUPPORT.md).
 :::
 
-## ติดตั้ง
+::: tip Messages are in Thai
+The `recur` command prints its messages in Thai for now. Each error also shows the file, the line and the code it is about, so you can still find the spot.
+:::
 
-ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป และ [Git](https://git-scm.com) บน Windows ตัวติดตั้ง Rust จะบอกเองถ้าต้องลง Visual Studio Build Tools เพิ่ม
+## Install
+
+You need [Rust](https://rustup.rs) 1.97 or later and [Git](https://git-scm.com). On Windows, the Rust installer tells you if you also need the Visual Studio Build Tools.
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -16,41 +20,41 @@ cd Recur
 cargo install --path crates/recur-cli
 ```
 
-บน Linux ต้องมี `libxkbcommon-x11` ด้วย และถ้าแอปเปิดไฟล์ของผู้ใช้ ต้องมี `zenity` หรือ `kdialog`
+On Linux you also need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
 
-::: tip อย่าลบหรือย้ายโฟลเดอร์ Recur
-คำสั่ง `recur` ใช้โค้ดในโฟลเดอร์นี้ตอน build ถ้าย้าย ให้ตั้งตัวแปร `RECUR_HOME` ชี้ไปที่ใหม่
+::: tip Keep the Recur folder where it is
+The `recur` command uses the code in this folder when it builds. If you move the folder, set the `RECUR_HOME` variable to its new location.
 :::
 
-## สร้างแอปแรก
+## Create your first app
 
 ```sh
 recur new my-app
 recur dev my-app
 ```
 
-หน้าต่างแอปเปิดขึ้นมา ปล่อยค้างไว้ แล้วเปิด `my-app/src/App.tsx` ในโปรแกรมแก้โค้ด เปลี่ยนคำว่า `สวัสดี` เป็นอย่างอื่น แล้วบันทึก หน้าต่างเปลี่ยนตามทันที
+The app window opens. Leave it open, then open `my-app/src/App.tsx` in your code editor. Change the text inside `<h1>` and save. The window updates right away.
 
-## ในโฟลเดอร์มีอะไร
+## What is in the folder
 
-| ไฟล์ | คืออะไร |
+| File | What it is |
 |---|---|
-| `src/App.tsx` | หน้าจอหลัก |
-| `src/app.css` | หน้าตา |
-| `recur.json` | ชื่อ ขนาดหน้าต่าง และสิทธิ์ของแอป |
-| `tsconfig.json`, `recur.d.ts` | ให้ VS Code เติมชื่อและขีดเส้นใต้ชนิดที่ผิด ไม่ติดไปในแอป |
+| `src/App.tsx` | The main screen |
+| `src/app.css` | How it looks |
+| `recur.json` | The app's name, window size and permissions |
+| `tsconfig.json`, `recur.d.ts` | Let VS Code complete names and underline wrong types. Not included in the app |
 
-## คำสั่งที่ใช้บ่อย
+## Everyday commands
 
-| คำสั่ง | ทำอะไร |
+| Command | What it does |
 |---|---|
-| `recur dev my-app` | เปิดแอป แก้แล้วเห็นผลทันที |
-| `recur check my-app` | ตรวจโค้ดอย่างเดียว |
-| `recur run my-app` | build แล้วเปิด |
-| `recur build my-app` | สร้างโปรแกรมใน `my-app/dist/` |
-| `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
+| `recur dev my-app` | Opens the app and shows your edits right away |
+| `recur check my-app` | Only checks the code |
+| `recur run my-app` | Builds the app and opens it |
+| `recur build my-app` | Creates the program in `my-app/dist/` |
+| `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
 
-## ไปต่อ
+## Next steps
 
-- ยังไม่เคยทำแอปด้วย Recur: [บทเรียน ทำแอปรายจ่าย](tutorial/1-screen.md)
-- เขียน React เป็นแล้ว: [มาจาก React](from-react.md)
+- New to Recur: [build an expense tracker](tutorial/1-screen.md)
+- Already know React: [coming from React](from-react.md)

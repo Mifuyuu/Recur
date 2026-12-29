@@ -382,7 +382,7 @@ impl<'a> Compiler<'a> {
         (self.native.update, self.native.network) = (true, true);
         let head = Span::new(c.span.start, c.callee.span().end);
         if !self.native.has_update {
-            self.report(head, format!("{name} ต้องมี update ใน recur.json"), Some("เช่น \"update\": { \"address\": \"https://example.com/my-app/update.txt\", \"key\": \"...\" } วิธีทำกุญแจอยู่ใน docs/UPDATE.md".into()));
+            self.report(head, format!("{name} ต้องมี update ใน recur.json"), Some("เช่น \"update\": { \"address\": \"https://example.com/my-app/update.txt\", \"key\": \"...\" } วิธีทำกุญแจอยู่ใน docs/th/UPDATE.md".into()));
         }
         let check = name == "checkUpdate";
         let usage = if check { "checkUpdate({ onDone: (update) => ..., onError: (e) => ... })" } else { "installUpdate({ onProgress: (part) => ..., onError: (e) => ... })" };
@@ -883,7 +883,7 @@ impl<'a> Compiler<'a> {
         }
         if self.native.has_update && !self.native.update {
             let file = self.native.config.clone();
-            self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: "มี update ใน recur.json แต่แอปไม่ได้เรียก checkUpdate หรือ installUpdate".into(), hint: Some("ผู้ใช้จะไม่ได้รุ่นใหม่เอง ดูตัวอย่างใน docs/UPDATE.md".into()) });
+            self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: "มี update ใน recur.json แต่แอปไม่ได้เรียก checkUpdate หรือ installUpdate".into(), hint: Some("ผู้ใช้จะไม่ได้รุ่นใหม่เอง ดูตัวอย่างใน docs/th/UPDATE.md".into()) });
         }
         for p in self.native.permissions.clone() {
             if !self.native.used.contains(&p) {

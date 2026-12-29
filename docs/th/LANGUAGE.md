@@ -1,0 +1,118 @@
+# ภาษาที่ใช้ได้
+
+หลักสำคัญ: อะไรที่ยังไม่รองรับ ตัวแปลจะบอกเป็น error พร้อมบรรทัดและวิธีแก้ ไม่ข้ามไปเงียบ ๆ
+ข้อยกเว้นที่ตัวแปลมองไม่เห็นอยู่[ท้ายหน้านี้](#ต่างจากเบราว์เซอร์ตรงไหน)
+
+เรื่องที่มีหน้าของตัวเอง
+
+- **หน้าจอ:** [CSS](reference/css.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md)
+- **โค้ด:** [useRef](guide/ref.md), [async และ await](guide/async.md), [งานหนักด้วย Rust](guide/native.md)
+- **ข้อมูล:** [ไฟล์ของแอป](guide/files.md), [ไฟล์ที่ผู้ใช้เลือก](guide/picked-files.md), [อินเทอร์เน็ต](guide/network.md)
+- **อ้างอิง:** [recur.json](reference/recur-json.md), [รหัส error และเพดาน](reference/errors.md), [recur dev](guide/dev.md)
+
+## คอมโพเนนต์
+
+- ฟังก์ชันที่ชื่อขึ้นต้นด้วยตัวใหญ่และ return JSX
+- props ต้องบอกชนิด ใส่ `?` กับค่าเริ่มต้นได้ และรับ `children: ReactNode` ได้
+- props ที่ใส่ `?` แล้วไม่มีค่าเริ่มต้น เป็น `undefined` เมื่อไม่ได้ส่งมา ดู [ค่าที่อาจไม่มี](#ค่าที่อาจไม่มี-null-และ-undefined)
+- `useState` ทำงานเหมือน React รวมทั้ง `setX(old => new)` และ state ที่ติดกับ `key`
+- `useEffect` พร้อมฟังก์ชันเก็บกวาดและรายการ `[ ]` ทำงานตามลำดับเดียวกับ React
+- `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
+- `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
+- แยกหลายไฟล์ด้วย `import` / `export` ได้
+
+## แท็ก
+
+- กล่อง: `div p h1 h2 h3 h4 h5 h6 section header footer main nav article aside form`
+- ในบรรทัดข้อความ: `span strong b em i small code label br`
+- ควบคุม: `button input textarea`
+- รูป: `img` และ `svg`
+
+ข้อความกับแท็กอยู่บรรทัดเดียวกันได้ เช่น `<p>สวัสดี <strong>คุณ</strong> ครับ</p>`
+
+## แอตทริบิวต์
+
+| ใช้กับ | มีอะไร |
+|---|---|
+| ทุกแท็ก | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
+| กล่องติ๊ก | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| `textarea` | เหมือน `input` และมี `rows` |
+| `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` ดู [WINDOW.md](WINDOW.md) |
+| `form` | `onSubmit` |
+| `img` | `src`, `alt`, `width`, `height`, `onLoad`, `onError` |
+| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` และเพื่อน, `aria-hidden` |
+
+- `email`, `url`, `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
+- เหตุการณ์มี `preventDefault()` และ `stopPropagation()`
+- `onChange` มี `e.target.value` กับ `e.target.checked`
+- `onKeyDown` มี `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`
+
+## โค้ดในปุ่มและฟังก์ชัน
+
+- ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"` และ `type` / `interface`
+- `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, คำนวณ, เทียบด้วย `===`
+- วนซ้ำ: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
+- เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
+- ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
+- `[...items, x]` และ `{ ...item, done: true }`
+- รายการ: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
+- ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
+- เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
+- `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
+
+ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string`, `useMemo` และแพ็กเกจ npm
+
+**รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
+
+เงื่อนไขใน `if`, `while`, `? :` และ `!` ใช้ข้อความ ตัวเลข หรือค่าที่อาจไม่มีได้เหมือน JavaScript ยกเว้นตัวเลขหน้า `&&` ใน JSX ซึ่ง React จะแสดงเลข 0 ออกมา ให้เขียน `n > 0 && ...`
+
+ค่าใน `"a" | "b"` ใช้เป็น string ธรรมดา Recur ไม่ตรวจว่าสะกดตรงกับตัวเลือกไหม แต่ editor ตรวจให้ ดู [ใช้กับ editor](guide/dev.md#ใช้กับ-editor)
+
+### ค่าที่อาจไม่มี: null และ undefined
+
+```tsx
+type Person = { id: number; name: string; nick?: string; boss: string | null };
+
+const [chosen, setChosen] = useState<number | null>(null);
+const person = people.find((p) => p.id === chosen);   // Person | undefined
+
+if (!person) return <p>ยังไม่ได้เลือก</p>;
+return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>;
+```
+
+- ใช้ได้ใน state, props, ช่องของ `type`, พารามิเตอร์, `useRef`, ไฟล์, เน็ต และคำสั่ง Rust (ฝั่ง Rust ได้ `Option`)
+- **ต้องเช็กก่อนใช้** ด้วย `if`, `? :`, `&&`, `?.` หรือ `??` ถ้าลืม ตัวแปลแจ้ง error ไม่ปล่อยให้แอปล้มตอนใช้จริง
+- `find`, `at` และ `xs[i]` อาจได้ `undefined` เสมอ ถ้าแน่ใจว่ามี เขียน `xs[0]!` ได้
+- `null` กับ `undefined` ต่างกันเหมือน JavaScript และ `== null` เช็กได้ทั้งคู่
+
+## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
+
+- Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน
+- Enter และ Space กดปุ่มหรือกล่องติ๊กได้
+- โปรแกรมอ่านหน้าจอเห็นหัวข้อ ปุ่ม ช่องกรอก กล่องติ๊ก รูปที่มี `alt` และข้อความใน `aria-live`
+- รายการที่เลื่อนได้และสร้างด้วย `.map()` ถูกบอกเป็นรายการ พร้อมจำนวนแถวและลำดับของแต่ละแถว
+- โปรแกรมอ่านหน้าจอเห็นเฉพาะส่วนที่อยู่ใกล้จอ เพื่อประหยัดแรม แถวไกลจะเห็นเมื่อเลื่อนไปถึง แต่สิ่งที่ Tab เลือกอยู่เห็นเสมอ
+- `tabIndex` ใช้เพิ่มหรือตัดออกจากลำดับ ตัวเลขมากกว่า 0 ไม่ได้จัดลำดับใหม่
+
+## ต่างจากเบราว์เซอร์ตรงไหน
+
+- **กล่องที่ขยับด้วย `transform`** หยุดที่จุดเต็มของจอ การขยับช้ามากจึงเห็นเป็นก้าวละ 1 จุด ส่วนรูปใน `<svg>` ขยับได้ละเอียดกว่านั้น
+- **`rotate()`** หมุนเฉพาะรูปใน `<svg>` ถ้าใส่พื้นหลัง ขอบ หรือเงาให้ `<svg>` ส่วนนั้นไม่หมุน
+- **การหมุนและย่อขยาย** ใช้กลางกล่องเป็นจุดหมุนเสมอ
+- **ไล่สีของ `body`** คลุมทั้งหน้าต่างผืนเดียว ส่วนเบราว์เซอร์วาดซ้ำเมื่อเนื้อหาสั้นกว่าหน้าต่าง
+- **`transition` ตอนปรับขนาดหน้าต่าง** ค่าที่เปลี่ยนเพราะ `@media` เปลี่ยนทันที
+- **`position: fixed` ในกล่องที่มี `transform`** ยึดกับหน้าต่าง ส่วนเบราว์เซอร์ยึดกับกล่องนั้น
+- **`position: absolute` ที่เป็นลูกของ grid** ยึดกับทั้งกล่อง ไม่ใช่ช่องที่ระบุด้วย `grid-column` หรือ `grid-row`
+- **`position: absolute` ที่ไม่บอก `top` หรือ `left` และอยู่กลางประโยค** เริ่มที่ต้นบรรทัด ไม่ใช่ต่อท้ายคำ
+- **เลือกข้อความด้วยคีย์บอร์ด** บนหน้ายังไม่ได้ นอกจาก Ctrl+A ใช้เมาส์แทน
+- **ปุ่มและช่องกรอกใช้ฟอนต์ของแอป** ไม่ใช่ฟอนต์ระบบ
+- **ฟอนต์** มี Sarabun ตัวปกติและตัวหนามาให้ ตัวเอียงได้จากการเอนตัวปกติ ตัวอักษรที่ Sarabun ไม่มี เช่น จีน ญี่ปุ่น และ emoji ใช้ฟอนต์ของเครื่องผู้ใช้ หน้าตาจึงต่างกันได้ในแต่ละเครื่อง
+- **ภาษาที่เขียนจากขวาไปซ้าย** ยังไม่รองรับ
+- **รูป** ยังไม่มี gif, ภาพเคลื่อนไหวใน WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` และการส่งรูปขึ้นเซิร์ฟเวอร์ รูปที่ `import` ใช้ได้เฉพาะ PNG กับ JPEG
+- **ตัววาด GPU** ยังวาดรูป svg ไล่สี เงา และ `opacity` ไม่ได้ ถ้าแอปใช้ ตัวแปลจะไม่ยอม build แบบ `--painter gpu`
+- **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน, cookie และการอ่านเนื้อหาของคำตอบที่เป็น error
+- **ไฟล์ของผู้ใช้** เปิดได้ทีละไฟล์ เฉพาะข้อความและรูป ยังเลือกหลายไฟล์ ทั้งโฟลเดอร์ หรือไฟล์ชนิดอื่นไม่ได้
+- **ช่องบรรทัดเดียว** เริ่มช้าเมื่อข้อความยาวเกินราว 10 KB ถ้าต้องการข้อความยาวให้ใช้ `textarea` ซึ่งลองถึง 1 MB แล้วยังเร็ว
+- **`<label>`** ต้องครอบช่องไว้ข้างใน ยังใช้ `htmlFor` ไม่ได้

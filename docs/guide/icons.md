@@ -1,6 +1,6 @@
-# ไอคอน svg
+# svg icons
 
-เขียนรูปทรงใน `.tsx` ได้เลย หรือ import ไฟล์ `.svg`
+Write shapes right in your `.tsx`, or import an `.svg` file.
 
 ```tsx
 import logo from "./logo.svg";
@@ -9,25 +9,25 @@ import logo from "./logo.svg";
   <path d="M3 6h18M3 12h18M3 18h18" />
 </svg>
 
-<img src={logo} alt="โลโก้ร้าน" width={48} />
+<img src={logo} alt="Shop logo" width={48} />
 ```
 
-- รูปทรง: `path circle ellipse rect line polyline polygon` และจัดกลุ่มด้วย `g`
-- สีพื้นและเส้น: `fill`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`, `fill-opacity`, `stroke-opacity`, `opacity`
-- `transform` ใน svg: `translate scale rotate matrix skewX skewY`
-- ใน `.tsx` เขียนได้ทั้ง `strokeWidth` และ `stroke-width`
-- คมทุกขนาดหน้าจอ และไม่กินเพดานแรมของรูป เพราะวาดจากรูปทรงตรง ๆ
-- ไอคอนที่ซ้ำกันหลายที่ อยู่ในโปรแกรมชุดเดียว
+- Shapes: `path circle ellipse rect line polyline polygon`, grouped with `g`
+- Fill and stroke: `fill`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`, `fill-opacity`, `stroke-opacity`, `opacity`
+- `transform` in svg: `translate scale rotate matrix skewX skewY`
+- In `.tsx` you can write either `strokeWidth` or `stroke-width`.
+- Icons are sharp at every screen scale and do not count toward the image memory limit, because they are drawn directly from their shapes.
+- An icon that you use in many places is in the program only once.
 
-**เปลี่ยนสี:** เขียน `fill` หรือ `stroke` เป็น `currentColor` แล้วตั้ง `color` ใน CSS ให้ `<svg>` ใช้กับ `:hover` และ `transition` ได้ ส่วน `<img>` เปลี่ยนสีข้างในไม่ได้ เหมือนเบราว์เซอร์
+**Changing the color:** set `fill` or `stroke` to `currentColor`, then set `color` on the `<svg>` in CSS. This works with `:hover` and `transition`. As in browsers, you cannot change the colors inside an `<img>`.
 
-**ให้โปรแกรมอ่านหน้าจออ่าน:** ใส่ `aria-label` หรือ `<title>` ถ้าไม่ใส่ ไอคอนจะถูกข้าม
+**Screen readers:** add `aria-label` or `<title>`. Without one, the icon is skipped.
 
-**ยังไม่ได้** (ตัวแปลแจ้ง error ทุกข้อ)
+**Not yet** (the compiler reports an error for each)
 
 - `linearGradient`, `url(#...)`, `text`, `image`, `use`, `mask`, `clipPath`, `filter`, `<animate>`
-- รูปทรงที่เปลี่ยนตาม state ให้ใช้ `<svg>` คนละรูปแล้วเลือกด้วยเงื่อนไข ส่วน `width` กับ `height` เปลี่ยนได้
-- `className` หรือ `onClick` กับรูปทรงข้างใน ให้ใส่ที่ `<svg>`
-- `opacity` กับกลุ่มที่มีหลายรูปทรง หรือรูปทรงที่มีทั้งพื้นและเส้น ให้ใช้ `opacity` ใน CSS ของ `<svg>`
-- เส้นของรูปทรงที่ถูกยืดด้านเดียว และ `preserveAspectRatio` แบบอื่น
-- `width="100%"` ให้ตั้งใน CSS
+- Shapes that change with state. Use separate `<svg>` tags and choose one with a condition. `width` and `height` can change.
+- `className` or `onClick` on the shapes inside. Put them on the `<svg>`.
+- `opacity` on a group with several shapes, or on a shape with both fill and stroke. Use `opacity` on the `<svg>` in CSS.
+- Strokes on shapes that are stretched in one direction, and other values of `preserveAspectRatio`
+- `width="100%"`. Set it in CSS.

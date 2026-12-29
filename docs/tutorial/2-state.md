@@ -1,10 +1,10 @@
-# 2. รับสิ่งที่พิมพ์
+# 2. Read what is typed
 
-ตอนนี้จะให้แอปอ่านช่องกรอก และรวมยอดเมื่อกดเพิ่ม
+In this part the app reads the fields and adds to the total when you click Add.
 
-![แอปที่พิมพ์กาแฟ 45 ค้างไว้ และหัวข้อบอกยอด 50 บาท](./2.png)
+![The app with Coffee and 4 typed in, and a heading that shows a total of $9](./2.png)
 
-แทนที่ทั้งไฟล์ `src/App.tsx`
+Replace all of `src/App.tsx`:
 
 ```tsx
 import { useState } from "recur";
@@ -27,18 +27,18 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1>รายจ่ายวันนี้ {total} บาท</h1>
+      <h1>Spent today: ${total}</h1>
       <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input placeholder="ซื้ออะไร" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <input placeholder="กี่บาท" value={price} onChange={(e) => setPrice(e.target.value)} />
-        <button disabled={!ready}>เพิ่ม</button>
+        <input placeholder="What did you buy?" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input placeholder="How much?" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <button disabled={!ready}>Add</button>
       </form>
     </div>
   );
 }
 ```
 
-เติมท้ายไฟล์ `src/app.css`
+Add this to the end of `src/app.css`:
 
 ```css
 .add button:disabled {
@@ -46,20 +46,20 @@ export default function App() {
 }
 ```
 
-## useState คือความจำของหน้าจอ
+## useState is the screen's memory
 
 ```tsx
 const [name, setName] = useState("");
 ```
 
-`name` คือค่าตอนนี้ `setName` ใช้เปลี่ยนค่า เมื่อค่าเปลี่ยน Recur วาดหน้าจอใหม่ให้เอง
+`name` is the current value, and `setName` changes it. When the value changes, Recur redraws the screen for you.
 
-ช่องกรอกผูกกับค่านี้สองทาง คือ `value={name}` แสดงค่า และ `onChange` เก็บสิ่งที่พิมพ์กลับเข้าไป เราจึงล้างช่องได้ด้วย `setName("")`
+The field is tied to this value in both directions: `value={name}` shows it, and `onChange` stores what is typed. That is why `setName("")` clears the field.
 
-## ฟอร์มและปุ่ม Enter
+## Forms and the Enter key
 
-`onSubmit` ทำงานทั้งตอนกดปุ่มและตอนกด Enter ในช่อง จึงไม่ต้องเขียนสองที่
+`onSubmit` runs both when you click the button and when you press Enter in a field, so you write the code once.
 
-`Number(price)` แปลงข้อความเป็นตัวเลข ถ้าพิมพ์สิ่งที่ไม่ใช่ตัวเลข จะได้ `NaN` ซึ่งไม่มากกว่า 0 ปุ่มจึงกดไม่ได้
+`Number(price)` turns text into a number. If the text is not a number, you get `NaN`, which is not greater than 0, so the button stays disabled.
 
-ตอนนี้แอปรู้แค่ยอดรวม ตอนหน้าจะเก็บทีละรายการ
+The app only knows the total so far. In the next part it will keep each expense.

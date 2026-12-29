@@ -1,6 +1,6 @@
-# ดึงข้อมูลจากอินเทอร์เน็ต
+# Getting data from the internet
 
-แอปต่อได้เฉพาะเซิร์ฟเวอร์ที่ประกาศไว้ใน `recur.json` ที่เหลือถูกปฏิเสธ ทั้งตอน build และทุกครั้งที่เรียก
+An app can connect only to the servers declared in `recur.json`. Everything else is refused, both when you build and on every call.
 
 ```json
 {
@@ -24,48 +24,48 @@ setTask(
   }),
 );
 
-task.cancel();   // เลิกรอทันที ได้ onError ที่ code เป็น "cancelled"
+task.cancel();   // stops waiting at once, and onError gets the code "cancelled"
 ```
 
-| ฟังก์ชัน | `onDone` ได้อะไร |
+| Function | What `onDone` gets |
 |---|---|
-| `fetchJson<ชนิด>(ที่อยู่, { })` | ข้อมูลตามชนิด และ `Reply` |
-| `fetchText(ที่อยู่, { })` | ข้อความ และ `Reply` |
+| `fetchJson<Type>(address, { })` | The data in that type, and a `Reply` |
+| `fetchText(address, { })` | The text, and a `Reply` |
 
-`Reply` มี `status` และ `url` (ที่อยู่ที่ตอบจริง หลังเซิร์ฟเวอร์ส่งต่อ)
+A `Reply` has `status` and `url` (the address that really answered, after any redirects).
 
-| ตัวเลือก | คืออะไร |
+| Option | What it is |
 |---|---|
-| `method` | `"GET"` (ค่าเริ่มต้น), `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"` |
-| `json` | ข้อมูลที่ส่งไปเป็น JSON |
-| `text` | ข้อความที่ส่งไป ใช้พร้อม `json` ไม่ได้ |
-| `headers` | เช่น `{ Accept: "text/plain" }` ค่าต้องเป็นตัวอักษรอังกฤษ ตัวเลข และเครื่องหมาย |
-| `timeout` | รอได้กี่มิลลิวินาทีทั้งคำขอ ค่าเริ่มต้น 30,000 สูงสุด 600,000 |
+| `method` | `"GET"` (the default), `"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"` |
+| `json` | Data to send as JSON |
+| `text` | Text to send. Cannot be combined with `json` |
+| `headers` | For example `{ Accept: "text/plain" }`. Values may contain only English letters, digits and symbols |
+| `timeout` | How many milliseconds the whole request may take. The default is 30,000 and the most is 600,000 |
 
-ส่วนที่มาจากผู้ใช้ให้ห่อก่อนใส่ในที่อยู่: `` `https://api.example.com/find?q=${encodeURIComponent(word)}` ``
+Wrap anything that comes from the user before you put it in an address: `` `https://api.example.com/find?q=${encodeURIComponent(word)}` ``
 
-## กติกาความปลอดภัย
+## Security rules
 
-- **ประกาศทีละเซิร์ฟเวอร์** ไม่มี `*` และไม่ต้องใส่ `/` ข้างท้าย ถ้าไม่ใช่พอร์ตปกติให้ใส่พอร์ตด้วย เช่น `network:https://api.example.com:8443`
-- **`https` เท่านั้น** ยกเว้น `http://localhost` และ `http://127.0.0.1` ในเครื่องเดียวกัน
-- **ตรวจใบรับรองเสมอ** ด้วยรายชื่อที่ระบบของผู้ใช้เชื่อถือ ไม่มีตัวเลือกให้ปิด
-- **เซิร์ฟเวอร์ส่งต่อไปที่อื่น** ตามได้ไม่เกิน 5 ครั้ง และเฉพาะที่ที่ประกาศไว้ ถ้าไปเซิร์ฟเวอร์อื่น `headers` ของแอปไม่ถูกส่งตามไป
-- **ไม่มี cookie** และไม่ส่งรหัสของ Windows ให้ใคร
-- **ไม่จดที่อยู่ ชื่อเซิร์ฟเวอร์ หรือเนื้อหาลง log** จดแค่ว่าพลาดเพราะอะไร
+- **Declare each server.** There is no `*`, and no `/` at the end. If the port is not the usual one, include it, as in `network:https://api.example.com:8443`.
+- **Only `https`**, except `http://localhost` and `http://127.0.0.1` on the same computer.
+- **Certificates are always checked** against the ones the user's system trusts. There is no option to turn this off.
+- **Redirects** are followed up to 5 times, and only to servers you declared. The app's `headers` are not sent along to a different server.
+- **No cookies**, and Windows credentials are never sent to anyone.
+- **Addresses, server names and contents are not written to the log.** Only the reason for a failure is.
 
-รหัสหรือ API key ที่เขียนไว้ในโค้ด คนที่ได้แอปไปแกะออกมาอ่านได้ จึงไม่ควรใส่
+Anyone who has your app can take it apart and read a password or API key in its code, so do not put one there.
 
-## จอไม่ค้าง
+## The screen does not freeze
 
-- คำขอทำงานนอกส่วนที่วาดหน้าจอ พร้อมกันได้ 4 ที่เหลือรอคิว
-- ถ้าเรียกใน `useEffect` ให้คืน `() => task.cancel()` เพื่อเลิกเมื่อหน้านั้นหายไป
-- ปิดหน้าต่างแล้วคำขอที่ค้างถูกทิ้ง ไม่รอคำตอบ
-- ใช้เว็บช้าหรือเน็ตหลุดได้ ถ้าเก็บคำตอบล่าสุดด้วย `saveData` แล้วแสดงก่อน ดูตัวอย่างใน `examples/money`
+- Requests run apart from the part that draws the screen. Four run at a time, and the rest wait.
+- If you call one in `useEffect`, return `() => task.cancel()` to stop it when that screen goes away.
+- When the window closes, unfinished requests are dropped without waiting for an answer.
+- To cope with a slow server or a lost connection, keep the latest answer with `saveData` and show it first. See `examples/money`.
 
-## ชนิดของ JSON
+## JSON types
 
-- ช่องที่ประกาศไว้ต้องมีครบ ถ้าขาดหรือชนิดไม่ตรงได้ `mismatch` ช่องที่เกินมาไม่เป็นไร
-- ช่องที่เซิร์ฟเวอร์อาจไม่ส่งมาให้ประกาศด้วย `?` ช่องที่อาจเป็น `null` ให้ประกาศเป็น `string | null`
-- ถ้าไม่ได้ประกาศไว้ `null` ในช่องตัวเลขได้ `NaN` ส่วน `null` ในช่องข้อความได้ `mismatch`
-- ชื่อช่องที่มีเครื่องหมาย เช่น `"first-name"` ยังรับไม่ได้
-- อ่านได้เฉพาะ UTF-8
+- Every field you declare must be there. If one is missing or has the wrong type, you get `mismatch`. Extra fields are fine.
+- Declare a field that the server may leave out with `?`, and one that may be `null` as `string | null`.
+- If you did not declare it, `null` in a number field becomes `NaN`, and `null` in a text field gives `mismatch`.
+- Field names with symbols, such as `"first-name"`, are not supported yet.
+- Only UTF-8 can be read.

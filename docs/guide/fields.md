@@ -1,19 +1,19 @@
-# ช่องกรอกข้อความ
+# Text fields
 
-`<input>` และ `<textarea>` ทำงานเหมือนช่องกรอกของระบบ และเข้าใจภาษาไทย
+`<input>` and `<textarea>` work like the system's own fields, and they understand Thai.
 
-| ปุ่ม | ทำอะไร |
+| Key | What it does |
 |---|---|
-| ลูกศร, Home, End | เลื่อนทีละตัวอักษรที่ตาเห็น เช่น `กี่` นับเป็นหนึ่งตัว |
-| Ctrl กับลูกศร | ข้ามทีละคำ ตัดคำไทยได้โดยไม่ต้องมีช่องว่าง |
-| Shift กับปุ่มเลื่อน หรือลากเมาส์ | เลือกข้อความ |
-| ดับเบิลคลิก / คลิกสามครั้ง | เลือกคำ / เลือกทั้งบรรทัด |
-| Backspace | ลบทีละชั้น วรรณยุกต์ก่อน แล้วสระ แล้วพยัญชนะ |
-| Delete | ลบทั้งตัวรวมสระและวรรณยุกต์ |
-| Ctrl กับ A C X V Z Y | เลือกทั้งหมด คัดลอก ตัด วาง ย้อน ทำซ้ำ ใช้ได้แม้คีย์บอร์ดอยู่ที่ภาษาไทย |
-| Enter | ส่งฟอร์ม หรือขึ้นบรรทัดใหม่ใน `textarea` |
+| Arrows, Home, End | Move by one visible character. The Thai `กี่` counts as one |
+| Ctrl with arrows | Move by word. Thai words are found even though Thai has no spaces between them |
+| Shift with a movement key, or dragging | Select text |
+| Double-click / triple-click | Select a word / select the whole line |
+| Backspace | Deletes one layer at a time: in Thai, the tone mark, then the vowel, then the consonant |
+| Delete | Deletes the whole character with its vowel and tone mark |
+| Ctrl with A C X V Z Y | Select all, copy, cut, paste, undo and redo. Also works when the keyboard is set to Thai |
+| Enter | Submits the form, or starts a new line in a `textarea` |
 
-- รองรับตัวช่วยพิมพ์ของระบบ (IME) ที่ประกอบตัวอักษรก่อนยืนยัน
-- ช่องรหัสผ่านคัดลอกออกไม่ได้
-- ย้อนได้ 100 ขั้น หรือรวมไม่เกิน 256 KB ต่อช่อง
-- เส้นกะพริบหยุดเองเมื่อไม่ได้พิมพ์ราว 10 วินาที เพื่อไม่ให้แอปทำงานเปล่า
+- Input methods (IME) that compose characters before confirming them are supported.
+- Text cannot be copied out of a password field.
+- Undo goes back 100 steps, up to 256 KB in total for each field.
+- The cursor stops blinking after about 10 seconds without typing, so the app does not work for nothing.

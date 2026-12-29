@@ -1,51 +1,51 @@
-# 5. ส่งให้คนอื่นใช้
+# 5. Share your app
 
-ตอนสุดท้าย เราจะเปลี่ยนโค้ดเป็นโปรแกรมจริง คนที่ได้ไปไม่ต้องลงอะไรเพิ่ม
+In this last part you turn the code into a real program. The people you give it to do not have to install anything else.
 
-## สร้างโปรแกรม
+## Create the program
 
 ```sh
 recur build expenses
 ```
 
-ได้ไฟล์เดียวใน `expenses/dist/` ครั้งแรกอาจใช้เวลาสองสามนาที เพราะต้องแปลส่วนกลางของ Recur ด้วย ครั้งต่อไปเร็วกว่ามาก
+You get a single file in `expenses/dist/`. The first build may take a few minutes, because it also compiles the shared parts of Recur. Later builds are much faster.
 
-เปิดไฟล์นั้นแล้วลองใช้อีกรอบ โปรแกรมนี้เก็บข้อมูลคนละที่กับ `recur dev` รายการจึงว่างในครั้งแรก
+Open the file and try the app again. This program keeps its data in a different place from `recur dev`, so the list starts empty.
 
-## สร้างตัวติดตั้ง Windows
+## Create a Windows installer
 
-ตัวติดตั้งต้องรู้เลขรุ่นและชื่อผู้พัฒนา ใส่เพิ่มใน `recur.json`
+The installer needs a version number and the name of the publisher. Add them to `recur.json`:
 
 ```json
 {
-  "title": "รายจ่าย",
+  "title": "Expenses",
   "width": 420,
   "height": 400,
   "id": "com.example.expenses",
   "version": "1.0.0",
-  "publisher": "ชื่อของคุณ",
+  "publisher": "Your name",
   "permissions": ["files:read", "files:write"]
 }
 ```
 
-::: warning เลือก id ให้ดีก่อนแจก
-`id` คือสิ่งที่บอกว่าเป็นแอปเดียวกัน ถ้าเปลี่ยนหลังแจกแล้ว ผู้ใช้จะไม่เห็นข้อมูลเดิม และข้อมูลที่คุณลองไว้ในตอนที่แล้วก็อยู่ใต้ชื่อเดิมด้วย
+::: warning Choose the id carefully before you share the app
+The `id` is what makes it the same app. If you change it after sharing, people no longer see their old data. The data you saved in the previous part is also under the old name.
 :::
 
 ```sh
 recur installer expenses
 ```
 
-ได้ `expenses/dist/expenses-1.0.0-setup.exe` ส่งไฟล์นี้ให้คนอื่นได้เลย ผู้ใช้ติดตั้งได้โดยไม่ต้องเป็นผู้ดูแลเครื่อง และถอนได้จาก Settings
+You get `expenses/dist/expenses-1.0.0-setup.exe`, which you can send to other people. They can install it without being an administrator, and remove it from Settings.
 
-## คำเตือนของ Windows
+## The Windows warning
 
-ไฟล์ที่ยังไม่ได้เซ็นชื่อจะถูกเตือนว่า "Windows protected your PC" และเครื่องที่เปิด Smart App Control จะไม่ยอมให้เปิด ถ้าจะแจกจริงจัง ดู[วิธีเซ็นชื่อ](../INSTALLER.md#เซ็นชื่อโปรแกรม)
+Windows warns about files that are not signed with "Windows protected your PC", and computers with Smart App Control turned on do not open them at all. If you plan to share the app widely, see [how to sign it](../INSTALLER.md#signing-your-program).
 
-## ทำอะไรต่อดี
+## Where to go next
 
-- ให้แอปสวยทั้งกลางวันและกลางคืนด้วย[โหมดมืด](../guide/dark-mode.md)
-- ใส่[ไอคอน](../guide/icons.md) หรือ[รูปใบเสร็จ](../guide/images.md)
-- ดึงอัตราแลกเปลี่ยน[จากอินเทอร์เน็ต](../guide/network.md)
-- ให้แอป[อัปเดตตัวเอง](../UPDATE.md)เมื่อมีรุ่นใหม่
-- ดูแอปตัวอย่างทั้ง 12 ตัวใน [`examples/`](https://github.com/Mifuyuu/Recur/tree/main/examples)
+- Make the app look good day and night with [dark mode](../guide/dark-mode.md)
+- Add [icons](../guide/icons.md) or [pictures of receipts](../guide/images.md)
+- Get exchange rates [from the internet](../guide/network.md)
+- Let the app [update itself](../UPDATE.md) when there is a new version
+- Look at the 12 example apps in [`examples/`](https://github.com/Mifuyuu/Recur/tree/main/examples)

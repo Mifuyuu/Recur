@@ -1,19 +1,19 @@
 # recur.json
 
-| ชื่อ | คืออะไร |
+| Name | What it is |
 |---|---|
-| `title`, `width`, `height` | ชื่อและขนาดหน้าต่าง |
-| `entry` | ไฟล์หลัก ค่าเริ่มต้นคือ `src/App.tsx` |
-| `titleBar` | `"system"` (ค่าเริ่มต้น) หรือ `"custom"` คือแอปวาดแถบหัวหน้าต่างเอง ดู [WINDOW.md](../WINDOW.md) |
-| `imageMemory` | เพดานแรมของรูป หน่วย MB ค่าเริ่มต้น 24 |
-| `id` | ชื่อของแอปที่ไม่เปลี่ยน ใช้เป็นชื่อโฟลเดอร์เก็บข้อมูล ถ้าเปลี่ยน แอปจะไม่เห็นข้อมูลเดิม |
-| `permissions` | สิ่งที่แอปทำได้ ไม่เขียนคือทำไม่ได้ |
-| `update` | ที่อยู่และกุญแจสำหรับอัปเดตตัวเอง ดู [UPDATE.md](../UPDATE.md) |
-| `fileLimit` | เพดานของไฟล์หนึ่งไฟล์ หน่วย MB ค่าเริ่มต้น 4 สูงสุด 64 |
-| `networkLimit` | เพดานของคำตอบจากเน็ตหนึ่งครั้ง หน่วย MB ค่าเริ่มต้น 4 สูงสุด 64 |
-| `version` | เลขรุ่น เช่น `"1.2.0"` เลข 1 ถึง 4 ตัว ต้องมีเมื่อทำตัวติดตั้ง |
-| `publisher` | ชื่อผู้พัฒนาที่ผู้ใช้เห็นตอนติดตั้ง |
-| `icon` | รูป PNG สี่เหลี่ยมจัตุรัส ด้านละ 256 จุดขึ้นไป ใช้กับไฟล์โปรแกรม หน้าต่าง และเมนู Start บน Windows |
-| `screenReader` | `false` คือตัดส่วนต่อกับโปรแกรมอ่านหน้าจอออก ไฟล์เล็กลง แต่คนที่ต้องฟังแทนการมองจะใช้แอปไม่ได้ |
+| `title`, `width`, `height` | The title and size of the window |
+| `entry` | The main file. The default is `src/App.tsx` |
+| `titleBar` | `"system"` (the default), or `"custom"` if the app draws its own title bar. See [custom title bars](../WINDOW.md) |
+| `imageMemory` | The memory limit for images, in MB. The default is 24 |
+| `id` | The app's permanent name, used as the name of its data folder. If you change it, the app no longer sees its old data |
+| `permissions` | What the app may do. Anything not listed is refused |
+| `update` | The address and key for self-updating. See [self-updating](../UPDATE.md) |
+| `fileLimit` | The size limit for one file, in MB. The default is 4 and the most is 64 |
+| `networkLimit` | The size limit for one answer from the network, in MB. The default is 4 and the most is 64 |
+| `version` | The version number, such as `"1.2.0"`, with 1 to 4 numbers. Required for an installer |
+| `publisher` | The developer's name that people see when installing |
+| `icon` | A square PNG, at least 256 pixels on each side. Used on Windows for the program file, the window and the Start menu |
+| `screenReader` | `false` leaves out screen reader support. The file gets smaller, but people who listen instead of look cannot use the app |
 
-ตัวติดตั้งและการเซ็นชื่ออยู่ใน [INSTALLER.md](../INSTALLER.md)
+Installers and signing are covered in [Windows installer](../INSTALLER.md).

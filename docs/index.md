@@ -2,46 +2,46 @@
 layout: page
 sidebar: false
 title: Recur
-titleTemplate: เขียนแบบ React ได้โปรแกรมเดสก์ท็อป
+titleTemplate: Write it like React, ship a single desktop program
 ---
 
 <div class="home vp-doc">
 <div class="top"><div class="wide">
 <div>
 
-# เขียนแบบ React ได้<span class="whole">โปรแกรม</span><span class="whole">เดสก์ท็อป</span>ไฟล์เดียว {#top}
+# Write it like React, ship a single desktop program {#top}
 
-Recur แปลง `.tsx` และ `.css` เป็นโปรแกรมที่เครื่องรันได้เอง ไม่มีเบราว์เซอร์อยู่ข้างใน แอปจึงเปิดเร็วและใช้แรมไม่กี่ MB
+Recur compiles `.tsx` and `.css` to a program that runs on its own. There is no browser inside, so apps open fast and use only a few MB of memory.
 
 <div class="go">
 
-[ทำแอปแรก](start.md) [มาจาก React](from-react.md)
+[Make your first app](start.md) [Coming from React](from-react.md)
 
 </div>
 </div>
 <div class="shot">
 
-![แอปอากาศที่เขียนด้วย Recur เปิดอยู่บน Windows 11](./weather.png)
+![A weather app written with Recur, open on Windows 11](./weather.png)
 
 </div>
 </div></div>
 
 <div class="part wide">
 
-## โค้ดที่คุ้นเคย กับหน้าต่างจริง
+## Familiar code, a real window
 
-ภาพนี้คือหน้าต่างบน Windows จากโค้ดในบทเรียนตอนที่ 3 แก้แล้วบันทึก หน้าต่างเปลี่ยนตามโดยข้อมูลที่พิมพ์ไว้ยังอยู่
+This is a Windows window, made by the code in part 3 of the tutorial. Edit and save, and the window updates while keeping what you typed.
 
 <div class="pair">
 
 ```tsx
-<h1>รายจ่ายวันนี้ {total} บาท</h1>
+<h1>Spent today: ${total}</h1>
 <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-  <input placeholder="ซื้ออะไร" value={name}
+  <input placeholder="What did you buy?" value={name}
     onChange={(e) => setName(e.target.value)} autoFocus />
-  <input placeholder="กี่บาท" value={price}
+  <input placeholder="How much?" value={price}
     onChange={(e) => setPrice(e.target.value)} />
-  <button disabled={!ready}>เพิ่ม</button>
+  <button disabled={!ready}>Add</button>
 </form>
 {items.map((item) => (
   <Row key={item.id} item={item}
@@ -49,52 +49,52 @@ Recur แปลง `.tsx` และ `.css` เป็นโปรแกรมท�
 ))}
 ```
 
-![หน้าต่างแอปรายจ่าย มีสามรายการ รวม 128 บาท](./tutorial/3.png)
+![The expense tracker with three expenses and a total of $16](./tutorial/3.png)
 
 </div>
 </div>
 
 <div class="part wide">
 
-## เล็กแค่ไหน
+## How small it is
 
-แอปเดียวกัน จาก `.tsx` และ `.css` ชุดเดียวกัน เทียบกับ Tauri
+The same apps, built from the same `.tsx` and `.css` files, compared with Tauri
 
 | | Recur | Tauri |
 |---|---|---|
-| แรมของตัวนับเลข | **3.1 MB** | 71.2 MB |
-| แรมของรายการ 1,000 แถว | **7.6 MB** | 94.4 MB |
-| เห็นภาพแรกของตัวนับเลข | **115 ms** | 666 ms |
-| กดแล้วภาพเปลี่ยน | **28 ms** | 33 ms |
+| Memory, counter | **3.1 MB** | 71.2 MB |
+| Memory, list of 1,000 rows | **7.6 MB** | 94.4 MB |
+| First picture, counter | **115 ms** | 666 ms |
+| Click to screen change | **28 ms** | 33 ms |
 
-วัดด้วย Recur v0.4 บน Windows 11 เครื่องเดียว ใช้ค่ากลางจาก 3 รอบ [วิธีวัด ข้อจำกัด และเรื่องที่ Tauri ทำได้ดีกว่า](https://github.com/Mifuyuu/Recur/blob/main/compare/README.md)
+Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds. [The method, the limits and what Tauri does better](https://github.com/Mifuyuu/Recur/blob/main/compare/README.md) (in Thai)
 
 </div>
 
 <div class="part wide">
 
-## เริ่มตรงไหนดี
+## Where to start
 
 <div class="ways">
 <div>
 
-### อยากลองทำเลย
+### You want to try it
 
-[บทเรียน 5 ตอน](tutorial/1-screen.md) พาทำแอปรายจ่าย ตั้งแต่หน้าจอแรกจนได้ตัวติดตั้งส่งให้เพื่อน
-
-</div>
-<div>
-
-### รู้ React อยู่แล้ว
-
-ดู[อะไรเหมือน อะไรต่าง](from-react.md) และ[ภาษาที่ใช้ได้](LANGUAGE.md) ก่อนย้ายโค้ดมา
+The [five-part tutorial](tutorial/1-screen.md) builds an expense tracker, from the first screen to an installer you can send to a friend.
 
 </div>
 <div>
 
-### กำลังจะใช้จริง
+### You know React
 
-Recur ยังไม่ถึงรุ่น 1.0 ดู[ระบบที่รองรับ](SUPPORT.md) และ[การเซ็นตัวติดตั้ง](INSTALLER.md#เซ็นชื่อโปรแกรม) ก่อนตัดสินใจ
+See [what is the same and what is different](from-react.md) and the [supported language](LANGUAGE.md) before you move code over.
+
+</div>
+<div>
+
+### You plan to rely on it
+
+Recur has not reached 1.0. Read about [platform support](SUPPORT.md) and [signing the installer](INSTALLER.md#signing-your-program) before you decide.
 
 </div>
 </div>

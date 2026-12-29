@@ -1,6 +1,6 @@
-# เปิดและบันทึกไฟล์ที่ผู้ใช้เลือก
+# Files the user picks
 
-แอปไม่เห็นไฟล์ในเครื่อง ผู้ใช้เลือกในหน้าต่างของระบบเอง แล้วแอปได้**เฉพาะไฟล์นั้น**
+The app cannot see the files on the computer. The user picks one in the system's own dialog, and the app gets **only that file**.
 
 ```json
 { "permissions": ["dialog:open", "dialog:save"] }
@@ -19,21 +19,21 @@ openFile({
 
 saveFile(file, text, { onDone: () => setSaved(true), onError: (e) => setProblem(e.message) });
 
-saveFileAs("บันทึก.txt", text, { onDone: (file) => setFile(file), onError: (e) => setProblem(e.message) });
+saveFileAs("notes.txt", text, { onDone: (file) => setFile(file), onError: (e) => setProblem(e.message) });
 ```
 
-| ฟังก์ชัน | สิทธิ์ | ทำอะไร |
+| Function | Permission | What it does |
 |---|---|---|
-| `openFile({ types })` | `dialog:open` | ให้เลือกไฟล์ แล้วอ่านข้อความ |
-| `saveFileAs(ชื่อที่แนะนำ, ข้อความ, { types })` | `dialog:save` | ให้เลือกที่เก็บ แล้วเขียน |
-| `saveFile(file, ข้อความ, { overwrite })` | `dialog:save` | เขียนลงไฟล์ที่เลือกไว้แล้ว ไม่ถามซ้ำ |
+| `openFile({ types })` | `dialog:open` | Lets the user pick a file, then reads its text |
+| `saveFileAs(suggestedName, text, { types })` | `dialog:save` | Lets the user pick where to save, then writes |
+| `saveFile(file, text, { overwrite })` | `dialog:save` | Writes to a file that was already picked, without asking again |
 
-- `PickedFile` มีแค่ `name` แอปไม่รู้ว่าไฟล์อยู่โฟลเดอร์ไหน และเก็บไว้ใช้หลังปิดแอปไม่ได้
-- แอปที่มีทั้งสองสิทธิ์ เขียนทับไฟล์ที่ผู้ใช้เปิดได้โดยไม่ถามอีก
-- ถ้าผู้ใช้กดยกเลิก `onError` ได้ `cancelled`
-- ถ้าโปรแกรมอื่นแก้ไฟล์หลังจากเปิด `saveFile` ได้ `changed` และยังไม่เขียน จะเขียนทับต้องใส่ `overwrite: true`
-- เปิดได้เฉพาะไฟล์ข้อความ UTF-8 หรือ UTF-16 ไฟล์ไทยเก่าแบบ TIS-620 หรือ Windows-874 ได้ `not_text`
-- บันทึกแล้วรูปแบบเดิมของไฟล์คงอยู่ ทั้งวิธีขึ้นบรรทัดของ Windows และรหัสตัวอักษร
-- เขียนไฟล์ใหม่ให้เสร็จก่อนแล้วสลับเข้าแทน จึงไม่เหลือไฟล์ครึ่ง ๆ แต่**ไม่มีชุดสำรอง** เหมือนไฟล์ในโฟลเดอร์ของแอป
-- หน้าต่างเลือกไฟล์ทำงานเป็นโปรแกรมแยก แรมที่มันใช้จึงคืนทันทีเมื่อปิด
-- บน Linux ต้องมี `zenity` หรือ `kdialog`
+- A `PickedFile` has only a `name`. The app does not know which folder the file is in, and cannot keep it for after the app closes.
+- An app with both permissions can write over a file the user opened without asking again.
+- If the user cancels, `onError` gets `cancelled`.
+- If another program changed the file after it was opened, `saveFile` gets `changed` and does not write. To write over it anyway, add `overwrite: true`.
+- Only UTF-8 and UTF-16 text files can be opened. Older Thai files in TIS-620 or Windows-874 give `not_text`.
+- Saving keeps the file's format, both its Windows line endings and its encoding.
+- The new file is written completely before it takes the old one's place, so you never end up with half a file. However, there is **no backup**, unlike for files in the app's folder.
+- The file dialog runs as a separate program, so the memory it uses is returned as soon as it closes.
+- On Linux you need `zenity` or `kdialog`.

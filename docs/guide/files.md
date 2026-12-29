@@ -1,6 +1,6 @@
-# เก็บข้อมูลลงไฟล์
+# Storing data in files
 
-แอปอ่านและเขียนได้เฉพาะไฟล์ในโฟลเดอร์ของตัวเอง และต้องขอสิทธิ์ใน `recur.json` ก่อน
+An app can read and write only the files in its own folder, and has to ask for permission in `recur.json` first.
 
 ```json
 {
@@ -22,32 +22,32 @@ loadData<Saved>("notes.json", {
 saveData("notes.json", { notes }, { onError: (e) => setProblem(e.message) });
 ```
 
-| ฟังก์ชัน | สิทธิ์ | `onDone` ได้อะไร |
+| Function | Permission | What `onDone` gets |
 |---|---|---|
-| `loadData<ชนิด>(ชื่อ, { })` | `files:read` | ข้อมูลตามชนิด และ `FileInfo` |
-| `saveData(ชื่อ, ข้อมูล, { })` | `files:write` | ไม่มี |
-| `readText(ชื่อ, { })` | `files:read` | ข้อความ และ `FileInfo` |
-| `writeText(ชื่อ, ข้อความ, { })` | `files:write` | ไม่มี |
-| `deleteFile(ชื่อ, { })` | `files:write` | ไม่มี |
-| `listFiles({ })` | `files:read` | รายชื่อไฟล์ `string[]` |
+| `loadData<Type>(name, { })` | `files:read` | The data in that type, and a `FileInfo` |
+| `saveData(name, data, { })` | `files:write` | Nothing |
+| `readText(name, { })` | `files:read` | The text, and a `FileInfo` |
+| `writeText(name, text, { })` | `files:write` | Nothing |
+| `deleteFile(name, { })` | `files:write` | Nothing |
+| `listFiles({ })` | `files:read` | The file names, as `string[]` |
 
-- เรียกได้ในปุ่มและใน `useEffect` คำตอบมาทีหลังเสมอ หน้าจอจึงไม่ค้างรอดิสก์
-- ข้อมูลที่เก็บได้: `number`, `string`, `boolean`, `null`, รายการ และ `{ ... }` ของสิ่งเหล่านี้ เก็บเป็น JSON ธรรมดา
-- ช่องที่เป็น `undefined` ไม่ถูกเขียนลงไฟล์ และช่องที่ประกาศด้วย `?` ไม่มีในไฟล์ก็อ่านได้ จึงเพิ่มช่องใหม่แบบ `?` ได้โดยไฟล์เก่ายังใช้ได้
-- `FileInfo` มี `recovered` (ไฟล์ล่าสุดเสีย นี่คือชุดก่อนหน้า) และ `readOnly` (แอปเดียวกันเปิดอยู่อีกหน้าต่าง หน้าต่างนี้จึงบันทึกไม่ได้)
-- บันทึกไฟล์เดิมซ้ำเร็ว ๆ Recur อาจเขียนเฉพาะชุดล่าสุด ทุกคำสั่งยังได้คำตอบครบ
-- ถ้าลืม `onError` ตัวแปลเตือน
+- You can call these in buttons and in `useEffect`. The answer always comes later, so the screen never waits for the disk.
+- You can store `number`, `string`, `boolean`, `null`, lists, and `{ ... }` made of these. They are stored as ordinary JSON.
+- Fields that are `undefined` are not written, and a field declared with `?` may be missing from the file. This means you can add a new field with `?` and old files still work.
+- `FileInfo` has `recovered` (the latest file was damaged and this is the one before it) and `readOnly` (the same app is open in another window, so this one cannot save).
+- If you save the same file many times in quick succession, Recur may write only the latest version. Every call still gets its answer.
+- The compiler warns you if you forget `onError`.
 
-## ข้อมูลไม่หายง่าย ๆ
+## Data is hard to lose
 
-- Recur เขียนไฟล์ใหม่ให้เสร็จข้าง ๆ ก่อน แล้วสลับเข้าแทนในขั้นเดียว ถ้าแอปถูกปิดกลางคันหรือดิสก์เต็ม ไฟล์เดิมยังอยู่
-- เก็บชุดก่อนหน้าไว้หนึ่งชุด (`.recur-old`) ใช้เองเมื่อไฟล์ล่าสุดเสีย
-- ไฟล์ที่เสียถูกเก็บไว้เป็น `.recur-damaged` ไม่ถูกลบทิ้ง
-- รู้ว่าไฟล์เสียจากการที่อ่านเป็น JSON ไม่ได้ ถ้าตัวอักษรในข้อความเพี้ยนไปโดยที่ JSON ยังถูกรูปแบบ Recur ไม่รู้
+- Recur first writes the whole new file next to the old one, then swaps them in one step. If the app is closed halfway or the disk is full, the old file is still there.
+- One earlier version is kept (`.recur-old`) and used automatically if the latest file is damaged.
+- A damaged file is kept as `.recur-damaged` and not deleted.
+- Recur knows a file is damaged because it cannot be read as JSON. If letters inside a text change while the JSON is still valid, Recur does not notice.
 
-## เมื่อเปลี่ยนชนิดของข้อมูลในแอปรุ่นใหม่
+## When the data changes in a new version of your app
 
-ไฟล์ของรุ่นเก่าจะได้ `mismatch` และไฟล์ไม่ถูกแตะ ให้ลองโหลดด้วยชนิดเก่าแล้วแปลง
+A file from the old version gives you `mismatch`, and the file is left alone. Try loading it with the old type, then convert it.
 
 ```tsx
 onError: (e) => {
@@ -55,10 +55,10 @@ onError: (e) => {
 }
 ```
 
-## ชื่อไฟล์
+## File names
 
-ใช้ `/` แบ่งโฟลเดอร์ได้ เช่น `"2026/มกราคม.txt"` กติกาเดียวกันทุกระบบ
+Use `/` for folders, as in `"2026/january.txt"`. The rules are the same on every system.
 
-ใช้ไม่ได้: `..`, ขึ้นต้นด้วย `/`, ตัวอักษร `\ : * ? " < > |`, ชื่อที่ลงท้ายด้วยจุดหรือช่องว่าง, ชื่ออุปกรณ์ของ Windows เช่น `CON` กับ `NUL.txt` และไฟล์ที่เป็นลิงก์
+These are not allowed: `..`, a leading `/`, the characters `\ : * ? " < > |`, names that end with a dot or a space, Windows device names such as `CON` and `NUL.txt`, and files that are links.
 
-Windows ถือว่า `A.txt` กับ `a.txt` เป็นไฟล์เดียวกัน แต่ Linux ไม่ใช่ ควรใช้ตัวเล็กทั้งหมด
+Windows treats `A.txt` and `a.txt` as the same file, but Linux does not. It is best to use only lowercase.

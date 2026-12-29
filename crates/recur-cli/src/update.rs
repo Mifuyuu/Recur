@@ -75,7 +75,7 @@ fn read_key(file: &Path) -> [u8; 32] {
 /// `ready` is a setup program that was made before, for makers who sign those on another computer.
 pub fn make(o: Options, keys: Vec<PathBuf>, notes: String, ready: Option<PathBuf>) {
     let config = crate::compile(&o.dir).config;
-    let Some(u) = &config.update else { fail("แอปนี้ยังไม่มี update ใน recur.json ต้องบอกที่อยู่และกุญแจก่อน ดู docs/UPDATE.md") };
+    let Some(u) = &config.update else { fail("แอปนี้ยังไม่มี update ใน recur.json ต้องบอกที่อยู่และกุญแจก่อน ดู docs/th/UPDATE.md") };
     if notes.chars().count() > update::NOTES {
         fail(format!("--notes ยาวได้ไม่เกิน {} ตัวอักษร", update::NOTES));
     }
@@ -111,6 +111,6 @@ pub fn make(o: Options, keys: Vec<PathBuf>, notes: String, ready: Option<PathBuf
     println!("เสร็จแล้ว\n  {} ({:.1} MB)\n  {}\n", made.file.display(), size as f64 / 1048576.0, to.display());
     println!("วิธีปล่อยรุ่น {}: เอาตัวติดตั้งขึ้นเซิร์ฟเวอร์ก่อน แล้วค่อยเอา {name} ขึ้นทับไฟล์เดิมที่\n  {}", config.version, u.address);
     if !made.signed {
-        println!("\nตัวติดตั้งยังไม่ได้เซ็นชื่อแบบ Windows บางเครื่องอาจไม่ยอมให้เปิด วิธีเซ็นอยู่ใน docs/INSTALLER.md");
+        println!("\nตัวติดตั้งยังไม่ได้เซ็นชื่อแบบ Windows บางเครื่องอาจไม่ยอมให้เปิด วิธีเซ็นอยู่ใน docs/th/INSTALLER.md");
     }
 }

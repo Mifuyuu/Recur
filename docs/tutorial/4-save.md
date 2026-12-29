@@ -1,14 +1,14 @@
-# 4. บันทึกลงไฟล์
+# 4. Save to a file
 
-ตอนนี้จะให้รายการยังอยู่หลังปิดแอป
+In this part the list survives closing the app.
 
-## ขอสิทธิ์
+## Ask for permission
 
-แอป Recur ทำอะไรกับเครื่องไม่ได้เลยจนกว่าจะขอ เปิด `recur.json` แล้วเพิ่ม `id` กับ `permissions`
+A Recur app cannot touch the computer until it asks. Open `recur.json` and add `id` and `permissions`:
 
 ```json
 {
-  "title": "รายจ่าย",
+  "title": "Expenses",
   "width": 420,
   "height": 400,
   "id": "expenses",
@@ -16,11 +16,11 @@
 }
 ```
 
-`id` เป็นชื่อโฟลเดอร์เก็บข้อมูล แอปอ่านและเขียนได้เฉพาะในโฟลเดอร์นี้ ไม่เห็นไฟล์อื่นในเครื่อง
+`id` is the name of the folder for the app's data. The app can read and write only inside that folder, and cannot see other files on the computer.
 
-## อ่านและเขียน
+## Read and write
 
-แทนที่ทั้งไฟล์ `src/App.tsx`
+Replace all of `src/App.tsx`:
 
 ```tsx
 import { loadData, saveData, useEffect, useState } from "recur";
@@ -34,8 +34,8 @@ function Row({ item, onRemove }: { item: Item; onRemove: () => void }) {
   return (
     <div className="row">
       <span className="name">{item.name}</span>
-      <span>{item.price} บาท</span>
-      <button aria-label={`ลบ ${item.name}`} onClick={onRemove}>ลบ</button>
+      <span>${item.price}</span>
+      <button aria-label={`Remove ${item.name}`} onClick={onRemove}>Remove</button>
     </div>
   );
 }
@@ -51,7 +51,7 @@ export default function App() {
       try {
         setItems(await loadData<Item[]>(FILE));
       } catch (e) {
-        if (e.code !== "not_found") setProblem(e.message);
+        if (e.code !== "not_found") setProblem(`Could not read your expenses (${e.code})`);
       }
     }
     load();
@@ -63,7 +63,7 @@ export default function App() {
       await saveData(FILE, next);
       setProblem("");
     } catch (e) {
-      setProblem(e.message);
+      setProblem(`Could not save your expenses (${e.code})`);
     }
   }
 
@@ -84,15 +84,15 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1>รายจ่ายวันนี้ {total} บาท</h1>
+      <h1>Spent today: ${total}</h1>
       <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input placeholder="ซื้ออะไร" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <input placeholder="กี่บาท" value={price} onChange={(e) => setPrice(e.target.value)} />
-        <button disabled={!ready}>เพิ่ม</button>
+        <input placeholder="What did you buy?" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input placeholder="How much?" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <button disabled={!ready}>Add</button>
       </form>
       {problem && <p className="problem">{problem}</p>}
       <div className="list">
-        {items.length === 0 && <p className="empty">ยังไม่มีรายการ พิมพ์ข้างบนแล้วกด Enter</p>}
+        {items.length === 0 && <p className="empty">Nothing yet. Type above and press Enter</p>}
         {items.map((item) => (
           <Row key={item.id} item={item} onRemove={() => change(items.filter((x) => x.id !== item.id))} />
         ))}
@@ -102,7 +102,7 @@ export default function App() {
 }
 ```
 
-เติมท้ายไฟล์ `src/app.css`
+Add this to the end of `src/app.css`:
 
 ```css
 .problem {
@@ -111,16 +111,18 @@ export default function App() {
 }
 ```
 
-ลองเพิ่มสองสามรายการ ปิดหน้าต่าง แล้วเปิดใหม่ด้วย `recur dev expenses` รายการยังอยู่
+Add a few expenses, close the window, and open the app again with `recur dev expenses`. The list is still there.
 
-## โค้ดนี้ทำอะไร
+## What the code does
 
-- **`useEffect(..., [])`** ทำงานครั้งเดียวตอนเปิดแอป เราใช้อ่านไฟล์
-- **`await`** รอดิสก์โดยหน้าจอไม่ค้าง
-- **`e.code !== "not_found"`** ครั้งแรกยังไม่มีไฟล์ ซึ่งไม่ใช่ปัญหา จึงไม่ต้องแสดงข้อความ
-- **`change`** รวมการเปลี่ยนรายการกับการบันทึกไว้ที่เดียว ทั้งเพิ่มและลบจึงบันทึกเสมอ
-- **`problem`** แสดงข้อความเมื่อบันทึกไม่ได้ เช่น ดิสก์เต็ม ผู้ใช้จะได้ไม่เข้าใจผิดว่าบันทึกแล้ว
+- **`useEffect(..., [])`** runs once when the app opens. We use it to read the file.
+- **`await`** waits for the disk without freezing the screen.
+- **`e.code !== "not_found"`**: the first time there is no file yet. That is not a problem, so there is nothing to show.
+- **`change`** updates the list and saves it in one place, so both adding and removing always save.
+- **`problem`** shows a message when saving fails, for example because the disk is full. Otherwise people would think their data was saved.
 
-ข้อมูลของ `recur dev` แยกจากแอปที่ build แล้ว ลองผิดลองถูกได้โดยไม่กระทบข้อมูลจริง
+[`e.code`](../reference/errors.md#error-codes) says what went wrong. There is also an `e.message` that is ready to show, but it is in Thai.
 
-อ่านเพิ่ม: [เก็บข้อมูลลงไฟล์](../guide/files.md) และ [async กับ await](../guide/async.md)
+`recur dev` keeps its data apart from the built app, so you can experiment without touching real data.
+
+Read more: [storing data in files](../guide/files.md) and [async and await](../guide/async.md)

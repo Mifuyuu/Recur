@@ -1,6 +1,6 @@
-# async และ await
+# async and await
 
-ใช้ `await` รอไฟล์ เน็ต หรือเวลา โดยหน้าจอไม่ค้าง
+Use `await` to wait for files, the network or time without freezing the screen.
 
 ```tsx
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -18,10 +18,10 @@ async function open() {
 useEffect(() => { open(); }, []);
 ```
 
-- **คำสั่งไฟล์ เน็ต และ native** ที่ไม่ใส่ `onDone` กับ `onError` คืน Promise จึงใช้ `await` ได้ แบบเดิมที่ใส่ `onDone` ยังใช้ได้เหมือนเดิม
-- ใช้ `await` ได้ใน `const`, ในการคำนวณ, ใน `if`, ใน `for` / `while` / `switch`, ใน `return` และในค่าที่ส่งให้ฟังก์ชัน ลำดับการทำงานตรงกับ JavaScript
-- `try` / `catch` / `finally`, `throw new Error("...")`, `new Promise`, `Promise.all` และ `.catch()` ใช้ได้
-- `e` ใน `catch` มี `code`, `message` และ `status` ถ้ามาจาก `new Error` ช่อง `code` จะเป็น `"error"`
-- ถ้าไม่มีใครรับข้อผิดพลาด ตัวแปลเตือนตอน build และแอปเขียนลง log ตอนใช้จริง
-- จอไม่ค้างระหว่างรอ และ state ที่อ่านหลัง `await` เป็นค่าเดิมตอนกด เหมือน React
-- **ยังไม่ได้:** `.then()`, `Promise.race`, `await` ใน `? :` กับ `&&`, `await` และ `return` ใน `finally`, และข้อมูลเสริมของคำสั่ง เช่น `info` ของไฟล์ (ใช้ `onDone` แทน) ตัวแปลบอกทุกแบบพร้อมวิธีแก้
+- **File, network and native commands** return a Promise when you leave out `onDone` and `onError`, so you can `await` them. The form with `onDone` works as before.
+- You can use `await` in `const`, in calculations, in `if`, in `for` / `while` / `switch`, in `return` and in values you pass to functions. Things happen in the same order as in JavaScript.
+- `try` / `catch` / `finally`, `throw new Error("...")`, `new Promise`, `Promise.all` and `.catch()` work.
+- `e` in `catch` has `code`, `message` and `status`. If it comes from `new Error`, `code` is `"error"`.
+- If nothing handles an error, the compiler warns you at build time and the app writes it to its log.
+- The screen does not freeze while waiting. State that you read after `await` still has the value from the moment of the click, as in React.
+- **Not yet:** `.then()`, `Promise.race`, `await` inside `? :` and `&&`, `await` and `return` inside `finally`, and the extra data some commands give, such as a file's `info` (use `onDone` instead). The compiler reports each of these with a way around it.

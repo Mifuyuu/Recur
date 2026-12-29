@@ -1,10 +1,10 @@
-# 3. แสดงเป็นรายการ
+# 3. Show a list
 
-ตอนนี้จะเก็บรายจ่ายทีละรายการ แสดงเป็นแถว และลบได้
+In this part the app keeps each expense, shows it as a row, and lets you remove it.
 
-![แอปที่มีสามรายการ รวม 128 บาท](./3.png)
+![The app with three expenses and a total of $16](./3.png)
 
-แทนที่ทั้งไฟล์ `src/App.tsx`
+Replace all of `src/App.tsx`:
 
 ```tsx
 import { useState } from "recur";
@@ -16,8 +16,8 @@ function Row({ item, onRemove }: { item: Item; onRemove: () => void }) {
   return (
     <div className="row">
       <span className="name">{item.name}</span>
-      <span>{item.price} บาท</span>
-      <button aria-label={`ลบ ${item.name}`} onClick={onRemove}>ลบ</button>
+      <span>${item.price}</span>
+      <button aria-label={`Remove ${item.name}`} onClick={onRemove}>Remove</button>
     </div>
   );
 }
@@ -44,14 +44,14 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1>รายจ่ายวันนี้ {total} บาท</h1>
+      <h1>Spent today: ${total}</h1>
       <form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <input placeholder="ซื้ออะไร" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <input placeholder="กี่บาท" value={price} onChange={(e) => setPrice(e.target.value)} />
-        <button disabled={!ready}>เพิ่ม</button>
+        <input placeholder="What did you buy?" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input placeholder="How much?" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <button disabled={!ready}>Add</button>
       </form>
       <div className="list">
-        {items.length === 0 && <p className="empty">ยังไม่มีรายการ พิมพ์ข้างบนแล้วกด Enter</p>}
+        {items.length === 0 && <p className="empty">Nothing yet. Type above and press Enter</p>}
         {items.map((item) => (
           <Row key={item.id} item={item} onRemove={() => setItems(items.filter((x) => x.id !== item.id))} />
         ))}
@@ -61,7 +61,7 @@ export default function App() {
 }
 ```
 
-เติมท้ายไฟล์ `src/app.css`
+Add this to the end of `src/app.css`:
 
 ```css
 .list {
@@ -95,27 +95,27 @@ export default function App() {
 }
 ```
 
-## บอกชนิดของข้อมูล
+## Describe your data
 
 ```tsx
 type Item = { id: number; name: string; price: number };
 ```
 
-ถ้าพิมพ์ `item.prise` ผิด ตัวแปลจะบอกทันที ไม่ต้องรอไปเจอตอนใช้จริง
+If you mistype `item.prise`, the compiler tells you at once. You do not have to run into it while using the app.
 
-## แยกแถวเป็นคอมโพเนนต์
+## Make the row a component
 
-`Row` รับข้อมูลผ่าน props และไม่ได้ลบเอง แต่เรียก `onRemove` ให้ `App` ซึ่งเป็นเจ้าของรายการจัดการ
+`Row` receives its data through props. It does not remove anything itself. It calls `onRemove`, and `App`, which owns the list, does the work.
 
-`key={item.id}` บอกว่าแถวไหนเป็นแถวไหน เมื่อลบแถวกลาง แถวอื่นจึงไม่สลับกัน
+`key={item.id}` tells Recur which row is which, so the other rows do not get mixed up when you remove one from the middle.
 
-## สร้างรายการใหม่ ไม่แก้ของเดิม
+## Create a new list instead of changing the old one
 
 ```tsx
-setItems([...items, newItem]);                   // เพิ่ม
-setItems(items.filter((x) => x.id !== item.id)); // ลบ
+setItems([...items, newItem]);                   // add
+setItems(items.filter((x) => x.id !== item.id)); // remove
 ```
 
-แบบ `items.push(newItem)` ใช้ไม่ได้ ตัวแปลจะแจ้ง error
+`items.push(newItem)` does not work. The compiler reports an error.
 
-ลองปิดแอปแล้วเปิดใหม่ รายการหายหมด ตอนหน้าจะบันทึกลงไฟล์
+Close the app and open it again: the list is gone. In the next part you will save it to a file.

@@ -1,21 +1,21 @@
-# เลือกข้อความและเมนูคลิกขวา
+# Selecting text and right-click menus
 
-- ลากเมาส์เพื่อเลือกข้อความบนหน้า ดับเบิลคลิกเลือกคำ คลิกสามครั้งเลือกย่อหน้า Shift กับคลิกยืดออก
-- Ctrl+C คัดลอก และ Ctrl+A เลือกทั้งหน้า ใช้ได้แม้คีย์บอร์ดอยู่ที่ภาษาไทย
-- คลิกขวาได้เมนู ตัด คัดลอก วาง เลือกทั้งหมด เป็นภาษาไทยถ้า Windows เป็นภาษาไทย
-- กันไม่ให้เลือกด้วย `user-select: none` ส่วนปุ่มเลือกไม่ได้อยู่แล้ว
+- Drag to select text on the page. Double-click selects a word, triple-click a paragraph, and Shift+click extends the selection.
+- Ctrl+C copies and Ctrl+A selects the whole page. They also work when the keyboard is set to Thai.
+- Right-click opens a menu with Cut, Copy, Paste and Select all. It is in Thai if Windows is in Thai, and in English otherwise.
+- Use `user-select: none` to prevent selecting. Buttons cannot be selected anyway.
 
-เมนูของแอปเอง
+Your app's own menu:
 
 ```tsx
 import { showMenu } from "recur";
 
 <div onContextMenu={() => showMenu([
-  { label: "แก้ไข", onSelect: () => edit(id) },
+  { label: "Edit", onSelect: () => edit(id) },
   "line",
-  { label: "ลบ", onSelect: () => remove(id), disabled: locked },
+  { label: "Remove", onSelect: () => remove(id), disabled: locked },
 ])}>
 ```
 
-- ใช้ลูกศร, Enter และ Esc ได้ และโปรแกรมอ่านหน้าจออ่านเมนูได้
-- เมนูวาดในหน้าต่างของแอป จึงไม่ยื่นออกนอกหน้าต่าง และยังไม่มีเมนูซ้อนเมนู
+- Arrow keys, Enter and Esc work, and screen readers can read the menu.
+- The menu is drawn inside the app's window, so it cannot extend past the edge. Menus inside menus are not available yet.

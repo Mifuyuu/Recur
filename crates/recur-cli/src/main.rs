@@ -22,7 +22,7 @@ Recur v0.9: เขียนหน้าจอแบบ React กับ CSS แ�
                             ทำตัวติดตั้งสำหรับ Windows เก็บไว้ที่ dist/
   recur key <ไฟล์>          สร้างกุญแจลับสำหรับเซ็นไฟล์อัปเดต
   recur update <โฟลเดอร์> --key <ไฟล์กุญแจ>
-                            ทำตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว ดู docs/UPDATE.md
+                            ทำตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว ดู docs/th/UPDATE.md
 
 ตัวเลือกของ update
   --key <ไฟล์>         กุญแจลับ ใส่ได้หลายครั้งตอนเปลี่ยนกุญแจ
@@ -36,7 +36,7 @@ Recur v0.9: เขียนหน้าจอแบบ React กับ CSS แ�
   --out <ไฟล์>         ที่เก็บโปรแกรม
   --debug              build เร็วขึ้น แต่โปรแกรมใหญ่และช้ากว่า (ใช้กับ installer และ update ไม่ได้)
   --sign \"<คำสั่ง>\"    เซ็นชื่อโปรแกรม Windows ด้วยคำสั่งนี้ {file} คือไฟล์ที่ต้องเซ็น
-                       ตั้งเป็นตัวแปร RECUR_SIGN แทนได้ ดู docs/INSTALLER.md";
+                       ตั้งเป็นตัวแปร RECUR_SIGN แทนได้ ดู docs/th/INSTALLER.md";
 
 fn fail(m: impl std::fmt::Display) -> ! {
     eprintln!("ผิดพลาด: {m}");
@@ -114,7 +114,7 @@ fn main() {
             let made = installer::make(o);
             println!("เสร็จแล้ว: {} ({:.1} MB)", made.file.display(), made.size as f64 / 1048576.0);
             if !made.signed {
-                println!("ไฟล์นี้ยังไม่ได้เซ็นชื่อ Windows จะเตือนคนที่เปิด และบางเครื่องจะไม่ยอมให้เปิด วิธีเซ็นอยู่ใน docs/INSTALLER.md");
+                println!("ไฟล์นี้ยังไม่ได้เซ็นชื่อ Windows จะเตือนคนที่เปิด และบางเครื่องจะไม่ยอมให้เปิด วิธีเซ็นอยู่ใน docs/th/INSTALLER.md");
             }
         }
         "run" => {
