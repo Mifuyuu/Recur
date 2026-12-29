@@ -9,8 +9,7 @@ use recur_compiler::full_path;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
-const HELP: &str = "\
-Recur v0.9: write the screen in React-style TSX and CSS, and get a native program
+const HELP: &str = concat!("Recur v", env!("CARGO_PKG_VERSION"), ": write the screen in React-style TSX and CSS, and get a native program
 
 Commands
   recur new   <folder>      create a new app
@@ -36,7 +35,7 @@ Options of build, run, installer and update
   --out <file>         where to put the program
   --debug              builds faster, but the program is larger and slower (not for installer and update)
   --sign \"<command>\"   sign Windows programs with this command, {file} is the file to sign
-                       or set the variable RECUR_SIGN, see docs/INSTALLER.md";
+                       or set the variable RECUR_SIGN, see docs/INSTALLER.md");
 
 fn fail(m: impl std::fmt::Display) -> ! {
     eprintln!("error: {m}");
@@ -163,8 +162,10 @@ fn write(path: &Path, text: &str) {
     }
 }
 
+/// The code of Recur: where `RECUR_HOME` says, or next to this program as in a release, or where it was built.
 fn home() -> PathBuf {
-    std::env::var_os("RECUR_HOME").map_or(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), PathBuf::from)
+    let beside = || std::env::current_exe().ok()?.parent().filter(|d| d.join("crates/recur-runtime").is_dir()).map(PathBuf::from);
+    std::env::var_os("RECUR_HOME").map(PathBuf::from).or_else(beside).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 
 /// A crate that is part of Recur, as a path that fits into a Cargo.toml.

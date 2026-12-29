@@ -6,7 +6,7 @@ import Machine from "./Machine";
 declare const VERSION: string; // from vite.config.ts
 const BASE = import.meta.env.BASE_URL;
 const REPO = "https://github.com/Mifuyuu/Recur";
-const START = `git clone ${REPO}.git\ncd Recur\ncargo install --path crates/recur-cli\n\nrecur new my-app\nrecur dev my-app`;
+const START = "recur new my-app\nrecur dev my-app\nrecur build my-app";
 
 export type Words = (en: string, th: string) => string;
 
@@ -41,7 +41,7 @@ function Commands({ t }: { t: Words }) {
       <pre tabIndex={0}>
         <code>{START}</code>
       </pre>
-      <button type="button" onClick={() => navigator.clipboard.writeText(START.replace("\n\n", "\n")).then(() => setCopied(true), () => {})}>
+      <button type="button" onClick={() => navigator.clipboard.writeText(START).then(() => setCopied(true), () => {})}>
         {copied ? t("Copied", "คัดลอกแล้ว") : t("Copy", "คัดลอก")}
       </button>
     </div>
@@ -214,12 +214,12 @@ export default function App({ thai }: { thai: boolean }) {
           <Commands t={t} />
           <p>
             {t(
-              "You need Rust 1.97 or later. Recur has not reached 1.0. It is tested on Windows 11 and Ubuntu, and does not run on macOS yet.",
-              "ต้องมี Rust 1.97 ขึ้นไป Recur ยังไม่ถึงรุ่น 1.0 ลองแล้วบน Windows 11 และ Ubuntu ยังใช้บน macOS ไม่ได้",
+              "Download Recur, then run these. Only the last one needs Rust. Recur has not reached 1.0. It is tested on Windows 11 and Ubuntu, and does not run on macOS yet.",
+              "ดาวน์โหลด Recur แล้วใช้คำสั่งนี้ เฉพาะบรรทัดสุดท้ายที่ต้องมี Rust Recur ยังไม่ถึงรุ่น 1.0 ลองแล้วบน Windows 11 และ Ubuntu ยังใช้บน macOS ไม่ได้",
             )}
           </p>
           <a className="button" href={doc("start")}>
-            {t("Read the installation guide", "อ่านวิธีติดตั้ง")}
+            {t("Download and install", "ดาวน์โหลดและติดตั้ง")}
           </a>
         </section>
       </main>

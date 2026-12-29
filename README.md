@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.9-1f4bd8" alt="Version 0.9">
+  <a href="https://github.com/Mifuyuu/Recur/releases/latest"><img src="https://img.shields.io/github/v/release/Mifuyuu/Recur?label=version&color=1f4bd8" alt="Latest version"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="Runs on Windows and Linux">
   <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 or later">
 </p>
@@ -40,24 +40,21 @@ Recur is a framework for building desktop apps. You write the interface in React
 
 ## Getting started
 
-You need [Rust](https://rustup.rs) 1.97 or later (tested up to 1.101.0).
+Download the file for Windows or Linux from the [latest release](https://github.com/Mifuyuu/Recur/releases/latest), unpack it, and add the folder to your `PATH`.
 
 ```sh
-git clone https://github.com/Mifuyuu/Recur.git
-cd Recur
-cargo install --path crates/recur-cli
-
 recur new my-app
 recur dev my-app
 ```
 
-Open `my-app/src/app.css`, change a color and save. The app window updates right away. When you are ready, run `recur build my-app` to create the program in `my-app/dist/`.
+Open `my-app/src/app.css`, change a color and save. The app window updates right away. When you are ready, run `recur build my-app` to create the program in `my-app/dist/`. Only this step needs [Rust](https://rustup.rs) 1.97 or later (tested up to 1.101.0).
 
 `recur new` also writes `tsconfig.json` and `recur.d.ts`, so VS Code and other editors complete names and underline wrong types without any npm package.
 
 - **Linux:** you need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
 - **Building Windows installers on Linux:** you need `gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`.
-- **Moving the Recur folder:** the `recur` command remembers where the folder was, so set `RECUR_HOME` to the new location.
+- **Windows may warn you** when you open `recur.exe`, because it is not signed yet.
+- **From the source code:** clone this repository and run `cargo install --path crates/recur-cli` in it. Set `RECUR_HOME` if you move the folder later.
 
 ## Example
 

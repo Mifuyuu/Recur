@@ -1,0 +1,69 @@
+name: Release
+# A tag such as v0.10.0 publishes. Started by hand, it only makes the files and tries them.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, exe: recur.exe, file: zip }
+          # The oldest one there is, because programs made here do not open on systems with an older glibc.
+          - { os: ubuntu-22.04, name: linux-x64, exe: recur, file: tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: The tag is the version in Cargo.toml
+        run: |
+          v=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$v" ]
+          echo "NAME=recur-$v-${{ matrix.name }}" >> "$GITHUB_ENV"
+      # The same setting that `recur build` uses, so that it opens on computers without Microsoft's library.
+      - run: cargo build --release --locked -p recur-cli --config "target.'cfg(target_env = \"msvc\")'.rustflags = [\"-Ctarget-feature=+crt-static\"]"
+      - name: Pack it with the code that `recur build` needs
+        run: |
+          git -c core.autocrlf=false archive --prefix="$NAME/" HEAD Cargo.toml Cargo.lock LICENSE-MIT LICENSE-APACHE README.md crates examples | tar -x
+          cp "target/release/${{ matrix.exe }}" "$NAME/"
+          PYTHONUTF8=1 python3 .github/licenses.py > "$NAME/THIRD-PARTY-LICENSES.txt"
+          if [ ${{ matrix.file }} = zip ]; then 7z a "$NAME.zip" "$NAME" > /dev/null; else tar -czf "$NAME.tar.gz" "$NAME"; fi
+      - name: Try the file as someone who downloads it
+        run: |
+          mv crates not-here
+          file="$PWD/$NAME.${{ matrix.file }}"
+          cd "$(mktemp -d)"
+          if [ ${{ matrix.file }} = zip ]; then 7z x "$file" > /dev/null; else tar -xf "$file"; fi
+          recur="$PWD/$NAME/${{ matrix.exe }}"
+          if grep -qi vcruntime140.dll "$recur"; then echo "it needs a library that many computers do not have"; exit 1; fi
+          "$recur" new my-app
+          "$recur" check my-app
+          "$recur" build my-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.NAME }}.${{ matrix.file }}
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" recur-* --verify-tag --generate-notes --title "Recur $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

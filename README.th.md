@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.9-1f4bd8" alt="รุ่น 0.9">
+  <a href="https://github.com/Mifuyuu/Recur/releases/latest"><img src="https://img.shields.io/github/v/release/Mifuyuu/Recur?label=version&color=1f4bd8" alt="รุ่นล่าสุด"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="รองรับ Windows และ Linux">
   <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 ขึ้นไป">
 </p>
@@ -40,24 +40,21 @@ Recur เป็น framework สำหรับสร้างแอปเดส
 
 ## เริ่มใช้งาน
 
-ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป (ทดสอบถึงรุ่น 1.101.0)
+ดาวน์โหลดไฟล์สำหรับ Windows หรือ Linux จาก [รุ่นล่าสุด](https://github.com/Mifuyuu/Recur/releases/latest) แตกไฟล์ แล้วเพิ่มโฟลเดอร์นั้นเข้าใน `PATH`
 
 ```sh
-git clone https://github.com/Mifuyuu/Recur.git
-cd Recur
-cargo install --path crates/recur-cli
-
 recur new my-app
 recur dev my-app
 ```
 
-เปิด `my-app/src/app.css` แก้สี แล้วบันทึก หน้าต่างแอปจะเปลี่ยนตามทันที เมื่อพร้อมแล้วใช้ `recur build my-app` เพื่อสร้างโปรแกรมใน `my-app/dist/`
+เปิด `my-app/src/app.css` แก้สี แล้วบันทึก หน้าต่างแอปจะเปลี่ยนตามทันที เมื่อพร้อมแล้วใช้ `recur build my-app` เพื่อสร้างโปรแกรมใน `my-app/dist/` เฉพาะขั้นนี้ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป (ทดสอบถึงรุ่น 1.101.0)
 
 `recur new` สร้าง `tsconfig.json` และ `recur.d.ts` ให้ด้วย VS Code และ editor อื่นจึงเติมชื่อและขีดเส้นใต้ชนิดที่ผิดได้ โดยไม่ต้องลงแพ็กเกจ npm
 
 - **Linux:** ต้องมี `libxkbcommon-x11` และต้องมี `zenity` หรือ `kdialog` ถ้าแอปเปิดไฟล์ของผู้ใช้
 - **สร้างตัวติดตั้ง Windows จาก Linux:** ต้องมี `gcc-mingw-w64-x86-64` และ `rustup target add x86_64-pc-windows-gnu`
-- **ย้ายโฟลเดอร์ Recur:** ตั้ง `RECUR_HOME` ชี้ไปที่ใหม่ เพราะคำสั่ง `recur` จำตำแหน่งเดิมไว้
+- **Windows อาจเตือน** ตอนเปิด `recur.exe` เพราะยังไม่ได้เซ็นชื่อ
+- **ติดตั้งจากซอร์สโค้ด:** clone repo นี้ แล้วรัน `cargo install --path crates/recur-cli` ข้างใน ถ้าย้ายโฟลเดอร์ทีหลัง ให้ตั้ง `RECUR_HOME`
 
 ## ตัวอย่างโค้ด
 

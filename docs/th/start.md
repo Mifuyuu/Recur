@@ -8,7 +8,17 @@ Recur แปลงโค้ด `.tsx` กับ `.css` ที่เขียน�
 
 ## ติดตั้ง
 
-ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป และ [Git](https://git-scm.com) บน Windows ตัวติดตั้ง Rust จะบอกเองถ้าต้องลง Visual Studio Build Tools เพิ่ม
+1. ดาวน์โหลดไฟล์สำหรับ Windows หรือ Linux (x64) จาก [รุ่นล่าสุด](https://github.com/Mifuyuu/Recur/releases/latest) แล้วแตกไฟล์
+2. เพิ่มโฟลเดอร์ที่มี `recur.exe` (บน Linux คือ `recur`) เข้าใน `PATH` หรือเปิดเทอร์มินัลในโฟลเดอร์นั้น แล้วพิมพ์ `.\recur` (บน Linux คือ `./recur`) แทนคำว่า `recur` ในคู่มือนี้
+
+แค่นี้ก็สร้างแอปและดูผลด้วย `recur dev` ได้แล้ว **ถ้าจะ build เป็นโปรแกรมจริง ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไปด้วย** บน Windows ตัวติดตั้ง Rust จะบอกเองถ้าต้องลง Visual Studio Build Tools เพิ่ม
+
+- **Windows อาจเตือน** ตอนเปิดโปรแกรม เพราะยังไม่ได้เซ็นชื่อ เครื่องที่เปิด Smart App Control อาจไม่ยอมให้เปิด
+- **บน Linux** ต้องมี `libxkbcommon-x11` ด้วย และถ้าแอปเปิดไฟล์ของผู้ใช้ ต้องมี `zenity` หรือ `kdialog`
+- **อย่าลบไฟล์อื่นในโฟลเดอร์** `recur build` ใช้โค้ดที่อยู่ข้างตัวโปรแกรม
+
+::: details ติดตั้งจากซอร์สโค้ดแทน
+ต้องมี Rust และ [Git](https://git-scm.com)
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -16,9 +26,6 @@ cd Recur
 cargo install --path crates/recur-cli
 ```
 
-บน Linux ต้องมี `libxkbcommon-x11` ด้วย และถ้าแอปเปิดไฟล์ของผู้ใช้ ต้องมี `zenity` หรือ `kdialog`
-
-::: tip อย่าลบหรือย้ายโฟลเดอร์ Recur
 คำสั่ง `recur` ใช้โค้ดในโฟลเดอร์นี้ตอน build ถ้าย้าย ให้ตั้งตัวแปร `RECUR_HOME` ชี้ไปที่ใหม่
 :::
 
@@ -29,7 +36,7 @@ recur new my-app
 recur dev my-app
 ```
 
-หน้าต่างแอปเปิดขึ้นมา ปล่อยค้างไว้ แล้วเปิด `my-app/src/App.tsx` ในโปรแกรมแก้โค้ด เปลี่ยนคำว่า `สวัสดี` เป็นอย่างอื่น แล้วบันทึก หน้าต่างเปลี่ยนตามทันที
+หน้าต่างแอปเปิดขึ้นมา ปล่อยค้างไว้ แล้วเปิด `my-app/src/App.tsx` ในโปรแกรมแก้โค้ด เปลี่ยนคำว่า `Hello` เป็นอย่างอื่น แล้วบันทึก หน้าต่างเปลี่ยนตามทันที
 
 ## ในโฟลเดอร์มีอะไร
 

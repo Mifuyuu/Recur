@@ -8,7 +8,17 @@ It runs on Windows 11 and Linux (X11), and supports only part of React and CSS. 
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.97 or later and [Git](https://git-scm.com). On Windows, the Rust installer tells you if you also need the Visual Studio Build Tools.
+1. Download the file for Windows or Linux (x64) from the [latest release](https://github.com/Mifuyuu/Recur/releases/latest), and unpack it.
+2. Add the folder that has `recur.exe` (`recur` on Linux) to your `PATH`. Or open a terminal in that folder, and type `.\recur` (`./recur` on Linux) where this guide says `recur`.
+
+This is enough to create apps and to see them with `recur dev`. **To build a finished program you also need [Rust](https://rustup.rs) 1.97 or later.** On Windows, the Rust installer tells you if you also need the Visual Studio Build Tools.
+
+- **Windows may warn you** when you open the program, because it is not signed yet. Computers with Smart App Control turned on may refuse to open it.
+- **On Linux** you also need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
+- **Keep the other files in the folder.** `recur build` uses the code next to the program.
+
+::: details Install from the source code instead
+You need Rust and [Git](https://git-scm.com).
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -16,9 +26,6 @@ cd Recur
 cargo install --path crates/recur-cli
 ```
 
-On Linux you also need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
-
-::: tip Keep the Recur folder where it is
 The `recur` command uses the code in this folder when it builds. If you move the folder, set the `RECUR_HOME` variable to its new location.
 :::
 
