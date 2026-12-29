@@ -6,37 +6,43 @@
 </p>
 
 <p align="center">
-  เขียนแอปเดสก์ท็อปด้วย TSX และ CSS แล้วได้โปรแกรม native ที่ไม่มีเบราว์เซอร์อยู่ข้างใน
+  Write desktop apps in TSX and CSS. Ship native programs with no browser inside.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.9-1f4bd8" alt="รุ่น 0.9">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="รองรับ Windows และ Linux">
-  <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 ขึ้นไป">
+  <img src="https://img.shields.io/badge/version-0.9-1f4bd8" alt="Version 0.9">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="Runs on Windows and Linux">
+  <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 or later">
 </p>
 
 <p align="center">
-  <a href="#เริ่มใช้งาน">เริ่มใช้งาน</a> |
-  <a href="#ประสิทธิภาพ">ประสิทธิภาพ</a> |
-  <a href="#ระบบที่รองรับ">ระบบที่รองรับ</a> |
-  <a href="#ความปลอดภัย">ความปลอดภัย</a> |
-  <a href="#เอกสาร">เอกสาร</a>
+  <strong>English</strong> | <a href="README.th.md">ภาษาไทย</a>
 </p>
 
-Recur เป็น framework สำหรับสร้างแอปเดสก์ท็อป คุณเขียนหน้าจอด้วยไฟล์ `.tsx` แบบ React กับไฟล์ `.css` แล้ว Recur แปลงเป็น Rust ตอน build โปรแกรมที่ได้ไม่มีเบราว์เซอร์และไม่มีตัวรัน JavaScript
+<p align="center">
+  <a href="#getting-started">Getting started</a> |
+  <a href="#performance">Performance</a> |
+  <a href="#platform-support">Platform support</a> |
+  <a href="#security">Security</a> |
+  <a href="#documentation">Documentation</a>
+</p>
 
-- **ใช้ทรัพยากรน้อย:** แอปตัวอย่าง 11 จาก 12 ตัวใช้แรม 3.2 ถึง 7.7 MB ตอนเปิดเฉย ๆ บน Windows
-- **เขียนแบบที่คุ้นเคย:** `useState`, `useEffect`, `useRef`, `async`/`await`, grid, transition และ `@media`
-- **แก้แล้วเห็นผลทันที:** `recur dev` แสดงผลที่แก้โดยไม่ต้อง build ใหม่
-- **กำหนดสิทธิ์ได้:** หน้าจอเรียกได้เฉพาะคำสั่งและเซิร์ฟเวอร์ที่ประกาศไว้
-- **แจกได้ครบ:** สร้างตัวติดตั้ง Windows และอัปเดตที่เซ็นด้วยกุญแจของคุณ
+Recur is a framework for building desktop apps. You write the interface in React-style `.tsx` files and `.css` files, and Recur compiles them to Rust at build time. The finished program contains no browser and no JavaScript engine.
+
+- **Light on resources:** 11 of the 12 example apps use 3.2 to 7.7 MB of memory when idle on Windows.
+- **Familiar to write:** `useState`, `useEffect`, `useRef`, `async`/`await`, grid, transitions and `@media`.
+- **Instant feedback:** `recur dev` shows your edits without a rebuild.
+- **Declared permissions:** the interface can only use the commands and servers that the app declares.
+- **Ready to distribute:** build a Windows installer, and updates signed with your own key.
 
 > [!NOTE]
-> Recur ยังไม่ถึงรุ่น 1.0 และรองรับ React กับ CSS เพียงบางส่วน ถ้าใช้สิ่งที่ยังไม่รองรับ ตัวแปลจะแจ้ง error พร้อมบรรทัดและวิธีแก้ รายการทั้งหมดและข้อยกเว้นอยู่ใน [docs/LANGUAGE.md](docs/LANGUAGE.md)
+> Recur has not reached 1.0, and it supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. The full list, including the exceptions the compiler cannot detect, is in [docs/LANGUAGE.md](docs/LANGUAGE.md).
+>
+> The detailed documentation and the messages from the `recur` command are currently in Thai.
 
-## เริ่มใช้งาน
+## Getting started
 
-ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป (v0.9 ทดสอบด้วย 1.100.1)
+You need [Rust](https://rustup.rs) 1.97 or later (v0.9 was tested with 1.100.1).
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -47,13 +53,13 @@ recur new my-app
 recur dev my-app
 ```
 
-เปิด `my-app/src/app.css` แก้สี แล้วบันทึก หน้าต่างแอปจะเปลี่ยนตามทันที เมื่อพร้อมแล้วใช้ `recur build my-app` เพื่อสร้างโปรแกรมใน `my-app/dist/`
+Open `my-app/src/app.css`, change a color and save. The app window updates right away. When you are ready, run `recur build my-app` to create the program in `my-app/dist/`.
 
-- **Linux:** ต้องมี `libxkbcommon-x11` และต้องมี `zenity` หรือ `kdialog` ถ้าแอปเปิดไฟล์ของผู้ใช้
-- **สร้างตัวติดตั้ง Windows จาก Linux:** ต้องมี `gcc-mingw-w64-x86-64` และ `rustup target add x86_64-pc-windows-gnu`
-- **ย้ายโฟลเดอร์ Recur:** ตั้ง `RECUR_HOME` ชี้ไปที่ใหม่ เพราะคำสั่ง `recur` จำตำแหน่งเดิมไว้
+- **Linux:** you need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
+- **Building Windows installers on Linux:** you need `gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`.
+- **Moving the Recur folder:** the `recur` command remembers where the folder was, so set `RECUR_HOME` to the new location.
 
-## ตัวอย่างโค้ด
+## Example
 
 ```tsx
 import { useState } from "recur";
@@ -64,205 +70,207 @@ export default function App() {
 
   return (
     <label>
-      ชื่อ <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      {name !== "" && <strong>สวัสดี {name}</strong>}
+      Name <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      {name !== "" && <strong>Hello {name}</strong>}
     </label>
   );
 }
 ```
 
-แอปตัวอย่างใน `examples/` เปิดได้ด้วย `recur run` เช่น `recur run examples/journal`
+Run any of the apps in `examples/` with `recur run`, for example `recur run examples/journal`.
 
-| แอป | แสดงอะไร |
+| App | What it shows |
 |---|---|
-| `journal` | แถบหัวหน้าต่างที่วาดเอง โหมดมืด async และ `useRef` |
-| `album` | รูปจากเน็ตและจากเครื่อง และการอัปเดตตัวเอง |
-| `money` | ดึงข้อมูลจากเน็ต |
-| `weather` | ภาพเคลื่อนไหว ไล่สี svg และ `@media` |
-| `notepad` | เปิดและบันทึกไฟล์ |
-| `biglist` | รายชื่อ 100,000 แถว |
-| `board` | เงา grid และ transition |
-| `primes` | งานนานที่ยกเลิกได้ |
-| `todo`, `photos`, `counter`, `list` | จดรายการ ดูรูป ตัวนับเลข และรายการ 1,000 แถว |
+| `journal` | Custom title bar, dark mode, async and `useRef` |
+| `album` | Images from the web and from disk, and self-updating |
+| `money` | Fetching data from the network |
+| `weather` | Animation, gradients, svg and `@media` |
+| `notepad` | Opening and saving files |
+| `biglist` | A list of 100,000 people |
+| `board` | Shadows, grid and transitions |
+| `primes` | Long-running work that can be cancelled |
+| `todo`, `photos`, `counter`, `list` | A to-do list, a photo viewer, a counter and a list of 1,000 rows |
 
-## คำสั่ง
+## Commands
 
-| คำสั่ง | ทำอะไร |
+| Command | What it does |
 |---|---|
-| `recur new my-app` | สร้างแอปใหม่ |
-| `recur dev my-app` | เปิดแอปและแสดงผลที่แก้ทันที ขั้นตอนนี้ไม่ใช้ Rust |
-| `recur check my-app` | ตรวจโค้ดอย่างเดียว |
-| `recur run my-app` | build แล้วเปิด |
-| `recur build my-app` | สร้างโปรแกรมใน `my-app/dist/` |
-| `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
-| `recur key C:\keys\my-app.key` | สร้างกุญแจสำหรับเซ็นไฟล์อัปเดต |
-| `recur update my-app --key ...` | สร้างตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว |
+| `recur new my-app` | Creates a new app |
+| `recur dev my-app` | Opens the app and shows edits right away. This step does not use Rust |
+| `recur check my-app` | Checks the code without building |
+| `recur run my-app` | Builds the app and opens it |
+| `recur build my-app` | Creates the program in `my-app/dist/` |
+| `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
+| `recur key C:\keys\my-app.key` | Creates a key for signing updates |
+| `recur update my-app --key ...` | Creates an installer and a signed update file |
 
-## ประสิทธิภาพ
+## Performance
 
-### เทียบกับ Tauri
+### Compared with Tauri
 
-แอปเดียวกันจากไฟล์ `.tsx` และ `.css` ชุดเดียวกัน วัดด้วย Recur v0.4 บน Windows 11 เครื่องเดียว 3 รอบ ใช้ค่ากลาง ในแต่ละช่องคือ **Recur** / Tauri
+The same apps, built from the same `.tsx` and `.css` files. Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds. Each cell shows **Recur** / Tauri.
 
-| | ตัวนับเลข | รายการ 1,000 แถว | กระดานงาน |
+| | Counter | List of 1,000 rows | Task board |
 |---|---|---|---|
-| แรมเปิดเฉย ๆ (MB) | **3.1** / 71.2 | **7.6** / 94.4 | **4.9** / 72.6 |
-| แรมหลังทำงาน (MB) | **3.2** / 75.7 | **8.6** / 122.5 | **5.3** / 90.1 |
-| เห็นภาพแรก (ms) | **115** / 666 | **197** / 681 | **134** / 680 |
-| กดแล้วภาพเปลี่ยน (ms) | **28** / 33 | **29** / 34 | ไม่ได้วัด |
-| เวลา CPU ตอนทำงาน (ms) | **328** / 1,359 | **1,000** / 1,328 | **1,469** / 2,641 |
-| จำนวนโปรเซส | **1** / 7 | **1** / 7 | **1** / 7 |
-| ขนาดโปรแกรม (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
+| Memory when idle (MB) | **3.1** / 71.2 | **7.6** / 94.4 | **4.9** / 72.6 |
+| Memory after use (MB) | **3.2** / 75.7 | **8.6** / 122.5 | **5.3** / 90.1 |
+| Time to first picture (ms) | **115** / 666 | **197** / 681 | **134** / 680 |
+| Click to screen change (ms) | **28** / 33 | **29** / 34 | Not measured |
+| CPU time during use (ms) | **328** / 1,359 | **1,000** / 1,328 | **1,469** / 2,641 |
+| Processes | **1** / 7 | **1** / 7 | **1** / 7 |
+| Program size (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
 
-เวลาตอบเมื่อกดเกือบเท่ากัน ต่างราว 5 ms โปรแกรม Tauri ในชุดนี้ build ด้วย mingw ไม่ใช่ MSVC และเวลา CPU ของ Tauri อาจรวมช่วงเริ่มต้นของ WebView2 วิธีวัด ข้อจำกัด และเรื่องที่ Tauri ทำได้ดีกว่า อยู่ใน [compare/README.md](compare/README.md)
+Click response is nearly the same, about 5 ms apart. The Tauri programs were built with mingw rather than MSVC, and Tauri's CPU time may include WebView2 starting up. The method, the limits and what Tauri does better are in [compare/README.md](compare/README.md).
 
-### ผลของ v0.9
+### Results for v0.9
 
-| | Windows 11 24H2 (เครื่องเดียว รอบเดียว) | Linux |
+| | Windows 11 24H2 (one computer, one round) | Linux |
 |---|---|---|
-| ตัวตรวจอัตโนมัติ | ผ่าน 85 จาก 85 ข้อ | ใช้ชุดทดสอบใน `tests/` |
-| แรมของรายชื่อ 100,000 แถว | 22.2 MB | ดูใน [docs/MEMORY.md](docs/MEMORY.md) |
-| CPU ของแอปอากาศซึ่งขยับตลอด เทียบกับ v0.8 | 143.0 เหลือ 57.3 ms ต่อวินาทีของหนึ่งคอร์ | 40 ถึง 43 เหลือ 23 ms ต่อวินาทีของหนึ่งคอร์ |
-| CPU เมื่อไม่มีอะไรขยับ | 0 | 0 |
+| Automated checker | 85 of 85 checks passed | Uses the test suite in `tests/` |
+| Memory for the list of 100,000 people | 22.2 MB | See [docs/MEMORY.md](docs/MEMORY.md) |
+| CPU for the constantly animated weather app, compared with v0.8 | 143.0 down to 57.3 ms per second of one core | 40 to 43 down to 23 ms per second of one core |
+| CPU when nothing moves | 0 | 0 |
 
-ตารางเต็ม ผลดิบ และเรื่องที่ยังเป็นการอนุมาน อยู่ใน [docs/MEMORY.md](docs/MEMORY.md)
+The full tables, the raw results and what is still inferred rather than measured are in [docs/MEMORY.md](docs/MEMORY.md).
 
-## ระบบที่รองรับ
+## Platform support
 
-| ระบบ | สถานะ |
+| Platform | Status |
 |---|---|
-| Windows 11 24H2 x64 | ทดสอบแล้วบนเครื่องจริงหนึ่งเครื่อง |
-| Ubuntu 24.04 x64 (X11) | ทดสอบแล้วบนจอจำลอง |
-| Windows 10 และ Windows 11 รุ่นอื่น x64 | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
-| Linux รุ่นอื่น x64 (X11 หรือ XWayland) | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
-| macOS | ยังไม่รองรับ |
+| Windows 11 24H2 x64 | Tested on one real computer |
+| Ubuntu 24.04 x64 (X11) | Tested on a virtual display |
+| Windows 10 and other Windows 11 versions, x64 | Expected to work, not tested |
+| Other Linux distributions, x64 (X11 or XWayland) | Expected to work, not tested |
+| macOS | Not supported yet |
 
-บน Windows ยังไม่มีคนยืนยันด้วยมือเรื่องการเปิดและบันทึกไฟล์ข้อความ การเลื่อนรายชื่อ 100,000 แถว emoji และ Narrator รายการอยู่ใน [windows/README.txt](windows/README.txt) ข้อ ค ส่วนหลักฐานของแต่ละระบบอยู่ใน [docs/SUPPORT.md](docs/SUPPORT.md)
+On Windows, nobody has yet confirmed these by hand: opening and saving text files, scrolling the list of 100,000 people, emoji and Narrator. They are listed in section ค of [windows/README.txt](windows/README.txt). The evidence for each platform is in [docs/SUPPORT.md](docs/SUPPORT.md).
 
-## ความปลอดภัย
+## Security
 
-**กันได้ และมีชุดทดสอบ**
+**Recur protects against these, and has tests for them**
 
-- โค้ดหน้าจอเรียกคำสั่งที่ไม่ได้ประกาศ
-- ชื่อไฟล์ที่พยายามออกนอกโฟลเดอร์: `..`, ที่อยู่เต็ม, ไดรฟ์, ชื่ออุปกรณ์ Windows และลิงก์
-- ไฟล์หรือข้อมูลที่ใหญ่หรือซ้อนลึกผิดปกติ
-- การต่อไปยังเซิร์ฟเวอร์ที่ไม่ได้ประกาศ รวมทั้งเมื่อเซิร์ฟเวอร์ส่งต่อไปที่อื่น และเซิร์ฟเวอร์ที่ใบรับรองใช้ไม่ได้
-- รูปที่ทำมาโจมตีตัวอ่านรูป คลี่ในโปรแกรมแยกที่มีเพดานแรมและเวลา ล้มแล้วแอปไม่ล้มตาม
-- ไฟล์อัปเดตที่ไม่ได้มาจากผู้ทำแอป เสีย หรือเป็นรุ่นเก่า
-- การแตะไฟล์ของผู้ใช้ที่ไม่ได้เลือก รวมทั้งไฟล์ที่เลือกแล้วถูกสลับเป็นลิงก์ไปที่อื่น
+- Interface code calling commands that were not declared
+- File names that try to leave the app's folder: `..`, absolute paths, drives, Windows device names and links
+- Files or data that are unusually large or deeply nested
+- Connections to servers that were not declared, including through redirects, and servers with invalid certificates
+- Images made to attack the image decoder. They are decoded in a separate process with memory and time limits, so a crash there does not take down the app
+- Update files that are damaged, outdated or not from the app's maker
+- Access to user files that the user did not pick, including picked files that are later swapped for a link to somewhere else
 
-**กันไม่ได้**
+**Recur does not protect against these**
 
-- โค้ด Rust ใน `native/` ของแอปเอง ซึ่งทำได้ทุกอย่างที่โปรแกรมทั่วไปทำได้
-- โปรแกรมอื่นที่รันด้วยบัญชีเดียวกัน และเข้ามาแก้โฟลเดอร์ของแอปในจังหวะเดียวกัน
-- กุญแจลับของผู้ทำแอปหลุด หรือเซิร์ฟเวอร์ซ่อนรุ่นใหม่ไว้ (ดู [docs/UPDATE.md](docs/UPDATE.md))
-- บน Windows ถ้าตัวอ่านรูปมีช่องโหว่จริง โปรแกรมแยกนั้นยังอ่านไฟล์หรือต่อเน็ตได้ แต่เขียนไฟล์ของคุณไม่ได้
-- hard link ที่มีคนเอามาวางไว้ในโฟลเดอร์ของแอป (อ่านได้ แต่การบันทึกไม่แก้ไฟล์ต้นทาง)
+- The app's own Rust code in `native/`, which can do anything a normal program can
+- Other programs running under the same account that change the app's folder at the same moment
+- A leaked private key, or a server that hides a new version (see [docs/UPDATE.md](docs/UPDATE.md))
+- On Windows, a real vulnerability in the image decoder: the separate process could still read files or use the network, but it cannot write to your files
+- Hard links that someone places in the app's folder (they can be read, but saving does not change the original file)
 
-### ข้อมูลของแอป
+### App data
 
-| ระบบ | โฟลเดอร์ |
+| Platform | Folder |
 |---|---|
-| Windows | `%LOCALAPPDATA%\<id ของแอป>` เช่น `C:\Users\คุณ\AppData\Local\recur-todo` |
-| Linux | `~/.local/share/<id ของแอป>` หรือใน `$XDG_DATA_HOME` ถ้าตั้งไว้ |
+| Windows | `%LOCALAPPDATA%\<app id>`, for example `C:\Users\you\AppData\Local\recur-todo` |
+| Linux | `~/.local/share/<app id>`, or inside `$XDG_DATA_HOME` if it is set |
 
-ข้างในมี `files` (ข้อมูล), `logs` (บันทึกปัญหา) และ `lock`
+The folder contains `files` (data), `logs` (problem reports) and `lock`.
 
-**ลบข้อมูล:** ปิดแอปแล้วลบโฟลเดอร์นั้นทั้งโฟลเดอร์ หรือติ๊กช่องลบข้อมูลตอนถอนการติดตั้ง ถ้าไม่ติ๊ก ข้อมูลยังอยู่
+**Deleting the data:** close the app and delete the whole folder, or tick the option to delete data when you uninstall. If you do not tick it, the data stays.
 
-ข้อมูลเก็บเป็นข้อความธรรมดา ไม่ได้เข้ารหัส โปรแกรมอื่นที่รันด้วยบัญชีของคุณอ่านได้ จึงไม่ควรเก็บรหัสผ่าน
+Data is stored as plain text and is not encrypted. Other programs running under your account can read it, so do not store passwords in it.
 
-## เอกสาร
+## Documentation
 
-| เอกสาร | เนื้อหา |
+These documents are in Thai.
+
+| Document | Contents |
 |---|---|
-| [LANGUAGE.md](docs/LANGUAGE.md) | TSX และ CSS ที่ใช้ได้และยังใช้ไม่ได้ |
-| [WINDOW.md](docs/WINDOW.md) | แถบหัวหน้าต่างที่วาดเอง |
-| [INSTALLER.md](docs/INSTALLER.md) | ตัวติดตั้งและการเซ็นโปรแกรม |
-| [UPDATE.md](docs/UPDATE.md) | การอัปเดตตัวเองและกุญแจ |
-| [SUPPORT.md](docs/SUPPORT.md) | ระบบที่รองรับพร้อมหลักฐาน |
-| [MEMORY.md](docs/MEMORY.md) | ผลวัดแรมและ CPU |
-| [PLAN.md](docs/PLAN.md) | แผนและความคืบหน้า |
+| [LANGUAGE.md](docs/LANGUAGE.md) | Which TSX and CSS features work and which do not yet |
+| [WINDOW.md](docs/WINDOW.md) | Custom title bars |
+| [INSTALLER.md](docs/INSTALLER.md) | Installers and code signing |
+| [UPDATE.md](docs/UPDATE.md) | Self-updating and keys |
+| [SUPPORT.md](docs/SUPPORT.md) | Supported platforms, with evidence |
+| [MEMORY.md](docs/MEMORY.md) | Memory and CPU measurements |
+| [PLAN.md](docs/PLAN.md) | Plan and progress |
 
-## โครงสร้าง repo
+## Repository layout
 
-| ที่ | คืออะไร |
+| Path | Contents |
 |---|---|
-| `crates/recur-compiler` | ตัวแปล `.tsx` และ `.css` เป็น Rust |
-| `crates/recur-runtime` | ส่วนที่ติดไปในแอป: state, จัดหน้า, ข้อความ, ช่องกรอก, รูป, ตัววาด, หน้าต่าง |
-| `crates/recur-native` | ไฟล์ เน็ต สิทธิ์ คิว และ log แยกจากส่วนหน้าจอทั้งหมด |
-| `crates/recur-live` | ส่วนของ `recur dev`: อ่านโค้ดที่แปลแล้วและทำตามโดยไม่ต้อง build ไม่ติดไปในแอป |
-| `crates/recur-cli` | คำสั่ง `recur` รวมไอคอน เลขรุ่น และการเซ็น |
-| `crates/recur-installer` | ตัวติดตั้งและตัวถอนที่ผู้ใช้เปิด |
-| `crates/recur-measure` | ตัววัดแรม ตัวตรวจบน Windows และตัวเทียบกับ Tauri |
-| `examples/` | บันทึกประจำวัน, อัลบั้มรูป, แลกเงิน, อากาศ, สมุดบันทึก, รายชื่อ 100,000 แถว, กระดานงาน, จดรายการ, นับจำนวนเฉพาะ, ดูรูป, ตัวนับเลข และรายการ 1,000 แถว |
-| `compare/` | แอปเดียวกันใน Tauri และวิธีเทียบ |
-| `tests/` | ชุดทดสอบ |
-| `windows/` | รายการทดสอบบน Windows และที่วางโปรแกรมที่ build เอง (ไม่เก็บใน git) |
+| `crates/recur-compiler` | Compiles `.tsx` and `.css` to Rust |
+| `crates/recur-runtime` | The part that ships in every app: state, layout, text, input fields, images, painting and windows |
+| `crates/recur-native` | Files, network, permissions, queues and logs, kept separate from the interface |
+| `crates/recur-live` | Powers `recur dev`: runs the compiled code directly without a build. Not included in finished apps |
+| `crates/recur-cli` | The `recur` command, including icons, version numbers and signing |
+| `crates/recur-installer` | The installer and uninstaller that users open |
+| `crates/recur-measure` | The memory meter, the Windows checker and the Tauri comparison |
+| `examples/` | The 12 example apps |
+| `compare/` | The same apps in Tauri, and how they are compared |
+| `tests/` | The test suite |
+| `windows/` | The Windows test checklist, and the place for programs you build yourself (not kept in git) |
 
-## ทดสอบ
+## Testing
 
 ```sh
-cargo test                      # ทั้งหมดที่ไม่ต้องใช้หน้าจอ
-cargo test -p recur-tests --features live   # แอปทดสอบชุดเดียวกัน แต่ทำงานแบบ recur dev
-tests/dev.sh RECUR              # recur dev กับหน้าต่างจริง (Linux)
-tests/webkit/run.sh             # เทียบตำแหน่งกล่องและภาพกับ WebKit (Linux)
-tests/memory.sh                 # วัดแรมซ้ำ (Linux)
-tests/growth.sh                 # ใช้ซ้ำแล้วดูว่าแรมโตไหม (Linux)
-tests/cpu.py โฟลเดอร์แอป           # CPU และเวลาวาดต่อภาพ ตอนนิ่งและตอนขยับ (Linux)
-tests/latency/run.sh            # กดแล้วจอตอบเร็วแค่ไหน ระหว่างทำงานหนัก (Linux)
-tests/screen-reader/run.sh      # อ่านแอปแบบโปรแกรมอ่านหน้าจอ (Linux)
-tests/installer/build.sh OUT    # สร้างตัวติดตั้งทดสอบ แล้วลองใน Wine:
+cargo test                      # everything that does not need a display
+cargo test -p recur-tests --features live   # the same test apps, run the way recur dev runs them
+tests/dev.sh RECUR              # recur dev with a real window (Linux)
+tests/webkit/run.sh             # compares box positions and pictures with WebKit (Linux)
+tests/memory.sh                 # measures memory again (Linux)
+tests/growth.sh                 # checks whether memory grows with repeated use (Linux)
+tests/cpu.py APP_FOLDER         # CPU and paint time per frame, still and moving (Linux)
+tests/latency/run.sh            # how fast the screen responds to a click under heavy work (Linux)
+tests/screen-reader/run.sh      # reads an app the way a screen reader does (Linux)
+tests/installer/build.sh OUT    # builds test installers, then tries them in Wine:
 tests/installer/wine.py OUT
-tests/installer/album.sh OUT    # สร้างชุดลองอัปเดตด้วยมือ กุญแจทำใหม่และทิ้งทุกครั้ง
-tests/screen-reader/memory.sh   # วัดแรมตอนมีโปรแกรมขอข้อมูลอ่านหน้าจอ (Linux)
+tests/installer/album.sh OUT    # builds a set for trying updates by hand, with a new throwaway key each time
+tests/screen-reader/memory.sh   # measures memory while a program requests screen reader data (Linux)
 ```
 
 <details>
-<summary>แต่ละส่วนทดสอบอย่างไร</summary>
+<summary>How each part is tested</summary>
 
-- ผลของโค้ดคำนวณ เทียบกับ Node.js
-- ตำแหน่งและขนาดกล่อง เทียบกับ React ใน WebKit โดยใช้ไฟล์ชุดเดียวกัน ภาพเคลื่อนไหวเทียบโดยหยุดทั้งสองฝั่งที่เวลาเดียวกัน
-- ไล่สีและ svg เทียบทีละจุดบนจอ
-- การวาดเฉพาะส่วนที่ขยับ ต้องได้ภาพเดียวกับการวาดทั้งหน้าทุกจุด (`tests/tests/moves.rs`)
-- เน็ต ทดสอบกับเซิร์ฟเวอร์จำลองในเครื่อง ไม่ต้องต่ออินเทอร์เน็ต ทั้งใบรับรองปลอม การส่งต่อ คำตอบใหญ่เกิน และสายหลุด (`crates/recur-native/tests/net.rs`)
-- รูปจากข้างนอก ทดสอบกับเซิร์ฟเวอร์จำลอง สีทุกชนิดไฟล์ การส่งต่อ การเก็บและลบ และไฟล์ที่ทำให้เสียแบบสุ่ม 240 แบบ (`tests/tests/outside.rs`)
-- ไฟล์อัปเดต เปลี่ยนทีละบิตทุกไบต์แล้วต้องถูกปฏิเสธ (`crates/recur-native/src/update.rs`) การติดตั้งจริงและการถูกปิดกลางคันลองใน Wine
-- `recur dev` ทดสอบด้วยโค้ดที่ตั้งใจทำให้เสีย 4,000 แบบ ต้องไม่ล้ม (`crates/recur-live/tests`)
-- ไฟล์ สิทธิ์ ไฟล์ที่ผู้ใช้เลือก และคิว ทดสอบแบบคนพยายามเจาะ รวมทั้งฆ่าโปรแกรมระหว่างบันทึก 60 ครั้ง (`crates/recur-native/tests`)
-- ดิสก์เต็ม ต้องมีดิสก์เล็ก ๆ ให้ลอง: `RECUR_SMALL_DISK=<โฟลเดอร์> cargo test -p recur-native -- --ignored full`
-- โค้ด async ชุดเดียวกันรันใน Node.js แล้วต้องได้ผลตรงกัน (`tests/tests/waiting.rs`)
-- แถบหัวหน้าต่างที่แอปวาดเอง ลาก ปรับขนาดทุกด้าน และปิดด้วยเมาส์จริงบน Linux (`tests/tests/window.rs`) และถามหน้าต่างทีละจุดใน Wine ที่จอ 100% และ 150%
-- การกด พิมพ์ไทย คัดลอก วาง และเลื่อนในหน้าต่างจริง เทียบภาพทีละพิกเซล (`tests/tests/window.rs`)
+- Results of computed code are compared with Node.js.
+- Box positions and sizes are compared with React in WebKit, using the same files. Animations are compared by stopping both sides at the same time.
+- Gradients and svg are compared pixel by pixel.
+- Painting only the parts that move must give exactly the same picture as painting the whole page (`tests/tests/moves.rs`).
+- Networking is tested against a local mock server, with no internet needed. It covers fake certificates, redirects, oversized replies and dropped connections (`crates/recur-native/tests/net.rs`).
+- External images are tested against a mock server: colors in every file type, redirects, storing and deleting, and 240 randomly corrupted files (`tests/tests/outside.rs`).
+- Update files must be rejected after flipping any single bit of any byte (`crates/recur-native/src/update.rs`). Real installs, and being closed halfway, are tried in Wine.
+- `recur dev` is tested with 4,000 deliberately broken variants of code and must not crash (`crates/recur-live/tests`).
+- Files, permissions, picked files and queues are tested from an attacker's point of view, including killing the program 60 times while it saves (`crates/recur-native/tests`).
+- Testing a full disk needs a small disk to try it on: `RECUR_SMALL_DISK=<folder> cargo test -p recur-native -- --ignored full`
+- The same async code runs in Node.js and must give the same results (`tests/tests/waiting.rs`).
+- Custom title bars are dragged, resized from every side and closed with a real mouse on Linux (`tests/tests/window.rs`), and queried point by point in Wine at 100% and 150% scaling.
+- Clicking, typing Thai, copying, pasting and scrolling in a real window are compared pixel by pixel (`tests/tests/window.rs`).
 
 </details>
 
-### ตรวจและวัดแรมบน Windows
+### Checking and measuring memory on Windows
 
-ใน repo นี้ไม่มีไฟล์ `.exe` ต้อง build เอง ตัวตรวจและตัววัดสร้างด้วย `tests/installer/build.sh windows` บน Linux ที่มี mingw-w64
+This repository contains no `.exe` files, so you build them yourself. Create the checker and the memory meter with `tests/installer/build.sh windows` on Linux with mingw-w64.
 
-1. เปิดโฟลเดอร์ `windows/` บน Windows
-2. ดับเบิลคลิก `recur-check.exe` แล้วกด Enter
-3. รอราว 5 นาที ผลอยู่ใน `results-check.txt`
+1. Open the `windows/` folder on Windows.
+2. Double-click `recur-check.exe` and press Enter.
+3. Wait about 5 minutes. The results are in `results-check.txt`.
 
-ถ้าอยากวัดแรมหลังลองใช้ด้วย ให้เปิด `recur-measure.exe` แทน
+To measure memory after using the apps as well, open `recur-measure.exe` instead.
 
-ตัวตรวจครบทุกข้อต้องมีแอปตัวอย่างที่ build แล้วใน `windows/` และ `recur.exe` กับโฟลเดอร์ `my-app` ใน `windows/live/` ด้วย
+To run every check, you also need the built example apps in `windows/`, and `recur.exe` with a `my-app` folder in `windows/live/`.
 
-## สัญญาอนุญาต
+## License
 
-Recur ยังไม่ได้กำหนดสัญญาอนุญาต
+Recur does not have a license yet.
 
-### ของคนอื่นที่ใช้
+### Third-party components
 
-- ตัวติดตั้งใช้ `lzma-rust2` (Apache 2.0) แตกไฟล์
-- ฟอนต์ Sarabun และสัญลักษณ์จาก Noto ใช้สัญญาอนุญาต SIL OFL 1.1
-- รายการคำไทยจาก ICU ใช้สัญญาอนุญาต Unicode
-- บน Linux แอปที่ต่อเน็ตมี `ureq` (MIT หรือ Apache 2.0) `rustls` (Apache 2.0, ISC หรือ MIT) และ `ring` (Apache 2.0 กับ ISC) บน Windows ใช้ WinHTTP ของระบบแทน
-- แอปที่เปิดรูปจากข้างนอกมี `image-webp` (MIT หรือ Apache 2.0) และแอปที่อัปเดตตัวเองมี `ed25519-dalek` กับ `curve25519-dalek` (BSD 3 ข้อ) และ `sha2` (MIT หรือ Apache 2.0) ถ้าแจกแอปแบบหลัง ให้แนบ [docs/LICENSES-update.txt](docs/LICENSES-update.txt)
-- รูปตัวอย่างจากเว็บในแอปอัลบั้มมาจาก Lorem Picsum (picsum.photos) โหลดตอนกดเท่านั้น ไม่มีรูปของเขาติดมาในชุดนี้
-- อัตราแลกเปลี่ยนในแอปตัวอย่างมาจาก Frankfurter ซึ่งไม่ต้องสมัครและไม่ต้องมีรหัส
-- ไลบรารี Rust จาก crates.io ใช้สัญญาอนุญาตแบบเปิด (เช่น MIT, Apache 2.0, MPL 2.0, Zlib) รายชื่ออยู่ใน `Cargo.lock`
-- ฝั่ง Tauri ใน `windows/compare` ของ v0.4 มี React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `compare/LICENSE-WebView2Loader.txt`)
+- The installer uses `lzma-rust2` (Apache 2.0) to unpack files.
+- The Sarabun font and the symbols from Noto are under the SIL OFL 1.1.
+- The Thai word list from ICU is under the Unicode license.
+- On Linux, apps that use the network include `ureq` (MIT or Apache 2.0), `rustls` (Apache 2.0, ISC or MIT) and `ring` (Apache 2.0 and ISC). On Windows they use the system's WinHTTP instead.
+- Apps that open external images include `image-webp` (MIT or Apache 2.0). Apps that update themselves include `ed25519-dalek` and `curve25519-dalek` (BSD 3-Clause) and `sha2` (MIT or Apache 2.0). If you distribute an app that updates itself, include [docs/LICENSES-update.txt](docs/LICENSES-update.txt).
+- The sample web images in the album app come from Lorem Picsum (picsum.photos) and are downloaded only when you click. None of them are included here.
+- Exchange rates in the example app come from Frankfurter, which needs no account and no key.
+- Rust libraries from crates.io use open source licenses (such as MIT, Apache 2.0, MPL 2.0 and Zlib). They are listed in `Cargo.lock`.
+- The Tauri side in `windows/compare` of v0.4 contains React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `compare/LICENSE-WebView2Loader.txt`).
 
-ข้อความเต็มของฟอนต์และคำไทยอยู่ใน `crates/recur-runtime/assets/`
+The full license texts for the fonts and the Thai word list are in `crates/recur-runtime/assets/`.
