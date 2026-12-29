@@ -1,0 +1,169 @@
+// What Recur offers, for editors such as VS Code. `recur check` has the last word.
+// Made by `recur new`. It is not part of the program.
+
+declare module "recur" {
+  export type ReactNode = JSX.Element | string | number | boolean | null | undefined | ReactNode[];
+  export type ReactElement = JSX.Element;
+
+  export function useState<T>(first: T | (() => T)): [T, (next: T | ((old: T) => T)) => void];
+  export function useEffect(run: () => void | (() => void), deps?: readonly unknown[]): void;
+  export interface MutableRefObject<T> { current: T }
+  export interface RefObject<T> { readonly current: T | null }
+  export function useRef<T>(first: T): MutableRefObject<T>;
+  export function useRef<T extends HTMLElement>(first: null): RefObject<T>;
+  export function useWindow(): { maximized: boolean; focused: boolean };
+
+  /** Only makes the rows near the screen. Every row needs a `key`. */
+  export function VirtualList<T>(props: JSX.Common<HTMLDivElement> & { items: readonly T[]; children: (item: T, index: number) => ReactNode }): JSX.Element;
+
+  // Events
+  interface AnyEvent { preventDefault(): void; stopPropagation(): void }
+  export interface MouseEvent<T = HTMLElement> extends AnyEvent {}
+  export interface FormEvent<T = HTMLElement> extends AnyEvent {}
+  export interface ChangeEvent<T = HTMLInputElement> extends AnyEvent { target: { value: string; checked: boolean }; currentTarget: { value: string; checked: boolean } }
+  export interface FocusEvent<T = HTMLElement> extends AnyEvent { target: { value: string }; currentTarget: { value: string } }
+  export interface KeyboardEvent<T = HTMLElement> extends AnyEvent {
+    key: string;
+    shiftKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    metaKey: boolean;
+    repeat: boolean;
+    target: { value: string };
+    currentTarget: { value: string };
+  }
+
+  // Everything that takes a while gives a Promise, or a Task if it is given onDone or onError.
+  export interface Task { cancel(): void }
+  export const noTask: Task;
+  export interface CommandError { code: string; message: string; status: number }
+  type Fails = { onError: (e: CommandError) => void };
+  type Ends<A extends unknown[]> = { onDone: (...a: A) => void; onError?: (e: CommandError) => void } | (Fails & { onDone?: (...a: A) => void });
+
+  // Files of the app
+  export interface FileInfo { recovered: boolean; readOnly: boolean }
+  export function loadData<T>(name: string): Promise<T>;
+  export function loadData<T>(name: string, then: Ends<[data: T, file: FileInfo]>): Task;
+  export function saveData<T>(name: string, data: T): Promise<void>;
+  export function saveData<T>(name: string, data: T, then: Ends<[]>): Task;
+  export function readText(name: string): Promise<string>;
+  export function readText(name: string, then: Ends<[text: string, file: FileInfo]>): Task;
+  export function writeText(name: string, text: string): Promise<void>;
+  export function writeText(name: string, text: string, then: Ends<[]>): Task;
+  export function deleteFile(name: string): Promise<void>;
+  export function deleteFile(name: string, then: Ends<[]>): Task;
+  export function listFiles(): Promise<string[]>;
+  export function listFiles(then: Ends<[names: string[]]>): Task;
+
+  // Files that somebody chooses
+  export interface PickedFile { readonly name: string }
+  export const noFile: PickedFile;
+  export interface OpenedFile { file: PickedFile; text: string }
+  export function openFile(options: { types?: string[] } & Ends<[file: PickedFile, text: string]>): Task;
+  export function openFile(options?: { types?: string[] }): Promise<OpenedFile>;
+  export function saveFile(file: PickedFile, text: string, options: { overwrite?: boolean } & Ends<[]>): Task;
+  export function saveFile(file: PickedFile, text: string, options?: { overwrite?: boolean }): Promise<void>;
+  export function saveFileAs(name: string, text: string, options: { types?: string[] } & Ends<[file: PickedFile]>): Task;
+  export function saveFileAs(name: string, text: string, options?: { types?: string[] }): Promise<PickedFile>;
+
+  // Pictures
+  export interface PickedImage { src: string; name: string; width: number; height: number }
+  export function openImage(): Promise<PickedImage>;
+  export function openImage(then: Ends<[image: PickedImage]>): Task;
+  export function keepImage(src: string, name: string): Promise<string>;
+  export function keepImage(src: string, name: string, then: Ends<[src: string]>): Task;
+
+  // The internet
+  export interface Reply { status: number; url: string }
+  type Asks = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown; text?: string; headers?: Record<string, string>; timeout?: number };
+  type Answers<T> = { onDone: (data: T, reply: Reply) => void; onError?: (e: CommandError, status: number) => void } | { onDone?: (data: T, reply: Reply) => void; onError: (e: CommandError, status: number) => void };
+  export function fetchJson<T>(url: string, options: Asks & Answers<T>): Task;
+  export function fetchJson<T>(url: string, options?: Asks): Promise<T>;
+  export function fetchText(url: string, options: Asks & Answers<string>): Task;
+  export function fetchText(url: string, options?: Asks): Promise<string>;
+
+  // Rust code of the app
+  export interface Command<I, O, E> { readonly "~types": [I, O, E] }
+  export function command<I, O, E = never>(name: string): Command<I, O, E>;
+  export function startTask<I, O, E>(command: Command<I, O, E>, input: I, then: Ends<[result: O]> & { onEvent?: (e: E) => void }): Task;
+  export function startTask<I, O, E>(command: Command<I, O, E>, input: I, then?: { onEvent?: (e: E) => void }): Promise<O>;
+
+  // The window and the app
+  export function showMenu(items: ("line" | { label: string; onSelect: () => void; disabled?: boolean })[]): void;
+  export function minimizeWindow(): void;
+  export function maximizeWindow(): void;
+  export function closeWindow(): void;
+  export function setTheme(theme: "light" | "dark" | "system" | (string & {})): void;
+  export interface Update { available: boolean; version: string; notes: string; size: number }
+  export const appVersion: string;
+  export function checkUpdate(): Promise<Update>;
+  export function checkUpdate(then: Ends<[update: Update]>): Task;
+  export function installUpdate(options?: Partial<Fails> & { onProgress?: (part: number) => void }): Task;
+}
+
+declare namespace JSX {
+  interface Element { readonly "~element": true }
+  type ElementType = string | ((props: any) => import("recur").ReactNode);
+  interface ElementChildrenAttribute { children: {} }
+  interface IntrinsicAttributes { key?: string | number }
+
+  type Handler<E> = (e: E) => void;
+  interface Common<T> {
+    key?: string | number;
+    ref?: import("recur").RefObject<T>;
+    className?: string;
+    onClick?: Handler<import("recur").MouseEvent>;
+    onContextMenu?: Handler<import("recur").MouseEvent>;
+    onKeyDown?: Handler<import("recur").KeyboardEvent>;
+    onFocus?: Handler<import("recur").FocusEvent>;
+    onBlur?: Handler<import("recur").FocusEvent>;
+    tabIndex?: number;
+    "aria-label"?: string;
+    "aria-live"?: "polite" | "assertive" | "off";
+  }
+  interface Box<T = HTMLElement> extends Common<T> { children?: import("recur").ReactNode }
+  interface Field<T> extends Common<T> {
+    value?: string;
+    defaultValue?: string;
+    placeholder?: string;
+    maxLength?: number;
+    disabled?: boolean;
+    autoFocus?: boolean;
+    onChange?: Handler<import("recur").ChangeEvent>;
+  }
+  interface Picture { width?: number | string; height?: number | string }
+  type Paint = { [name: string]: unknown };
+
+  interface IntrinsicElements {
+    div: Box<HTMLDivElement>; p: Box; section: Box; header: Box; footer: Box; main: Box; nav: Box; article: Box; aside: Box;
+    h1: Box; h2: Box; h3: Box; h4: Box; h5: Box; h6: Box;
+    span: Box; strong: Box; b: Box; em: Box; i: Box; small: Box; code: Box; label: Box; br: {};
+    form: Box<HTMLFormElement> & { onSubmit?: Handler<import("recur").FormEvent> };
+    button: Box<HTMLButtonElement> & { type?: "submit" | "button"; disabled?: boolean; autoFocus?: boolean; windowButton?: "minimize" | "maximize" | "close" };
+    input: Field<HTMLInputElement> & { type?: "text" | "search" | "email" | "url" | "tel" | "password" | "checkbox"; checked?: boolean; defaultChecked?: boolean };
+    textarea: Field<HTMLTextAreaElement> & { rows?: number };
+    img: Common<HTMLImageElement> & Picture & { src: string; alt?: string; onLoad?: () => void; onError?: (e: import("recur").CommandError) => void };
+    svg: Box & Picture & Paint;
+    g: Paint; path: Paint; circle: Paint; ellipse: Paint; rect: Paint; line: Paint; polyline: Paint; polygon: Paint; title: Paint; desc: Paint;
+  }
+}
+
+interface HTMLElement { focus(): void; blur(): void; select(): void; scrollIntoView(): void }
+interface HTMLDivElement extends HTMLElement {}
+interface HTMLFormElement extends HTMLElement {}
+interface HTMLButtonElement extends HTMLElement {}
+interface HTMLInputElement extends HTMLElement {}
+interface HTMLTextAreaElement extends HTMLElement {}
+interface HTMLImageElement extends HTMLElement {}
+
+declare function setTimeout(run: () => void, ms?: number): number;
+declare function setInterval(run: () => void, ms?: number): number;
+declare function clearTimeout(timer: number): void;
+declare function clearInterval(timer: number): void;
+declare const console: Record<"log" | "info" | "warn" | "error", (...parts: (string | number | boolean)[]) => void>;
+
+declare module "*.png" { const src: string; export default src }
+declare module "*.jpg" { const src: string; export default src }
+declare module "*.jpeg" { const src: string; export default src }
+declare module "*.svg" { const src: string; export default src }
+declare module "*.css" {}

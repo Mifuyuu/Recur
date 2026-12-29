@@ -2,6 +2,7 @@
 name = "recur-native"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Files, permissions, queues, network and logs of the Recur framework. Knows nothing about the screen."
 
 [features]

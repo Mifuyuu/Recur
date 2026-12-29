@@ -69,12 +69,33 @@ fn code_that_is_not_supported() {
         ("const [a, setA] = useState(0);\nsetA(1);\nreturn <p>{a}</p>;", 5, "ระหว่างวาดหน้าจอ"),
         ("const [a, setA] = useState([]);\nreturn <p>{a.length}</p>;", 4, "รายการว่าง"),
         ("if (true) {\n const [a] = useState(0);\n}\nreturn <p>x</p>;", 5, "บนสุดของคอมโพเนนต์"),
-        ("let n = 0;\nreturn <button onClick={() => { n = 1; }}>x</button>;", 5, "การเปลี่ยนค่าตัวแปร"),
-        ("let n = 0;\nreturn <button onClick={() => n++}>x</button>;", 5, "การเปลี่ยนค่าตัวแปร"),
-        ("for (const x of [1]) {}\nreturn null;", 4, "for/while"),
-        ("const a = [1, 2];\nreturn <p>{a[0]}</p>;", 5, "[ ]"),
+        ("const n = 0;\nreturn <button onClick={() => { n = 1; }}>x</button>;", 5, "ไม่ได้ประกาศด้วย let"),
+        ("const [n, setN] = useState(0);\nreturn <button onClick={() => n++}>x</button>;", 5, "เรียกตัวตั้งค่า"),
+        ("const o = { a: 1 };\nreturn <button onClick={() => { o.a = 2; }}>x</button>;", 5, "{ ...item, done: true }"),
+        ("const a = [1];\nreturn <button onClick={() => { a[0] = 2; }}>x</button>;", 5, "items.map"),
+        ("for (const x in { a: 1 }) {}\nreturn null;", 4, "for...in"),
+        ("for (const x of 5) {}\nreturn null;", 4, "วนลูปใน number ไม่ได้"),
+        ("break;\nreturn null;", 4, "ในลูปเท่านั้น"),
+        ("a: while (true) { break a; }\nreturn null;", 4, "ยังไม่รองรับ"),
+        ("let x;\nreturn null;", 4, "ต้องบอกชนิด"),
+        ("let x = null;\nreturn null;", 4, "string | null"),
+        ("const a = [1, 2];\nconst b = a[0] + 1;\nreturn null;", 5, "number | undefined จึงอาจไม่มีค่า"),
+        ("const o = { a: 1 };\nreturn <p>{o[\"a\"]}</p>;", 5, "ใช้ .ชื่อฟิลด์"),
+        ("const n: string | null = \"\";\nreturn <p>{n.length}</p>;", 5, "ตรวจก่อนด้วย if (value !== null)"),
+        ("const n: number | null = 0;\nconst t = \"\";\nreturn <div>{t && n && <p>x</p>}</div>;", 6, "แสดงเลข 0"),
+        ("const n: string | undefined = \"\";\nconst m: string | null = n;\nreturn null;", 5, "value ?? null"),
+        ("const n: string | null | undefined = \"\";\nconst m = n === null;\nreturn null;", 5, "== null"),
+        ("const n = 1;\nconst m = n === null;\nreturn null;", 5, "ไม่มีทางเป็น null"),
+        ("const n = 1;\nconst m = n ?? 2;\nreturn null;", 5, "มีค่าเสมอ"),
+        ("const n = \"a\";\nconst m = n?.length;\nreturn null;", 5, "ใช้ . แทน"),
+        // What was checked may be something else when the function runs.
+        ("let n: string | null = \"a\";\nconst f = () => { if (n !== null) { [1].forEach(() => { const l = n.length; }); } };\nn = null;\nreturn null;", 5, "string | null จึงอาจไม่มีค่า"),
+        ("let n: string | null = \"a\";\nif (n === null) return null;\nfor (let i = 0; i < 2; i++) {\n const l = n.length;\n n = null;\n}\nreturn null;", 7, "string | null จึงอาจไม่มีค่า"),
+        ("switch (1) {\n case 1: console.log(1);\n case 2: console.log(2);\n}\nreturn null;", 5, "ไม่มี break"),
+        ("switch ([1]) {}\nreturn null;", 4, "switch ใช้กับ"),
         ("const a = [1, 2];\nreturn <button onClick={() => a.push(3)}>x</button>;", 5, "ใช้ [...items, x]"),
-        ("const a = [2, 1].sort();\nreturn null;", 4, "sort"),
+        ("const a = [2, 1].sort();\nreturn null;", 4, "(a, b) => a - b"),
+        ("const a = [2, 1];\nconst b = a.sort((x, y) => x - y);\nreturn null;", 5, "toSorted"),
         ("return <p>{1 == 1 ? \"a\" : \"b\"}</p>;", 4, "ใช้ === แทน =="),
         ("return <p>{1 === \"1\" ? \"a\" : \"b\"}</p>;", 4, "ไม่มีทางเท่ากัน"),
         ("const n = 3;\nreturn <div>{n && <p>x</p>}</div>;", 5, "ต้องเป็น boolean แต่ได้ number"),
@@ -82,8 +103,10 @@ fn code_that_is_not_supported() {
         ("const o = { a: 1 };\nreturn <p>{o}</p>;", 5, "แสดง { a: number }"),
         ("const o = { name: 1 };\nreturn <p>{o.nmae}</p>;", 5, "หมายถึง name"),
         ("const cuont = 1;\nreturn <p>{count}</p>;", 5, "หมายถึง cuont"),
+        ("const x: { a: number; a: number } = { a: 1 };\nreturn null;", 4, "มี a ซ้ำ"),
         ("const x: any = 1;\nreturn null;", 4, "any"),
-        ("const x: number | null = 1;\nreturn null;", 4, "null และ undefined"),
+        ("const x: null = null;\nreturn null;", 4, "null และ undefined"),
+        ("const x: number = null;\nreturn null;", 4, "เติม | null"),
         ("const x: string = 1;\nreturn null;", 4, "ต้องเป็น string แต่ได้ number"),
         ("fetch(\"x\");\nreturn null;", 4, "ไม่มี fetch"),
         ("useEffect(() => {}, []);\nreturn null;", 4, "useEffect"),
@@ -95,9 +118,8 @@ fn code_that_is_not_supported() {
         ("const f = (n) => n;\nreturn null;", 4, "ต้องบอกชนิด"),
         ("const s = \"a\"?.length;\nreturn null;", 4, "?."),
         ("return <p>{", 5, "ไวยากรณ์"),
-        ("const a = Math.random();\nreturn null;", 4, "Math.random"),
+        ("const a = Math.fround(1);\nreturn null;", 4, "Math.fround"),
         ("const x = 5;", 3, "ต้อง return JSX ทุกทาง"),
-        ("switch (1) {}\nreturn null;", 4, "switch"),
     ] {
         error(&app(body), "", line, words);
     }
@@ -110,7 +132,8 @@ fn components_and_files() {
     error(&format!("{row}  return <Row title={{1}} />;\n}}"), "", 5, "ต้องเป็น string แต่ได้ number");
     error(&format!("{row}  return <Row titel=\"x\" />;\n}}"), "", 5, "หมายถึง title");
     error(&format!("{row}  return <Row title=\"x\">y</Row>;\n}}"), "", 5, "ไม่รับเนื้อหาข้างใน");
-    error("function Row({ a }: { a?: number }) {\n  return null;\n}\nexport default function App() {\n  return <Row />;\n}", "", 1, "ค่าเริ่มต้น");
+    error("function Row({ a }: { a?: number }) {\n  return <p>{a + 1}</p>;\n}\nexport default function App() {\n  return <Row />;\n}", "", 2, "number | undefined จึงอาจไม่มีค่า");
+    error("function f(a?: number) {\n  return a + 1;\n}\nexport default function App() {\n  return null;\n}", "", 2, "number | undefined จึงอาจไม่มีค่า");
     error("import { useState } from \"react\";\nexport default function App() {\n  return null;\n}", "", 1, "เปลี่ยน \"react\" เป็น \"recur\"");
     error("import x from \"lodash\";\nexport default function App() {\n  return null;\n}", "", 1, "npm");
     error("import x from \"./gone\";\nexport default function App() {\n  return null;\n}", "", 1, "ไม่พบไฟล์ ./gone");
@@ -165,6 +188,8 @@ fn css_that_is_not_supported() {
 
 #[test]
 fn warnings_do_not_stop_the_build() {
+    let r = run(&app("let n = 0;\nreturn <button onClick={() => { n += 1; }}>{n}</button>;"), "");
+    assert!(r.errors.is_empty() && r.warnings[0].1.contains("ไม่วาดใหม่"), "{:?} {:?}", r.errors, r.warnings);
     let r = run(&app("return <p className=\"titel\">x م</p>;"), ".title { font-family: Inter, sans-serif; }");
     assert!(r.errors.is_empty(), "{:?}", r.errors);
     let all: String = r.warnings.iter().map(|w| w.1.clone()).collect();
@@ -288,7 +313,7 @@ fn file_calls_that_are_not_right() {
     for (body, words) in [
         ("loadData(\"a\", { E });", "ต้องบอกชนิด"),
         ("loadData<() => void>(\"a\", { E });", "ใช้ () => void ตรงนี้ไม่ได้"),
-        ("loadData<{ a?: number }>(\"a\", { E });", "ค่าไม่บังคับ"),
+        ("loadData<{ a?: () => void }>(\"a\", { E });", "ใช้ () => void ตรงนี้ไม่ได้"),
         ("saveData(\"a\", go, { E });", "go"),
         ("readText(5, { E });", "ต้องเป็น string"),
         ("readText(\"../a\", { E });", "ใช้ชื่อไฟล์นี้ไม่ได้"),

@@ -35,7 +35,7 @@ pub mod window;
 pub use app::{App, Clipboard, Press, Session};
 pub use dom::{Cx, Element, On};
 pub use images::ImageFile;
-pub use later::{Gate, Later, NodeRef, OnTrouble, Ref, Trouble, Wish};
+pub use later::{Gate, Later, NodeRef, OnTrouble, Ref, Trouble, Turn, Wish};
 pub use menu::MenuItem;
 pub use native::{FileInfo, JobRef, LogPart, PickedFile};
 pub use recur_native::Update;

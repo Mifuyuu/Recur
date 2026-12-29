@@ -1,0 +1,38 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        # The apps in tests/ run twice: built, and from their source as `recur dev` does it.
+        part: ["--workspace", "-p recur-tests --features live --tests"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
+      - run: cargo test --locked --no-fail-fast ${{ matrix.part }}
+
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: What Node makes of the language tests
+        run: node --experimental-strip-types expected.mjs | diff - expected.txt
+        working-directory: tests/apps/language
+      - name: The types that `recur new` writes fit every app
+        run: sh tests/types.sh

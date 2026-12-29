@@ -9,7 +9,7 @@ mod value;
 pub mod watch;
 
 pub use link::{Build, Builder};
-pub use run::{STACK, TROUBLE};
+pub use run::{LOOP, STACK, TROUBLE};
 use value::intern;
 
 /// Unpacks a picture from outside, if this program was started for that. Then it does not return.

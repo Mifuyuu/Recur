@@ -2,6 +2,7 @@
 name = "recur-compiler"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Turns Recur components (.tsx) and CSS into Rust"
 
 [dependencies]

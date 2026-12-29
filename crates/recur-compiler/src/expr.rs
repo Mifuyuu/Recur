@@ -1,6 +1,7 @@
 //! Expressions. Each becomes a Rust expression that owns its value.
 use crate::diag::closest;
-use crate::types::{ident, key_name, Ev, Ty};
+use crate::flow::is_null;
+use crate::types::{ident, key_name, Ev, Nil, Ty};
 use crate::ui::{Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -22,10 +23,76 @@ impl<'a> Compiler<'a> {
 
     /// Something used as a yes/no question.
     pub fn condition(&mut self, e: &'a Expression<'a>) -> R<String> {
-        self.expr_as(e, &Ty::Bool)
+        let (c, t) = self.expr(e, Some(&Ty::Bool))?;
+        self.truth(c, &t, e.span())
+    }
+    /// The same for what stands before `&&` in a page, where React shows a 0 and not nothing.
+    pub fn shown_condition(&mut self, e: &'a Expression<'a>) -> R<String> {
+        if let Expression::LogicalExpression(l) = e.without_parentheses() {
+            if l.operator == L::And {
+                let a = self.shown_condition(&l.left)?;
+                let yes = self.proves(&l.left).0;
+                return Ok(format!("({a} && {})", self.with(yes, |c| c.shown_condition(&l.right))?));
+            }
+        }
+        let (c, t) = self.expr(e, Some(&Ty::Bool))?;
+        match &t {
+            Ty::Num => self.coerce(c, &t, &Ty::Bool, e.span()),
+            Ty::Opt(i, _) if **i == Ty::Num => {
+                let s = self.show(&t);
+                self.fail_hint(e.span(), format!("ตรงนี้ต้องเป็น boolean แต่ได้ {s}"), "ถ้าเป็น 0 React จะแสดงเลข 0 บนหน้าจอ เขียนให้ชัด เช่น n != null && n > 0")
+            }
+            t => self.truth(c, t, e.span()),
+        }
+    }
+    /// `a ?? b`, where `a` was read already.
+    fn or_else(&mut self, l: &'a LogicalExpression<'a>, a: String, t: Ty, want: Option<&Ty>) -> R<(String, Ty)> {
+        match &t {
+            Ty::Nil(_) => self.expr(&l.right, want),
+            Ty::Opt(i, _) => {
+                let (b, tb) = self.expr(&l.right, Some(i))?;
+                // `a ?? b ?? c`: `b` may be nothing as well.
+                let (some, out) = match &tb { Ty::Opt(_, n) | Ty::Nil(n) => ("Some(v)", Ty::Opt(i.clone(), *n)), _ => ("v", (**i).clone()) };
+                let b = self.coerce(b, &tb, &out, l.right.span())?;
+                Ok((format!("(match {a} {{ Some(v) => {some}, None => {b} }})"), out))
+            }
+            _ if self.is_known(&l.left) => Ok((a, t)),
+            _ => {
+                let s = self.show(&t);
+                self.fail_hint(l.span, format!("ไม่ต้องใส่ ?? หลังค่านี้ เพราะเป็น {s} ซึ่งมีค่าเสมอ"), "ลบ ?? และค่าหลังออก")
+            }
+        }
+    }
+    fn truth(&mut self, code: String, t: &Ty, span: Span) -> R<String> {
+        match t {
+            Ty::Opt(t, _) if **t == Ty::Bool => Ok(format!("({code} == Some(true))")),
+            Ty::Opt(i, _) if matches!(**i, Ty::Num | Ty::Str) => Ok(format!("(match {code} {{ Some(v) => {}, None => false }})", self.truth("v".into(), i, span)?)),
+            Ty::Opt(..) => Ok(format!("{code}.is_some()")),
+            Ty::Str => Ok(format!("!{code}.is_empty()")),
+            Ty::Num => Ok(format!("{{ let v = {code}; ((v != 0f64) && !f64::is_nan(v)) }}")),
+            t => self.coerce(code, t, &Ty::Bool, span),
+        }
     }
 
     pub fn expr(&mut self, e: &'a Expression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
+        let span = e.span();
+        if let Some((_, v)) = self.given.iter().rev().find(|g| g.0 == span).cloned() {
+            let t = self.local(&format!("\0{v}")).unwrap().ty;
+            return Ok((if t.is_copy() { v } else { format!("{v}.clone()") }, t));
+        }
+        // Whoever takes nothing also takes something. What may be nothing itself hears of both.
+        let want = match want {
+            Some(Ty::Opt(t, _)) if !matches!(e.without_parentheses(), Expression::NullLiteral(_) | Expression::Identifier(_) | Expression::ConditionalExpression(_) | Expression::LogicalExpression(_)) => Some(&**t),
+            w => w,
+        };
+        let (code, t) = self.plain_expr(e, want)?;
+        match t {
+            // `(x)` was dealt with inside.
+            Ty::Opt(t, _) if !matches!(e, Expression::ParenthesizedExpression(_)) && self.is_known(e) => Ok((format!("known({code})"), (*t).clone())),
+            t => Ok((code, t)),
+        }
+    }
+    fn plain_expr(&mut self, e: &'a Expression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
         let span = e.span();
         match e {
             Expression::ParenthesizedExpression(p) => self.expr(&p.expression, want),
@@ -51,6 +118,7 @@ impl<'a> Compiler<'a> {
                 }
                 Ok((join(parts), Ty::Str))
             }
+            Expression::Identifier(i) if i.name == "undefined" => Ok(self.null(Nil::Undefined, want)),
             Expression::Identifier(i) => self.name(&i.name, span),
             Expression::UnaryExpression(u) => match u.operator {
                 U::LogicalNot => Ok((format!("(!{})", self.condition(&u.argument)?), Ty::Bool)),
@@ -60,22 +128,46 @@ impl<'a> Compiler<'a> {
             },
             Expression::BinaryExpression(b) => self.binary(b),
             Expression::LogicalExpression(l) => {
-                let op = match l.operator {
-                    L::And => "&&",
-                    L::Or => "||",
-                    L::Coalesce => return self.fail(span, "ยังไม่รองรับ ??"),
-                };
-                let a = self.condition(&l.left)?;
-                let b = self.condition(&l.right)?;
-                Ok((format!("({a} {op} {b})"), Ty::Bool))
+                let (yes, no) = self.proves(&l.left);
+                if want == Some(&Ty::Bool) && l.operator != L::Coalesce {
+                    let a = self.condition(&l.left)?;
+                    let (op, known) = if l.operator == L::And { ("&&", yes) } else { ("||", no) };
+                    let b = self.with(known, |c| c.condition(&l.right))?;
+                    return Ok((format!("({a} {op} {b})"), Ty::Bool));
+                }
+                let (a, t) = self.expr(&l.left, None)?;
+                match (l.operator, &t) {
+                    (L::Coalesce, _) => self.or_else(l, a, t, want),
+                    // `name || "nobody"`
+                    (L::Or, Ty::Str | Ty::Num) => {
+                        let b = self.expr_as(&l.right, &t)?;
+                        let empty = if t == Ty::Str { "(str_len(&a) == 0f64)" } else { "((a == 0f64) || f64::is_nan(a))" };
+                        Ok((format!("{{ let a = {a}; if {empty} {{ {b} }} else {{ a }} }}"), t))
+                    }
+                    (L::Or, Ty::Opt(i, _)) if **i == Ty::Str => {
+                        let b = self.expr_as(&l.right, &Ty::Str)?;
+                        Ok((format!("{{ let a = (match {a} {{ Some(v) => v, None => Str::EMPTY }}); if (str_len(&a) == 0f64) {{ {b} }} else {{ a }} }}"), Ty::Str))
+                    }
+                    (op, _) => {
+                        let a = self.truth(a, &t, l.left.span())?;
+                        let (op, known) = if op == L::And { ("&&", yes) } else { ("||", no) };
+                        let b = self.with(known, |c| c.condition(&l.right))?;
+                        Ok((format!("({a} {op} {b})"), Ty::Bool))
+                    }
+                }
             }
             Expression::ConditionalExpression(c) => {
                 let test = self.condition(&c.test)?;
-                let (a, ta) = self.expr(&c.consequent, want)?;
-                let (b, tb) = self.expr(&c.alternate, want.or(Some(&ta).filter(|t| **t != Ty::EmptyArray)))?;
-                let t = match (want, &ta) {
-                    (Some(w), _) => w.clone(),
-                    (None, Ty::EmptyArray) => tb.clone(),
+                let (yes, no) = self.proves(&c.test);
+                let (a, ta) = self.with(yes, |x| x.expr(&c.consequent, want))?;
+                let (b, tb) = self.with(no, |x| x.expr(&c.alternate, want.or(Some(&ta).filter(|t| !t.is_vague()))))?;
+                let t = match (want, &ta, &tb) {
+                    (Some(w), ..) => w.clone(),
+                    (_, Ty::Element, Ty::Nil(_)) | (_, Ty::Nil(_), Ty::Element) => Ty::Element,
+                    (_, a, Ty::Nil(n)) | (_, Ty::Nil(n), a) => a.clone().opt(*n),
+                    (_, a, Ty::Opt(b, n)) if *a == **b => tb.clone().opt(*n),
+                    (_, Ty::Opt(a, n), Ty::Opt(b, _)) if a == b => tb.clone().opt(*n),
+                    (_, Ty::EmptyArray, _) => tb.clone(),
                     _ => ta.clone(),
                 };
                 let a = self.coerce(a, &ta, &t, c.consequent.span())?;
@@ -83,7 +175,7 @@ impl<'a> Compiler<'a> {
                 Ok((format!("(if {test} {{ {a} }} else {{ {b} }})"), t))
             }
             Expression::StaticMemberExpression(m) => self.member(m),
-            Expression::ComputedMemberExpression(_) => self.fail_hint(span, "ยังไม่รองรับการหยิบค่าด้วย [ ]", "ใช้ map, filter หรือ slice แทน"),
+            Expression::ComputedMemberExpression(m) => self.index(m),
             Expression::CallExpression(c) => self.call(c, want == Some(&Ty::Task)),
             Expression::ArrowFunctionExpression(f) => {
                 let l = self.arrow_like(f)?;
@@ -97,32 +189,33 @@ impl<'a> Compiler<'a> {
             Expression::ObjectExpression(o) => self.object(o, want),
             Expression::JSXElement(_) | Expression::JSXFragment(_) => self.element_value(e),
             Expression::NullLiteral(_) if want == Some(&Ty::Element) => Ok(("Rc::new(|_: &mut Cx| {}) as Element".into(), Ty::Element)),
-            Expression::NullLiteral(_) => self.fail_hint(span, "ยังไม่รองรับ null ตรงนี้", "ใช้ค่าที่แปลว่า \"ไม่มี\" แทน เช่น -1 หรือ \"\""),
+            Expression::NullLiteral(_) => Ok(self.null(Nil::Null, want)),
             Expression::AssignmentExpression(a) => self.assign(a),
             Expression::UpdateExpression(u) => {
-                let SimpleAssignmentTarget::StaticMemberExpression(m) = &u.argument else { return self.no_change(span) };
                 let op = if u.operator == oxc_syntax::operator::UpdateOperator::Increment { "+" } else { "-" };
-                let (r, t) = self.ref_target(m, span)?;
+                let p = match &u.argument {
+                    SimpleAssignmentTarget::AssignmentTargetIdentifier(i) => self.name_target(i, span)?,
+                    SimpleAssignmentTarget::StaticMemberExpression(m) => self.ref_target(m, span)?,
+                    _ => return self.no_change(span),
+                };
+                let known = self.is_there(&p);
+                let (now, t) = self.now(&p, known);
                 if t != Ty::Num {
                     return self.fail(span, "++ และ -- ใช้ได้กับ number");
                 }
-                Ok((format!("{{ let r = {r}; let v = (r.get() {op} 1f64); r.put(v) }}"), Ty::Void))
+                self.put(p, format!("({now} {op} 1f64)"), &Ty::Num, known, span)
             }
-            Expression::ChainExpression(c) => {
-                if let ChainElement::CallExpression(c) = &c.expression {
-                    if let Expression::StaticMemberExpression(m) = &c.callee {
-                        if let (o, Ty::Spot) = self.expr(&m.object, None)? {
-                            return self.spot(&o, m.property.name.as_str(), &c.arguments, c.span);
-                        }
-                    }
-                }
-                self.fail_hint(span, "?. ใช้ได้กับ ref ของแท็กเท่านั้น", "เช่น inputRef.current?.focus()")
-            }
+            Expression::ChainExpression(c) => self.chain(c),
             Expression::AwaitExpression(a) => self.awaited(a),
             Expression::NewExpression(n) => self.new_(n, want),
+            // Which text it is exactly does not matter here.
+            Expression::TSAsExpression(x) if x.type_annotation.span().source_text(self.source()) == "const" => self.expr(&x.expression, want),
             Expression::TSAsExpression(x) => {
                 let w = self.ty(&x.type_annotation)?;
                 let (c, t) = self.expr(&x.expression, Some(&w))?;
+                if t != w && matches!(&w, Ty::Opt(i, _) if **i == t) {
+                    return Ok((self.coerce(c, &t, &w, span)?, w));
+                }
                 if t != w {
                     let (a, b) = (self.show(&t), self.show(&w));
                     return self.fail_hint(span, format!("ใช้ as เปลี่ยน {a} เป็น {b} ไม่ได้"), "as บอกได้แค่ชนิดที่ตรงอยู่แล้ว บอกชนิดที่ตัวแปรหรือที่ useState<...> แทน");
@@ -131,6 +224,8 @@ impl<'a> Compiler<'a> {
             }
             Expression::TSNonNullExpression(x) => match self.expr(&x.expression, want)? {
                 (c, Ty::Spot) => Ok((c, Ty::Spot)),
+                (c, Ty::Opt(t, _)) => Ok((format!("known({c})"), (*t).clone())),
+                (c, t) if self.is_known(&x.expression) => Ok((c, t)),
                 _ => self.fail_hint(span, "ไม่ต้องใส่ !", "ค่านี้ไม่มีทางเป็น null อยู่แล้ว"),
             },
             Expression::RegExpLiteral(_) => self.fail(span, "ยังไม่รองรับ regular expression"),
@@ -142,17 +237,59 @@ impl<'a> Compiler<'a> {
     }
 
     fn no_change<T>(&mut self, span: Span) -> R<T> {
-        self.fail_hint(span, "ยังไม่รองรับการเปลี่ยนค่าตัวแปร", "ค่าที่เปลี่ยนได้ให้เก็บด้วย useState แล้วเรียกตัวตั้งค่า เช่น setCount(count + 1) หรือเก็บใน useRef แล้วเขียน ref.current = ... ถ้าหน้าจอไม่ต้องวาดใหม่")
+        self.fail_hint(span, "เปลี่ยนค่านี้ไม่ได้", "เปลี่ยนได้เฉพาะตัวแปรที่ประกาศด้วย let และ ref.current ส่วนรายการและ object ให้สร้างอันใหม่ เช่น [...items, x] หรือ { ...item, done: true }")
+    }
+    fn null(&self, n: Nil, want: Option<&Ty>) -> (String, Ty) {
+        match want {
+            Some(w @ Ty::Opt(t, m)) if n.within(*m) => (self.nothing(t), w.clone()),
+            _ => ("Option::<()>::None".into(), Ty::Nil(n)),
+        }
+    }
+    /// A variable that is about to change.
+    fn name_target(&mut self, i: &'a IdentifierReference<'a>, span: Span) -> R<Place<'a>> {
+        let name = i.name.as_str();
+        let Some(l) = self.local(name) else {
+            return match self.global(name) {
+                Some(_) => self.fail_hint(span, format!("เปลี่ยนค่า {name} ไม่ได้ เพราะประกาศไว้นอกฟังก์ชัน"), "ค่าที่เปลี่ยนได้ให้เก็บด้วย useState หรือ useRef ในคอมโพเนนต์"),
+                None => self.name(name, span).map(|_| unreachable!()),
+            };
+        };
+        if !l.cell {
+            let state = self.frame.scopes.iter().any(|s| s.values().any(|x| matches!(&x.ty, Ty::Setter(t) if **t == l.ty) && l.drawn && x.drawn));
+            return self.fail_hint(span, format!("เปลี่ยนค่า {name} ไม่ได้ เพราะไม่ได้ประกาศด้วย let"), if state { "ถ้าเป็น state ให้เรียกตัวตั้งค่า เช่น setCount(count + 1) ถ้าไม่ใช่ให้ประกาศด้วย let" } else { "ประกาศด้วย let เช่น let total = 0" });
+        }
+        if l.drawn && !self.frame.drawing {
+            self.warn(span, format!("เปลี่ยน {name} แล้วหน้าจอจะไม่วาดใหม่ และค่าจะกลับไปเริ่มใหม่ทุกครั้งที่วาด"), Some("ค่าที่แสดงบนหน้าจอให้เก็บด้วย useState ค่าที่แค่ต้องจำไว้ให้เก็บด้วย useRef"));
+        }
+        Ok(Place { code: l.rust, ty: l.ty, late: l.late, of: Of::Name(i) })
+    }
+    fn is_there(&self, p: &Place<'a>) -> bool {
+        match p.of { Of::Name(i) => self.is_known_name(i), Of::Current(m) => self.is_known_member(m) }
+    }
+    /// What is in a place, before it changes.
+    fn now(&self, p: &Place, known: bool) -> (String, Ty) {
+        let get = format!("{}.get()", p.code);
+        match &p.ty {
+            Ty::Opt(t, _) if known => (format!("known({get})"), (**t).clone()),
+            t if p.late => (format!("known({get})"), t.clone()),
+            t => (get, t.clone()),
+        }
+    }
+    fn put(&mut self, p: Place<'a>, code: String, t: &Ty, there: bool, span: Span) -> R<(String, Ty)> {
+        let v = self.coerce(code, t, &p.ty, span)?;
+        let v = if p.late { format!("Some({v})") } else { v };
+        match p.of { Of::Name(i) => self.changed_name(i, there), Of::Current(m) => self.changed_member(m, there) }
+        Ok((format!("{{ let v = {v}; {}.put(v) }}", p.code), Ty::Void))
     }
     /// `r` of `r.current = ...`, and what it keeps.
-    fn ref_target(&mut self, m: &'a StaticMemberExpression<'a>, span: Span) -> R<(String, Ty)> {
+    fn ref_target(&mut self, m: &'a StaticMemberExpression<'a>, span: Span) -> R<Place<'a>> {
         let (o, t) = self.expr(&m.object, None)?;
         match t {
             Ty::Ref(t) if m.property.name == "current" => {
                 if self.frame.drawing {
                     return self.fail_hint(span, "เปลี่ยน ref ระหว่างวาดหน้าจอไม่ได้", "เปลี่ยนใน useEffect หรือในปุ่ม");
                 }
-                Ok((o, (*t).clone()))
+                Ok(Place { code: o.strip_suffix(".clone()").unwrap_or(&o).into(), ty: (*t).clone(), late: false, of: Of::Current(m) })
             }
             Ty::NodeRef => self.fail_hint(span, "ref ของแท็กเปลี่ยนเองไม่ได้", "ใส่ ref={...} ที่แท็ก แล้ว Recur จะตั้งให้"),
             Ty::Object(_) => self.fail_hint(span, "แก้ฟิลด์ของ object โดยตรงไม่ได้", "สร้างอันใหม่ เช่น setItem({ ...item, done: true })"),
@@ -161,25 +298,55 @@ impl<'a> Compiler<'a> {
     }
     fn assign(&mut self, a: &'a AssignmentExpression<'a>) -> R<(String, Ty)> {
         use oxc_syntax::operator::AssignmentOperator as A;
-        let AssignmentTarget::StaticMemberExpression(m) = &a.left else { return self.no_change(a.span) };
-        let (r, t) = self.ref_target(m, a.span)?;
+        let p = match &a.left {
+            AssignmentTarget::AssignmentTargetIdentifier(i) => self.name_target(i, a.span)?,
+            AssignmentTarget::StaticMemberExpression(m) => self.ref_target(m, a.span)?,
+            AssignmentTarget::ComputedMemberExpression(m) => return self.fail_hint(m.span, "แก้รายการโดยตรงไม่ได้", "สร้างรายการใหม่ เช่น items.map((x, i) => (i === n ? value : x))"),
+            _ => return self.no_change(a.span),
+        };
         if a.operator == A::Assign {
-            let v = self.expr_as(&a.right, &t)?;
-            return Ok((format!("{{ let r = {r}; let v = {v}; r.put(v) }}"), Ty::Void));
+            let (v, t) = self.expr(&a.right, Some(&p.ty))?;
+            let there = !matches!(t, Ty::Opt(..) | Ty::Nil(_));
+            return self.put(p, v, &t, there, a.right.span());
         }
+        let known = self.is_there(&p);
+        let (now, t) = self.now(&p, known);
         let op = match a.operator { A::Addition => "+", A::Subtraction => "-", A::Multiplication => "*", A::Division => "/", A::Remainder => "%", o => return self.fail(a.span, format!("ยังไม่รองรับ {}", o.as_str())) };
         let v = match (&t, op) {
             (Ty::Str, "+") => {
                 let more = self.text_part(&a.right)?;
-                join(vec![Part::Str("r.get()".into()), more])
+                join(vec![Part::Str(now), more])
             }
-            (Ty::Num, _) => format!("(r.get() {op} {})", self.expr_as(&a.right, &Ty::Num)?),
+            (Ty::Num, _) => format!("({now} {op} {})", self.expr_as(&a.right, &Ty::Num)?),
+            (Ty::Opt(..), _) => return self.perhaps_nothing(a.left.span(), &t),
             _ => {
                 let s = self.show(&t);
                 return self.fail(a.span, format!("ใช้ {} กับ {s} ไม่ได้", a.operator.as_str()));
             }
         };
-        Ok((format!("{{ let r = {r}; let v = {v}; r.put(v) }}"), Ty::Void))
+        self.put(p, v, &t, known, a.span)
+    }
+
+    /// `list[i]`
+    pub fn index(&mut self, m: &'a ComputedMemberExpression<'a>) -> R<(String, Ty)> {
+        let (o, t) = self.expr(&m.object, None)?;
+        match &t {
+            Ty::Array(i) => {
+                let n = self.expr_as(&m.expression, &Ty::Num)?;
+                Ok(self.maybe_item(format!("{{ let a = {o}; let i = {n}; item_at(&a, i) }}"), i))
+            }
+            Ty::Opt(..) => self.perhaps_nothing(m.object.span(), &t),
+            Ty::Str => self.fail_hint(m.span, "ยังไม่รองรับการหยิบตัวอักษรด้วย [ ]", "ใช้ text.charAt(i) หรือ text.slice(i, i + 1)"),
+            _ => {
+                let s = self.show(&t);
+                self.fail_hint(m.span, format!("หยิบค่าจาก {s} ด้วย [ ] ไม่ได้"), "[ ] ใช้ได้กับรายการ ส่วน object ใช้ .ชื่อฟิลด์")
+            }
+        }
+    }
+    /// Something out of a list that may not have it.
+    fn maybe_item(&self, code: String, item: &Ty) -> (String, Ty) {
+        let t = item.clone().opt(Nil::Undefined);
+        (if matches!(item, Ty::Opt(..)) { format!("{code}.flatten()") } else { code }, t)
     }
     /// `inputRef.current?.focus()`
     fn spot(&mut self, o: &str, name: &str, args: &'a [Argument<'a>], span: Span) -> R<(String, Ty)> {
@@ -197,6 +364,10 @@ impl<'a> Compiler<'a> {
         if let Some(l) = self.local(name) {
             if l.ty.is_event() && l.depth < self.frame.captures.len() {
                 return self.fail_hint(span, format!("ใช้ {name} ได้เฉพาะระหว่างที่จัดการเหตุการณ์เท่านั้น"), "เก็บค่าที่ต้องใช้ไว้ใน const ก่อน เช่น const text = e.target.value");
+            }
+            if l.cell {
+                let get = format!("{}.get()", l.rust);
+                return Ok((if l.late { format!("known({get})") } else { get }, l.ty));
             }
             return Ok((if l.ty.is_copy() { l.rust } else { format!("{}.clone()", l.rust) }, l.ty));
         }
@@ -227,7 +398,6 @@ impl<'a> Compiler<'a> {
             return Ok(("JobRef::NONE".into(), Ty::Task));
         }
         match name {
-            "undefined" => self.fail_hint(span, "ยังไม่รองรับ undefined", "ใช้ค่าที่แปลว่า \"ไม่มี\" แทน เช่น -1 หรือ \"\""),
             "NaN" => Ok(("f64::NAN".into(), Ty::Num)),
             "Infinity" => Ok(("f64::INFINITY".into(), Ty::Num)),
             "localStorage" | "sessionStorage" => self.fail_hint(span, format!("ไม่มี {name} เพราะแอปไม่ได้รันในเบราว์เซอร์"), "เก็บข้อมูลด้วย saveData และอ่านด้วย loadData จาก \"recur\""),
@@ -253,9 +423,19 @@ impl<'a> Compiler<'a> {
             B::Addition => {
                 // `+` is addition or joining text, depending on the sides.
                 let (l, tl) = self.expr(&b.left, None)?;
+                if tl == Ty::Str && has_text_instead(&b.right).is_some() {
+                    let a = self.part(l, tl, b.left.span())?;
+                    let c = self.text_part(&b.right)?;
+                    return Ok((join(vec![a, c]), Ty::Str));
+                }
                 let (r, tr) = self.expr(&b.right, None)?;
                 if tl == Ty::Num && tr == Ty::Num {
                     return Ok((format!("({l} + {r})"), Ty::Num));
+                }
+                for (t, x) in [(&tl, &b.left), (&tr, &b.right)] {
+                    if let Ty::Opt(..) = t {
+                        return self.perhaps_nothing(x.span(), t);
+                    }
                 }
                 if tl == Ty::Str || tr == Ty::Str {
                     let a = self.part(l, tl, b.left.span())?;
@@ -265,16 +445,36 @@ impl<'a> Compiler<'a> {
                 let (x, y) = (self.show(&tl), self.show(&tr));
                 return self.fail(b.span, format!("บวก {x} กับ {y} ไม่ได้"));
             }
-            B::StrictEquality | B::StrictInequality if matches!(b.right.without_parentheses(), Expression::NullLiteral(_)) => {
-                let (l, t) = self.expr(&b.left, None)?;
-                if t != Ty::Spot {
-                    return self.fail_hint(b.span, format!("{} ไม่มีทางเป็น null", self.show(&t)), "ค่าใน Recur ไม่มี null นอกจาก current ของ ref ของแท็ก");
-                }
-                return Ok((format!("({}{l}.is_there())", if b.operator == B::StrictEquality { "!" } else { "" }), Ty::Bool));
+            B::StrictEquality | B::StrictInequality | B::Equality | B::Inequality if is_null(&b.left).or(is_null(&b.right)).is_some() => {
+                let (x, n) = match is_null(&b.right) { Some(n) => (&b.left, n), None => (&b.right, is_null(&b.left).unwrap()) };
+                let (strict, equal) = (matches!(b.operator, B::StrictEquality | B::StrictInequality), matches!(b.operator, B::StrictEquality | B::Equality));
+                let checked = self.is_known(x);
+                let (l, t) = self.expr(x, None)?;
+                let word = if n == Nil::Null { "null" } else { "undefined" };
+                return match t {
+                    Ty::Spot => Ok((format!("({}{l}.is_there())", if equal { "!" } else { "" }), Ty::Bool)),
+                    Ty::Opt(_, m) if strict && m != n => {
+                        let s = self.show(&t);
+                        self.fail_hint(b.span, format!("ค่านี้เป็น {s} การเทียบกับ {word} อย่างเดียวจึงไม่พอ"), format!("เขียน {} ซึ่งครอบคลุมทั้ง null และ undefined", if equal { "== null" } else { "!= null" }))
+                    }
+                    Ty::Opt(..) => Ok((format!("{}.{}()", l.strip_suffix(".clone()").unwrap_or(&l), if equal { "is_none" } else { "is_some" }), Ty::Bool)),
+                    // It was looked at before.
+                    _ if checked => Ok(((!equal).to_string(), Ty::Bool)),
+                    _ => {
+                        let s = self.show(&t);
+                        self.fail_hint(b.span, format!("{s} ไม่มีทางเป็น {word}"), format!("ถ้าไม่มีค่าได้ ให้บอกในชนิด เช่น {s} | {word}"))
+                    }
+                };
             }
             B::StrictEquality | B::StrictInequality => {
                 let (l, tl) = self.expr(&b.left, None)?;
                 let (r, tr) = self.expr(&b.right, None)?;
+                let (l, r, tl, tr) = match (&tl, &tr) {
+                    (Ty::Opt(a, _), t) if **a == *t => (l, format!("Some({r})"), t.clone(), t.clone()),
+                    (t, Ty::Opt(a, _)) if **a == *t => (format!("Some({l})"), r, t.clone(), t.clone()),
+                    (Ty::Opt(a, n), Ty::Opt(b, m)) if a == b && n == m && *n != Nil::Both => (l, r, (**a).clone(), (**a).clone()),
+                    _ => (l, r, tl, tr),
+                };
                 if tl != tr {
                     let (x, y) = (self.show(&tl), self.show(&tr));
                     return self.fail(b.span, format!("เทียบ {x} กับ {y} ไม่ได้ เพราะไม่มีทางเท่ากัน"));
@@ -301,12 +501,17 @@ impl<'a> Compiler<'a> {
             }
             _ => return self.fail(b.span, format!("ยังไม่รองรับ {}", b.operator.as_str())),
         };
-        let l = self.expr_as(&b.left, &Ty::Num)?;
+        let (l, tl) = self.expr(&b.left, None)?;
+        if tl == Ty::Str && op.contains(['<', '>']) {
+            let r = self.expr_as(&b.right, &Ty::Str)?;
+            return Ok((format!("(text_order(&{l}, &{r}) {op} 0f64)"), Ty::Bool));
+        }
+        let l = self.coerce(l, &tl, &Ty::Num, b.left.span())?;
         let r = self.expr_as(&b.right, &Ty::Num)?;
         Ok((format!("({l} {op} {r})"), if op.contains(['<', '>']) { Ty::Bool } else { Ty::Num }))
     }
 
-    fn member(&mut self, m: &'a StaticMemberExpression<'a>) -> R<(String, Ty)> {
+    pub fn member(&mut self, m: &'a StaticMemberExpression<'a>) -> R<(String, Ty)> {
         let name = m.property.name.as_str();
         if let Expression::Identifier(i) = &m.object {
             if i.name == "Math" && self.local("Math").is_none() {
@@ -322,6 +527,7 @@ impl<'a> Compiler<'a> {
             return self.event_field(&o, &t, name, m.property.span);
         }
         match (&t, name) {
+            (Ty::Opt(..), _) => self.perhaps_nothing(m.object.span(), &t),
             (Ty::Array(_) | Ty::EmptyArray, "length") => Ok((format!("({o}.len() as f64)"), Ty::Num)),
             (Ty::Ref(t), "current") => Ok((format!("{}.get()", o.strip_suffix(".clone()").unwrap_or(&o)), (**t).clone())),
             (Ty::NodeRef, "current") => Ok((o, Ty::Spot)),
@@ -376,7 +582,7 @@ impl<'a> Compiler<'a> {
 
     // ---- calls ----
 
-    fn call(&mut self, c: &'a CallExpression<'a>, keep: bool) -> R<(String, Ty)> {
+    pub fn call(&mut self, c: &'a CallExpression<'a>, keep: bool) -> R<(String, Ty)> {
         let mut args: Vec<&'a Expression<'a>> = Vec::new();
         for a in &c.arguments {
             match a.as_expression() {
@@ -384,13 +590,17 @@ impl<'a> Compiler<'a> {
                 None => return self.fail(a.span(), "ยังไม่รองรับ ... ในการเรียกฟังก์ชัน"),
             }
         }
+        if self.given.iter().any(|g| g.0 == c.callee.span()) {
+            let (f, t) = self.expr(&c.callee, None)?;
+            return self.call_value(c.span, f, t, &args);
+        }
         if let Expression::StaticMemberExpression(m) = c.callee.without_parentheses() {
             return self.method(c, m, &args);
         }
         if let Expression::Identifier(i) = c.callee.without_parentheses() {
             let name = i.name.as_str();
             if let Some(l) = self.local(name) {
-                if let Ty::Setter(t) = &l.ty {
+                if let (Ty::Setter(t), false) = (&l.ty, l.cell) {
                     return self.set(&l.rust, t, &args, c.span, name);
                 }
             } else if let Some(g) = self.global(name) {
@@ -418,6 +628,9 @@ impl<'a> Compiler<'a> {
                         };
                     }
                     ("encodeURIComponent", [x]) => return Ok((format!("encode_part(&{})", self.expr_as(x, &Ty::Str)?), Ty::Str)),
+                    ("parseInt", [x]) => return Ok((format!("parse_int(&{}, f64::NAN)", self.expr_as(x, &Ty::Str)?), Ty::Num)),
+                    ("parseInt", [x, base]) => return Ok((format!("parse_int(&{}, {})", self.expr_as(x, &Ty::Str)?, self.expr_as(base, &Ty::Num)?), Ty::Num)),
+                    ("parseFloat", [x]) => return Ok((format!("parse_float(&{})", self.expr_as(x, &Ty::Str)?), Ty::Num)),
                     ("isNaN", [x]) => return Ok((format!("f64::is_nan({})", self.expr_as(x, &Ty::Num)?), Ty::Bool)),
                     ("setTimeout" | "setInterval", [f, ..]) if args.len() <= 2 => {
                         if self.frame.drawing {
@@ -477,6 +690,7 @@ impl<'a> Compiler<'a> {
                 let v = v.clone();
                 self.set(&f, &v, args, span, "ตัวตั้งค่า state")
             }
+            Ty::Opt(..) => self.fail_hint(span, "ฟังก์ชันนี้อาจไม่มีค่า", "เรียกด้วย ?.() เช่น onPick?.(id)"),
             _ => {
                 let s = self.show(&t);
                 self.fail(span, format!("{s} ไม่ใช่ฟังก์ชัน จึงเรียกไม่ได้"))
@@ -499,8 +713,7 @@ impl<'a> Compiler<'a> {
         for (i, p) in params.iter().enumerate() {
             match args.get(i) {
                 Some(a) => {
-                    let v = self.expr_as(a, &p.ty)?;
-                    lets += &if p.optional { format!("let a{i} = Some({v}); ") } else { format!("let a{i} = {v}; ") };
+                    lets += &format!("let a{i} = {}; ", self.expr_as(a, &p.ty)?);
                     list += &format!(", a{i}");
                 }
                 None => list += ", None",
@@ -535,6 +748,11 @@ impl<'a> Compiler<'a> {
             let free = self.local(&i.name).is_none() && self.global(&i.name).is_none();
             match i.name.as_str() {
                 "Math" if free => return self.math(span, name, args),
+                "Number" if free => {
+                    let [x] = args else { return self.fail(span, format!("Number.{name} ต้องการ 1 ค่า")) };
+                    let f = match name { "isNaN" => "f64::is_nan", "isFinite" => "f64::is_finite", "isInteger" => "is_whole", "parseFloat" => return self.fail_hint(span, "ใช้ parseFloat(...) ได้เลย", "ไม่ต้องมี Number. ข้างหน้า"), _ => return self.fail(span, format!("ยังไม่มี Number.{name}")) };
+                    return Ok((format!("{f}({})", self.expr_as(x, &Ty::Num)?), Ty::Bool));
+                }
                 "Date" if free && name == "now" && args.is_empty() => return Ok(("date_now()".into(), Ty::Num)),
                 "Promise" if free => return self.promise_static(name, args, span),
                 "Array" if free && name == "from" => return self.array_from(span, args),
@@ -559,6 +777,7 @@ impl<'a> Compiler<'a> {
             if args.len() == n { Ok(()) } else { c.fail(span, format!("{name} ต้องการ {n} ค่า แต่ส่งมา {}", args.len())) }
         };
         match (&t, name) {
+            (Ty::Opt(..), _) => self.perhaps_nothing(m.object.span(), &t),
             (Ty::Promise(t), _) => self.promise_method(name, o, t, args, span),
             (Ty::Spot, _) => self.spot(&o, name, &c.arguments, span),
             (Ty::Task, "cancel") => {
@@ -575,7 +794,7 @@ impl<'a> Compiler<'a> {
                     "map" => {
                         count(self, 1)?;
                         let (f, r) = self.callback(args[0], &[item, Ty::Num], None)?;
-                        if r == Ty::Void || r == Ty::EmptyArray {
+                        if r == Ty::Void || r.is_vague() {
                             return self.fail(args[0].span(), "ฟังก์ชันใน map ต้องคืนค่า");
                         }
                         let rr = self.rust(&r);
@@ -599,13 +818,45 @@ impl<'a> Compiler<'a> {
                     }
                     "reduce" => {
                         count(self, 2)?;
-                        let (init, ti) = self.expr(args[1], None)?;
-                        if ti == Ty::EmptyArray {
-                            return self.fail(args[1].span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร");
+                        // `(sum: T, x) => ...` says what `null` or `[]` at the start is one of.
+                        let said = match args[0].without_parentheses() { Expression::ArrowFunctionExpression(f) => f.params.items.first().and_then(|p| p.type_annotation.as_ref()), _ => None };
+                        let said = said.map(|a| self.annotation(a)).transpose()?;
+                        let (mut init, mut ti) = self.expr(args[1], said.as_ref())?;
+                        if let Some(t) = said {
+                            (init, ti) = (self.coerce(init, &ti, &t, args[1].span())?, t);
+                        }
+                        if ti.is_vague() {
+                            return self.fail_hint(args[1].span(), "ไม่รู้ว่าค่าเริ่มต้นนี้เก็บอะไร", "บอกชนิดด้วย เช่น [] as string[]");
                         }
                         let (f, _) = self.callback(args[0], &[ti.clone(), item, Ty::Num], Some(&ti))?;
                         Ok((format!("{{ let a = {o}; let mut r = {init}; let mut f = {f}; for (i, x) in a.iter().enumerate() {{ r = f({st}, r, x.clone(), i as f64); }} r }}"), ti))
                     }
+                    "forEach" => {
+                        count(self, 1)?;
+                        let (f, _) = self.callback(args[0], &[item, Ty::Num], Some(&Ty::Void))?;
+                        Ok((format!("{{ let a = {o}; let mut f = {f}; for (i, x) in a.iter().enumerate() {{ f({st}, x.clone(), i as f64); }} }}"), Ty::Void))
+                    }
+                    "find" => {
+                        count(self, 1)?;
+                        let (f, _) = self.callback(args[0], &[item.clone(), Ty::Num], Some(&Ty::Bool))?;
+                        Ok(self.maybe_item(format!("{{ let a = {o}; let mut f = {f}; let mut r = Option::<{rt}>::None; for (i, x) in a.iter().enumerate() {{ if f({st}, x.clone(), i as f64) {{ r = Some(x.clone()); break; }} }} r }}"), &item))
+                    }
+                    "at" => {
+                        count(self, 1)?;
+                        let n = self.expr_as(args[0], &Ty::Num)?;
+                        Ok(self.maybe_item(format!("{{ let a = {o}; let i = {n}; item_from(&a, i) }}"), &item))
+                    }
+                    "flatMap" => {
+                        count(self, 1)?;
+                        let (f, r) = self.callback(args[0], &[item, Ty::Num], None)?;
+                        let Ty::Array(inside) = &r else { return self.fail_hint(args[0].span(), "ฟังก์ชันใน flatMap ต้องคืนรายการ", "ถ้าคืนรายการว่าง ให้บอกชนิด เช่น [] as string[]") };
+                        let rr = self.rust(inside);
+                        Ok((format!("{{ let a = {o}; let mut f = {f}; let mut out: Vec<{rr}> = Vec::new(); for (i, x) in a.iter().enumerate() {{ out.extend(f({st}, x.clone(), i as f64).iter().cloned()); }} out.shrink_to_fit(); Rc::new(out) }}"), r))
+                    }
+                    "toReversed" => { count(self, 0)?; Ok((format!("reversed(&{o})"), t)) }
+                    "reverse" if fresh(&m.object) => { count(self, 0)?; Ok((format!("reversed(&{o})"), t)) }
+                    "toSorted" => self.sort(o, &item, args, span),
+                    "sort" if fresh(&m.object) => self.sort(o, &item, args, span),
                     "includes" | "indexOf" => {
                         count(self, 1)?;
                         if !matches!(item, Ty::Num | Ty::Str | Ty::Bool) {
@@ -634,11 +885,13 @@ impl<'a> Compiler<'a> {
                         Ok((format!("{{ let a = {o}; let r = slice_range(a.len(), {}, {}); Rc::new(a[r].to_vec()) }}", b[0], b[1]), t))
                     }
                     "join" => {
-                        count(self, 1)?;
+                        if !args.is_empty() {
+                            count(self, 1)?;
+                        }
                         if !matches!(item, Ty::Num | Ty::Str) {
                             return self.fail(span, "join ใช้ได้กับ string[] และ number[]");
                         }
-                        let v = self.expr_as(args[0], &Ty::Str)?;
+                        let v = match args { [] => literal(","), _ => self.expr_as(args[0], &Ty::Str)? };
                         let each = if item == Ty::Num { "s.push_str(&num(*x));" } else { "s.push_str(x);" };
                         Ok((format!("{{ let a = {o}; let j = {v}; let mut s = String::new(); for (i, x) in a.iter().enumerate() {{ if i > 0 {{ s.push_str(&j); }} {each} }} Str::from(s) }}"), Ty::Str))
                     }
@@ -647,11 +900,12 @@ impl<'a> Compiler<'a> {
                             "push" => "ใช้ [...items, x]",
                             "unshift" => "ใช้ [x, ...items]",
                             "splice" | "pop" | "shift" => "ใช้ filter หรือ slice",
-                            _ => "รุ่นนี้ยังไม่มีตัวเรียงลำดับ",
+                            "sort" => "ใช้ items.toSorted((a, b) => a - b) หรือ [...items].sort((a, b) => a - b)",
+                            "reverse" => "ใช้ items.toReversed() หรือ [...items].reverse()",
+                            _ => "ใช้ map",
                         };
                         self.fail_hint(m.property.span, format!("{name} แก้รายการเดิมโดยตรง ซึ่งใช้ไม่ได้"), hint)
                     }
-                    "find" | "at" => self.fail_hint(m.property.span, format!("ยังไม่รองรับ {name} เพราะอาจได้ undefined"), "ใช้ filter แล้วดู length หรือใช้ findIndex"),
                     _ => self.fail(m.property.span, format!("ยังไม่รองรับ .{name}() ของรายการ")),
                 }
             }
@@ -667,6 +921,35 @@ impl<'a> Compiler<'a> {
                     "includes" => Ok((format!("{{ let v = {}; {o}.contains(&*v) }}", one(self)?), Ty::Bool)),
                     "startsWith" => Ok((format!("{{ let v = {}; {o}.starts_with(&*v) }}", one(self)?), Ty::Bool)),
                     "endsWith" => Ok((format!("{{ let v = {}; {o}.ends_with(&*v) }}", one(self)?), Ty::Bool)),
+                    "trimStart" | "trimEnd" => { count(self, 0)?; Ok((format!("Str::from({o}.{}().to_string())", if name == "trimEnd" { "trim_end" } else { "trim_start" }), Ty::Str)) }
+                    "indexOf" | "lastIndexOf" => Ok((format!("{{ let v = {}; {}(&{o}, &v) }}", one(self)?, if name == "indexOf" { "text_index" } else { "text_last_index" }), Ty::Num)),
+                    "split" => Ok((format!("{{ let v = {}; split(&{o}, &v) }}", one(self)?), Ty::array(Ty::Str))),
+                    "replace" | "replaceAll" => {
+                        count(self, 2)?;
+                        let (a, b) = (self.expr_as(args[0], &Ty::Str)?, self.expr_as(args[1], &Ty::Str)?);
+                        Ok((format!("{{ let v = {a}; let w = {b}; replace(&{o}, &v, &w, {}) }}", name == "replaceAll"), Ty::Str))
+                    }
+                    "repeat" => {
+                        count(self, 1)?;
+                        Ok((format!("{{ let n = {}; repeat(&{o}, n) }}", self.expr_as(args[0], &Ty::Num)?), Ty::Str))
+                    }
+                    "charAt" => {
+                        count(self, 1)?;
+                        Ok((format!("{{ let n = {}; char_at(&{o}, n) }}", self.expr_as(args[0], &Ty::Num)?), Ty::Str))
+                    }
+                    "slice" | "substring" if matches!(args.len(), 1 | 2) => {
+                        let mut b = ["None".to_string(), "None".to_string()];
+                        for (i, a) in args.iter().enumerate() {
+                            b[i] = format!("Some({})", self.expr_as(a, &Ty::Num)?);
+                        }
+                        Ok((format!("{{ let s = {o}; let a = {}; let b = {}; {}(&s, a, b) }}", b[0], b[1], if name == "slice" { "text_slice" } else { "substring" }), Ty::Str))
+                    }
+                    "padStart" | "padEnd" if matches!(args.len(), 1 | 2) => {
+                        let n = self.expr_as(args[0], &Ty::Num)?;
+                        let with = match args.get(1) { Some(w) => self.expr_as(w, &Ty::Str)?, None => literal(" ") };
+                        Ok((format!("{{ let s = {o}; let n = {n}; let w = {with}; pad(&s, n, &w, {}) }}", name == "padStart"), Ty::Str))
+                    }
+                    "toString" => { count(self, 0)?; Ok((o, Ty::Str)) }
                     _ => self.fail(m.property.span, format!("ยังไม่รองรับ .{name}() ของข้อความ")),
                 }
             }
@@ -695,13 +978,31 @@ impl<'a> Compiler<'a> {
             a.push(self.expr_as(x, &Ty::Num)?);
         }
         let code = match (name, &a[..]) {
-            ("floor" | "ceil" | "abs" | "sqrt" | "trunc", [x]) => format!("f64::{name}({x})"),
+            ("random", []) => "random()".into(),
+            ("sign", [x]) => format!("sign({x})"),
+            ("log", [x]) => format!("f64::ln({x})"),
+            ("atan2" | "hypot", [x, y]) => format!("f64::{name}({x}, {y})"),
+            ("floor" | "ceil" | "abs" | "sqrt" | "trunc" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "log2" | "log10" | "cbrt", [x]) => format!("f64::{name}({x})"),
             ("round", [x]) => format!("round({x})"),
             ("min" | "max", [first, rest @ ..]) => rest.iter().fold(first.clone(), |acc, x| format!("{name}({acc}, {x})")),
             ("pow", [x, y]) => format!("f64::powf({x}, {y})"),
             _ => return self.fail(span, format!("ยังไม่รองรับ Math.{name} แบบนี้")),
         };
         Ok((code, Ty::Num))
+    }
+
+    fn sort(&mut self, o: String, item: &Ty, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
+        let t = Ty::array(item.clone());
+        match args {
+            [] if *item == Ty::Str => Ok((format!("sorted(&{o}, |x, y| text_order(&x, &y))"), t)),
+            [] => self.fail_hint(span, "ตรงนี้ต้องบอกว่าเรียงอย่างไร", "เช่น (a, b) => a - b ถ้าไม่บอก JavaScript จะเรียงตัวเลขแบบตัวอักษร"),
+            [f] => {
+                let (f, _) = self.callback(f, &[item.clone(), item.clone()], Some(&Ty::Num))?;
+                let st = self.frame.st;
+                Ok((format!("{{ let a = {o}; let mut f = {f}; sorted(&a, |x, y| f({st}, x, y)) }}"), t))
+            }
+            _ => self.fail(span, "sort รับได้ค่าเดียว"),
+        }
     }
 
     /// `Array.from({ length: n }, (_, i) => ...)`
@@ -715,7 +1016,7 @@ impl<'a> Compiler<'a> {
         let n = self.expr_as(&p.value, &Ty::Num)?;
         // The first argument is `undefined` in JavaScript, so the code cannot sensibly read it.
         let (f, r) = self.callback(f, &[Ty::Num, Ty::Num], None)?;
-        if r == Ty::Void || r == Ty::EmptyArray {
+        if r == Ty::Void || r.is_vague() {
             return self.fail(args[1].span(), "ฟังก์ชันนี้ต้องคืนค่า");
         }
         let (st, rr) = (self.frame.st, self.rust(&r));
@@ -752,12 +1053,13 @@ impl<'a> Compiler<'a> {
         let mode = match ret { Some(t) => Ret::Want(t), None => Ret::Infer(None) };
         let old_ret = std::mem::replace(&mut self.frame.ret, mode);
         let old_st = std::mem::replace(&mut self.frame.st, "st");
-        let task = self.frame.task.take();
-        let r = self.scoped(|c| {
+        let (task, loops) = (self.frame.task.take(), std::mem::take(&mut self.frame.loops));
+        let r = self.apart(|c| c.scoped(|c| {
             let (_, args, start) = c.params(f, Some(params))?;
             let (body, t) = c.fn_body(f)?;
             Ok((format!("|st: &mut Store{args}| -> {} {{ {start}{body} }}", c.rust(&t)), t))
-        });
+        }));
+        self.frame.loops = loops;
         self.frame.ret = old_ret;
         self.frame.st = old_st;
         self.frame.task = task;
@@ -768,7 +1070,9 @@ impl<'a> Compiler<'a> {
     pub fn owning<T>(&mut self, st: &'static str, ret: Ret, drawing: bool, f: impl FnOnce(&mut Self) -> R<T>) -> R<(String, T)> {
         self.frame.captures.push(BTreeMap::new());
         let old = (std::mem::replace(&mut self.frame.ret, ret), std::mem::replace(&mut self.frame.st, st), std::mem::replace(&mut self.frame.drawing, drawing), self.frame.task.take());
-        let r = self.scoped(f);
+        let loops = std::mem::take(&mut self.frame.loops);
+        let r = self.apart(|c| c.scoped(f));
+        self.frame.loops = loops;
         (self.frame.ret, self.frame.st, self.frame.drawing, self.frame.task) = old;
         let owned = self.frame.captures.pop().unwrap();
         // `clone` first, then `move`: the original stays usable for the next handler.
@@ -787,7 +1091,7 @@ impl<'a> Compiler<'a> {
         let (clones, (args, start, body, params, ret)) = self.owning("st", mode, false, |c| {
             let (ps, args, start) = c.params(f, ft.as_ref().map(|f| &f.params[..]))?;
             if let Some(p) = ps.iter().position(|p| p.optional) {
-                return c.fail(f.params.items[p].span, "ค่าเริ่มต้นของพารามิเตอร์ใช้ได้เฉพาะฟังก์ชันที่ประกาศนอกคอมโพเนนต์");
+                return c.fail(f.params.items[p].span, "พารามิเตอร์แบบไม่บังคับใช้ได้เฉพาะฟังก์ชันที่ประกาศนอกคอมโพเนนต์");
             }
             let (body, ret) = c.fn_body(f)?;
             let params = match &ft { Some(f) => f.params.clone(), None => ps.into_iter().map(|p| p.ty).collect() };
@@ -803,7 +1107,10 @@ impl<'a> Compiler<'a> {
     fn array(&mut self, a: &'a ArrayExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
         let mut item = match want { Some(Ty::Array(t)) => Some((**t).clone()), _ => None };
         if a.elements.is_empty() {
-            return Ok(("Rc::new(Vec::new())".into(), item.map_or(Ty::EmptyArray, Ty::array)));
+            return Ok(match item {
+                Some(t) => (format!("Rc::new(Vec::<{}>::new())", self.rust(&t)), Ty::array(t)),
+                None => ("Rc::new(Vec::new())".into(), Ty::EmptyArray),
+            });
         }
         let mut code = String::new();
         for e in &a.elements {
@@ -830,7 +1137,7 @@ impl<'a> Compiler<'a> {
                     let (c, t) = self.expr(x, item.as_ref())?;
                     let c = match &item {
                         Some(w) => self.coerce(c, &t, &w.clone(), x.span())?,
-                        None if matches!(t, Ty::EmptyArray | Ty::Void | Ty::Event(_) | Ty::Target(_)) => return self.fail(x.span(), "ไม่รู้ชนิดของค่านี้"),
+                        None if matches!(t, Ty::EmptyArray | Ty::Nil(_) | Ty::Void | Ty::Event(_) | Ty::Target(_)) => return self.fail_hint(x.span(), "ไม่รู้ชนิดของค่านี้", "บอกชนิดของรายการ เช่น const list: (string | null)[] = ..."),
                         None => {
                             item = Some(t);
                             c
@@ -880,7 +1187,7 @@ impl<'a> Compiler<'a> {
                         Some(w) => (self.coerce(c, &t, &w, p.value.span())?, w),
                         None => (c, t),
                     };
-                    if matches!(t, Ty::EmptyArray | Ty::Void | Ty::Event(_) | Ty::Target(_)) {
+                    if t.is_vague() || t.is_event() || t == Ty::Void {
                         return self.fail(p.value.span(), format!("ไม่รู้ชนิดของ {key}"));
                     }
                     fields.push((key, c, t, p.span));
@@ -897,6 +1204,11 @@ impl<'a> Compiler<'a> {
                 if ours && !fields.iter().any(|f| f.0 == "status") {
                     fields.push(("status".into(), "0f64".into(), Ty::Num, o.span));
                 }
+                for (n, t) in self.objects[i].fields.clone() {
+                    if let (Ty::Opt(inside, _), true, false) = (&t, self.objects[i].optional.contains(&n), fields.iter().any(|f| f.0 == n)) {
+                        fields.push((n, self.nothing(inside), t.clone(), o.span));
+                    }
+                }
                 let missing: Vec<String> = self.objects[i].fields.iter().filter(|f| !fields.iter().any(|x| x.0 == f.0)).map(|f| f.0.clone()).collect();
                 if !missing.is_empty() {
                     return self.fail(o.span, format!("ขาด {} ที่ {} ต้องมี", missing.join(", "), self.show(&Ty::Object(i))));
@@ -906,7 +1218,8 @@ impl<'a> Compiler<'a> {
             None => self.object_type(None, fields.iter().map(|f| (f.0.clone(), f.2.clone())).collect(), Vec::new()),
         };
         let list: Vec<String> = fields.iter().map(|(n, c, ..)| format!("f_{}: {c}", ident(n))).collect();
-        Ok((format!("{} {{ {} }}", self.rust(&t), list.join(", ")), t))
+        let Ty::Object(i) = t else { unreachable!() };
+        Ok((self.make(i, &list.join(", ")), t))
     }
 
     /// What a `console.log` shows, in pieces, so that words from the source can be told from the rest.
@@ -932,7 +1245,21 @@ impl<'a> Compiler<'a> {
     }
 
     pub fn text_part(&mut self, e: &'a Expression<'a>) -> R<Part> {
-        let (c, t) = self.expr(e, None)?;
+        let (c, t) = match has_text_instead(e) {
+            Some(l) => {
+                let (a, t) = self.expr(&l.left, None)?;
+                match t {
+                    // `${age ?? "-"}`: a number or a text, but here both become text.
+                    Ty::Opt(i, _) if matches!(*i, Ty::Num | Ty::Bool) => {
+                        let v = self.part("v".into(), (*i).clone(), e.span())?;
+                        let b = self.expr_as(&l.right, &Ty::Str)?;
+                        return Ok(Part::Str(format!("(match {a} {{ Some(v) => {}, None => {b} }})", join(vec![v]))));
+                    }
+                    t => self.or_else(l, a, t, None)?,
+                }
+            }
+            None => self.expr(e, None)?,
+        };
         self.part(c, t, e.span())
     }
 
@@ -944,6 +1271,10 @@ impl<'a> Compiler<'a> {
             }),
             Ty::Num => Ok(Part::Num(code)),
             Ty::Bool => Ok(Part::Bool(code)),
+            Ty::Opt(..) => {
+                let s = self.show(&t);
+                self.fail_hint(span, format!("ค่านี้เป็น {s} จึงอาจไม่มีค่าให้แปลงเป็นข้อความ"), "ใส่ค่าแทนด้วย ?? เช่น ${name ?? \"\"}")
+            }
             t => {
                 let s = self.show(&t);
                 self.fail(span, format!("แปลง {s} เป็นข้อความไม่ได้"))
@@ -959,6 +1290,36 @@ impl<'a> Compiler<'a> {
         if s.chars().any(left) {
             self.warn(span, "ยังไม่รองรับภาษาที่เขียนจากขวาไปซ้าย ลำดับคำจะผิด", None);
         }
+    }
+}
+
+/// Something that is about to change: a variable or what a ref keeps.
+struct Place<'a> {
+    code: String,
+    ty: Ty,
+    late: bool,
+    of: Of<'a>,
+}
+#[derive(Clone, Copy)]
+enum Of<'a> {
+    Name(&'a IdentifierReference<'a>),
+    Current(&'a StaticMemberExpression<'a>),
+}
+
+/// `a ?? "text"`
+pub fn has_text_instead<'b, 'a>(e: &'b Expression<'a>) -> Option<&'b LogicalExpression<'a>> {
+    match e.without_parentheses() {
+        Expression::LogicalExpression(l) if l.operator == L::Coalesce && matches!(l.right.without_parentheses(), Expression::StringLiteral(_) | Expression::TemplateLiteral(_)) => Some(l),
+        _ => None,
+    }
+}
+
+/// A list that nobody else has, so that changing it in place cannot be noticed.
+fn fresh(e: &Expression) -> bool {
+    match e.without_parentheses() {
+        Expression::ArrayExpression(_) => true,
+        Expression::CallExpression(c) => matches!(&c.callee, Expression::StaticMemberExpression(m) if matches!(m.property.name.as_str(), "map" | "filter" | "slice" | "concat" | "flatMap" | "split" | "from" | "toSorted" | "toReversed" | "sort" | "reverse")),
+        _ => false,
     }
 }
 

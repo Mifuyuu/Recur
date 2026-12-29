@@ -2,7 +2,7 @@
 use crate::run::Live;
 use recur_native::{json, Bad, Json};
 use recur_runtime::store::{Event, Setter};
-use recur_runtime::{Dep, Gate, JobRef, Later, NodeRef, PickedFile, Ref, Str};
+use recur_runtime::{Dep, Gate, JobRef, Later, NodeRef, PickedFile, Ref, Str, Turn};
 use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,6 +20,8 @@ pub enum JsonType {
     Bool,
     Str,
     List(Box<JsonType>),
+    /// Or nothing. True when it is then left out of an object.
+    Maybe(Box<JsonType>, bool),
     Object(&'static Shape),
     /// Something that is never read, like a function.
     Other,
@@ -61,6 +63,8 @@ pub enum V {
     /// What an `async` function gives back, and what `Promise.all` waits with.
     Later(Later<V>),
     Gate(Rc<Gate>),
+    /// A loop that waits.
+    Turn(Turn),
     /// `useRef`, for a value and for an element.
     Ref(Ref<V>),
     Node(NodeRef),
@@ -83,7 +87,7 @@ impl V {
     pub fn kind(&self) -> &'static str {
         match self {
             V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Object(_) => "object",
-            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
+            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
             V::Span(..) => "span", V::Part(..) => "part", V::Fields(_) => "fields",
         }
     }
@@ -110,6 +114,7 @@ impl PartialEq for V {
             (V::Str(a), V::Str(b)) => a == b,
             (V::Job(a), V::Job(b)) => a == b,
             (V::File(a), V::File(b)) => a == b,
+            (V::Maybe(a), V::Maybe(b)) => match (a, b) { (Some(a), Some(b)) => **a == **b, (None, None) => true, _ => false },
             _ => false,
         }
     }
@@ -122,12 +127,16 @@ impl Json for V {
             V::Bool(b) => b.write(w),
             V::Str(s) => s.write(w),
             V::List(l) => l.write(w),
+            V::Maybe(v) => v.as_deref().cloned().write(w),
             V::Object(o) => {
                 let mut first = true;
                 w.open('{');
                 if !w.too_deep() {
-                    for (n, v) in o.shape.names.iter().zip(&o.values) {
-                        w.field(&mut first, n, v);
+                    let types = o.shape.types.get().map_or(&[][..], |t| t);
+                    for ((n, v), t) in o.shape.names.iter().zip(&o.values).zip(types) {
+                        if !matches!((v, t), (V::Maybe(None), JsonType::Maybe(_, true))) {
+                            w.field(&mut first, n, v);
+                        }
                     }
                 }
                 w.close('}');
@@ -146,6 +155,7 @@ pub enum Raw {
     Bool(bool),
     Str(String),
     List(Vec<Raw>),
+    Maybe(Option<Box<Raw>>),
     Object(&'static Shape, Vec<Raw>),
 }
 impl Raw {
@@ -162,6 +172,7 @@ impl Raw {
                 })?;
                 Raw::List(v)
             }
+            JsonType::Maybe(t, _) => Raw::Maybe(if r.null()? { None } else { Some(Box::new(Raw::read(r, t)?)) }),
             JsonType::Object(s) => {
                 let types = s.types.get().map_or(&[][..], |t| t);
                 let mut v: Vec<Option<Raw>> = types.iter().map(|_| None).collect();
@@ -173,8 +184,8 @@ impl Raw {
                     None => Ok(false),
                 })?;
                 let mut out = Vec::with_capacity(v.len());
-                for (v, n) in v.into_iter().zip(&s.names) {
-                    match v { Some(v) => out.push(v), None => return r.missing(n) }
+                for ((v, n), t) in v.into_iter().zip(&s.names).zip(types) {
+                    match (v, t) { (Some(v), _) => out.push(v), (None, JsonType::Maybe(..)) => out.push(Raw::Maybe(None)), _ => return r.missing(n) }
                 }
                 Raw::Object(s, out)
             }
@@ -186,6 +197,7 @@ impl Raw {
             Raw::Num(n) => V::Num(n),
             Raw::Bool(b) => V::Bool(b),
             Raw::Str(s) => V::Str(s.into()),
+            Raw::Maybe(v) => v.map_or(V::Maybe(None), |v| V::some(v.value())),
             Raw::List(l) => V::list(l.into_iter().map(Raw::value).collect()),
             Raw::Object(shape, v) => V::Object(Rc::new(Object { shape, values: v.into_iter().map(Raw::value).collect() })),
         }

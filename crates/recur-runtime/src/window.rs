@@ -211,6 +211,13 @@ struct Bar {
 #[cfg(not(windows))]
 const TWICE: Duration = Duration::from_millis(400);
 
+/// Ends the program. On Windows the loop waits once more before it looks whether it should end, and for a
+/// window that is not in front nothing would wake it: the window is gone and the program stays.
+fn leave(el: &ActiveEventLoop) {
+    el.exit();
+    el.set_control_flow(ControlFlow::Poll);
+}
+
 struct Shell {
     app: &'static App,
     started: Instant,
@@ -348,7 +355,7 @@ impl ApplicationHandler<Note> for Shell {
                 Ok(r) => self.run = Some(r),
                 Err(e) => {
                     self.error = Some(e);
-                    el.exit();
+                    leave(el);
                 }
             }
         }
@@ -385,7 +392,7 @@ impl ApplicationHandler<Note> for Shell {
         if e == WindowEvent::RedrawRequested {
             if let Err(e) = r.frame(self.started, self.app) {
                 self.error = Some(e);
-                el.exit();
+                leave(el);
             }
             return;
         }
@@ -463,6 +470,9 @@ impl ApplicationHandler<Note> for Shell {
 
     /// After every batch of events: run what is due, show what changed, then sleep until the next timer.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if el.exiting() {
+            return;
+        }
         let now = self.now();
         let Some(r) = &mut self.run else { return };
         r.session.tick(now);
@@ -484,7 +494,7 @@ impl ApplicationHandler<Note> for Shell {
             // Straight to the window. By way of the system, every picture costs a second round of the loop.
             if let Err(e) = r.draw(self.started, self.app, r.size) {
                 self.error = Some(e);
-                return el.exit();
+                return leave(el);
             }
         }
         let mut next = r.session.next_tick().map(|t| self.started + Duration::from_secs_f64((t / 1e3).clamp(0.0, 1e9)));
@@ -600,7 +610,7 @@ impl Running {
         if crate::tracing() {
             eprintln!("recur: closed, left behind: {left:?}");
         }
-        el.exit();
+        leave(el);
     }
 
     fn resized(&mut self) {

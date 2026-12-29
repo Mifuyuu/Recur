@@ -339,6 +339,9 @@ fn new(dir: &Path) {
     let name = app_name(dir);
     write(&dir.join("recur.json"), &format!("{{\n  \"title\": \"{name}\",\n  \"width\": 480,\n  \"height\": 360\n}}\n"));
     write(&dir.join(".gitignore"), ".recur/\ndist/\n");
+    // Only for editors, which then know what "recur" offers and what each value is.
+    write(&dir.join("tsconfig.json"), include_str!("new/tsconfig.json"));
+    write(&dir.join("recur.d.ts"), include_str!("new/recur.d.ts"));
     write(
         &dir.join("src/App.tsx"),
         "import { useState } from \"recur\";\nimport \"./app.css\";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n\n  return (\n    <div className=\"app\">\n      <h1>สวัสดี</h1>\n      <button className=\"button\" onClick={() => setCount(count + 1)}>\n        กดแล้ว {count} ครั้ง\n      </button>\n    </div>\n  );\n}\n",

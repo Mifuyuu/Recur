@@ -1,9 +1,9 @@
 //! JSX to calls that update the node tree.
 use crate::css::TAGS;
 use crate::diag::closest;
-use crate::expr::{join, literal, number, Part};
+use crate::expr::{has_text_instead, join, literal, number, Part};
 use crate::types::{Ev, Ty};
-use crate::ui::{Body, Compiler, Ret, Sig, R};
+use crate::ui::{contains_return, Body, Compiler, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
 use std::fmt::Write;
@@ -53,11 +53,14 @@ impl<'a> Compiler<'a> {
             Expression::NullLiteral(_) => Ok(String::new()),
             Expression::ConditionalExpression(c) => {
                 let test = self.condition(&c.test)?;
-                Ok(format!("if {test} {{\n{}}} else {{\n{}}}\n", self.child(&c.consequent)?, self.child(&c.alternate)?))
+                let (yes, no) = self.proves(&c.test);
+                let a = self.with(yes, |x| x.child(&c.consequent))?;
+                Ok(format!("if {test} {{\n{a}}} else {{\n{}}}\n", self.with(no, |x| x.child(&c.alternate))?))
             }
             Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => {
-                let test = self.condition(&l.left)?;
-                Ok(format!("if {test} {{\n{}}}\n", self.child(&l.right)?))
+                let test = self.shown_condition(&l.left)?;
+                let yes = self.proves(&l.left).0;
+                Ok(format!("if {test} {{\n{}}}\n", self.with(yes, |c| c.child(&l.right))?))
             }
             Expression::CallExpression(c) if draws(e) => {
                 let (list, f) = map_callback(c).unwrap();
@@ -67,6 +70,12 @@ impl<'a> Compiler<'a> {
                 let (c, t) = self.expr(x, None)?;
                 match &t {
                     Ty::Element => Ok(format!("{{ let e = {c}; e(cx); }}\n")),
+                    Ty::Opt(e, _) if **e == Ty::Element => Ok(format!("match {c} {{ Some(e) => {{ e(cx); }} None => {{}} }}\n")),
+                    Ty::Opt(i, _) if matches!(**i, Ty::Str | Ty::Num) => {
+                        let site = self.next();
+                        let p = self.shown(c, t)?;
+                        Ok(format!("cx.text({site}, {});\n", join(vec![p])))
+                    }
                     Ty::Array(i) if **i == Ty::Element => {
                         let site = self.next();
                         Ok(format!("{{ let a = {c}; for (i, e) in a.iter().enumerate() {{ cx.keyed({site}, i as f64, |cx| e(cx)); }} }}\n"))
@@ -84,6 +93,13 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
+    }
+
+    /// Text for the screen, where nothing shows as nothing.
+    fn shown(&mut self, code: String, t: Ty) -> R<Part> {
+        let Ty::Opt(i, _) = t else { return self.part(code, t, Span::new(0, 0)) };
+        let p = self.part("v".into(), (*i).clone(), Span::new(0, 0))?;
+        Ok(Part::Str(format!("(match {code} {{ Some(v) => {}, None => Str::EMPTY }})", join(vec![p]))))
     }
 
     fn list(&mut self, list: &'a Expression<'a>, f: &'a ArrowFunctionExpression<'a>) -> R<String> {
@@ -139,17 +155,10 @@ impl<'a> Compiler<'a> {
                 Body::Block(s) => {
                     let Some((Statement::ReturnStatement(r), rest)) = s.split_last() else { return c.fail(f.span, "ฟังก์ชันใน map ต้องจบด้วย return") };
                     for x in rest {
-                        match x {
-                            Statement::VariableDeclaration(v) if v.kind != VariableDeclarationKind::Var => {
-                                for d in &v.declarations {
-                                    let Some(init) = &d.init else { return c.fail(d.span, "ตัวแปรต้องมีค่าตั้งแต่ประกาศ") };
-                                    let want = d.type_annotation.as_ref().map(|a| c.annotation(a)).transpose()?;
-                                    let (code, t) = c.expr(init, want.as_ref())?;
-                                    before += &c.pattern(&d.id, code, &want.unwrap_or(t))?;
-                                }
-                            }
-                            _ => return c.fail_hint(x.span(), "ใน map ที่คืน JSX ใส่ได้เฉพาะ const แล้วตามด้วย return", "ถ้าซับซ้อนกว่านี้ ให้แยกเป็นคอมโพเนนต์"),
+                        if contains_return(x) {
+                            return c.fail_hint(x.span(), "ใน map ที่คืน JSX มี return ได้ที่เดียว คือบรรทัดสุดท้าย", "ถ้าซับซ้อนกว่านี้ ให้แยกเป็นคอมโพเนนต์");
                         }
+                        before += &c.statement(x)?;
                     }
                     match &r.argument { Some(x) => x, None => return c.fail(r.span, "ฟังก์ชันใน map ต้องคืน JSX") }
                 }
@@ -660,6 +669,7 @@ impl<'a> Compiler<'a> {
         }
         if e.children.iter().any(|c| !blank(c)) {
             match props.iter().position(|p| p.name == "children") {
+                Some(i) if matches!(&props[i].ty, Ty::Opt(t, _) if **t == Ty::Element) => values[i] = Some(format!("Some({})", self.element_closure(|c| c.children(&e.children))?.0)),
                 Some(i) if props[i].ty == Ty::Element => values[i] = Some(self.element_closure(|c| c.children(&e.children))?.0),
                 Some(_) => return self.fail(span, format!("children ของ {name} ต้องมีชนิด ReactNode")),
                 None => return self.fail_hint(span, format!("{name} ไม่รับเนื้อหาข้างใน"), "เพิ่ม children: ReactNode ใน props"),
@@ -671,7 +681,7 @@ impl<'a> Compiler<'a> {
         }
         let (mut lets, mut args) = (String::new(), String::new());
         for (i, (p, v)) in props.iter().zip(values).enumerate() {
-            let v = match v { Some(v) if p.optional => format!("Some({v})"), Some(v) => v, None => "None".into() };
+            let v = match (v, &p.ty) { (Some(v), _) => v, (None, Ty::Opt(t, _)) => self.nothing(t), _ => unreachable!() };
             let _ = write!(lets, "let a{i} = {v}; ");
             let _ = write!(args, ", a{i}");
         }
@@ -699,25 +709,29 @@ impl<'a> Compiler<'a> {
                     let Some(e) = x.expression.as_expression() else { continue };
                     if draws(e) {
                         self.child(e)
-                    } else if let Expression::LogicalExpression(l) = e.without_parentheses() {
+                    } else if let Some(l) = match e.without_parentheses() { Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => Some(l), _ => None } {
                         // {ok && "text"}: empty when false.
-                        if l.operator != LogicalOperator::And {
-                            self.child(e)
-                        } else {
-                            let r = self.condition(&l.left).and_then(|t| Ok((t, self.text_part(&l.right)?)));
-                            match r {
-                                Ok((_, Part::Bool(_))) => self.fail_hint(e.span(), "true/false ไม่แสดงอะไรบนหน้าจอ", "ใช้ {เงื่อนไข && <div>...</div>} หรือ {String(ค่า)}"),
-                                Ok((t, p)) => {
-                                    run.push(Part::Str(format!("(if {t} {{ {} }} else {{ Str::EMPTY }})", join(vec![p]))));
-                                    continue;
-                                }
-                                Err(()) => Err(()),
+                        let yes = self.proves(&l.left).0;
+                        let r = self.shown_condition(&l.left).and_then(|t| Ok((t, self.with(yes, |c| c.text_part(&l.right))?)));
+                        match r {
+                            Ok((_, Part::Bool(_))) => self.fail_hint(e.span(), "true/false ไม่แสดงอะไรบนหน้าจอ", "ใช้ {เงื่อนไข && <div>...</div>} หรือ {String(ค่า)}"),
+                            Ok((t, p)) => {
+                                run.push(Part::Str(format!("(if {t} {{ {} }} else {{ Str::EMPTY }})", join(vec![p]))));
+                                continue;
                             }
+                            Err(()) => Err(()),
                         }
+                    } else if has_text_instead(e).is_some() {
+                        run.push(self.text_part(e)?);
+                        continue;
                     } else {
                         match self.expr(e, None) {
                             Ok((c, t @ (Ty::Str | Ty::Num))) => {
                                 run.push(self.part(c, t, e.span())?);
+                                continue;
+                            }
+                            Ok((c, t @ Ty::Opt(..))) if matches!(&t, Ty::Opt(i, _) if matches!(**i, Ty::Str | Ty::Num)) => {
+                                run.push(self.shown(c, t)?);
                                 continue;
                             }
                             // Not text: let `child` handle or explain it.

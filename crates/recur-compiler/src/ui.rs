@@ -1,7 +1,8 @@
 //! Files, names, functions and statements.
 use crate::css::Css;
 use crate::diag::{closest, Diag, Level};
-use crate::types::{ident, key_name, ObjTy, Ty};
+use crate::flow::{has_break, Around, Fact};
+use crate::types::{ident, key_name, Nil, ObjTy, Ty};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
@@ -61,6 +62,7 @@ pub struct DrawnFile {
 #[derive(Clone)]
 pub struct Param {
     pub name: String,
+    /// `Opt` when it may be left out.
     pub ty: Ty,
     pub optional: bool,
 }
@@ -115,6 +117,15 @@ pub struct Local {
     pub rust: String,
     pub ty: Ty,
     pub depth: usize,
+    /// Made with `let`: kept in a `Ref`, so that every function that uses it sees it change.
+    /// shortcut: also when nothing changes it, look for changes first if loops prove too slow
+    pub cell: bool,
+    /// `let x: T;` without a value.
+    pub late: bool,
+    /// Made anew each time the component draws.
+    pub drawn: bool,
+    /// `Frame::deep` where it was made.
+    pub deep: usize,
 }
 
 pub enum Ret {
@@ -138,6 +149,15 @@ pub struct Frame {
     /// Set while the code runs as part of drawing, where state must not change.
     pub drawing: bool,
     pub after_return: bool,
+    pub facts: Vec<Fact>,
+    /// Everything that changed so far, by its path.
+    pub killed: Vec<String>,
+    /// How many functions that may run later we are inside.
+    pub deep: usize,
+    /// How many times this has waited.
+    pub waits: usize,
+    /// Loops and `switch` around this place.
+    pub loops: Vec<Around>,
     /// Set inside of an `async` function.
     pub task: Option<crate::later::Task>,
 }
@@ -164,6 +184,8 @@ pub struct Compiler<'a> {
     pub image_memory: usize,
     pub root: PathBuf,
     pub native: crate::native::Native,
+    /// Values that `?.` has looked at, by where they are written.
+    pub given: Vec<(Span, String)>,
     /// Whether the `async` function read last can fail, and all that can.
     /// Something in the app closes its window.
     pub closes: bool,
@@ -174,7 +196,7 @@ pub struct Compiler<'a> {
 impl Frame {
     fn new(ret: Ret) -> Frame {
         let render = matches!(ret, Ret::Render);
-        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, after_return: false, task: None }
+        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, after_return: false, facts: Vec::new(), killed: Vec::new(), deep: 0, waits: 0, loops: Vec::new(), task: None }
     }
 }
 
@@ -183,7 +205,7 @@ impl<'a> Compiler<'a> {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
-            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, risky: false, failing: Default::default(),
+            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
     }
 
@@ -727,9 +749,7 @@ impl<'a> Compiler<'a> {
             Some(w) => (self.coerce(code, &ty, &w, x.span())?, w),
             None => (code, ty),
         };
-        if ty == Ty::EmptyArray {
-            return self.fail_hint(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", format!("บอกชนิดด้วย เช่น const {name}: string[] = []"));
-        }
+        self.clear_type(&ty, x.span(), &format!("const {name}"))?;
         let rust = format!("k{g}_{}", ident(name));
         let t = self.rust(&ty);
         if ty.is_event() || ty == Ty::Void {
@@ -797,19 +817,15 @@ impl<'a> Compiler<'a> {
             }
             for (i, (field, ty)) in fields.iter().enumerate() {
                 let pick = picked.get(field).copied();
-                let default = pick.and_then(|p| p.1);
                 let is_optional = optional.contains(field);
-                if is_optional && default.is_none() {
-                    let at = pick.map_or(a.span, |p| p.0.span);
-                    self.report(at, format!("{field} เป็นค่าไม่บังคับ (?) จึงต้องมีค่าเริ่มต้น"), Some(format!("เขียน {{ {field} = ... }} ในวงเล็บของคอมโพเนนต์")));
-                }
-                let rt = self.rust(ty);
-                args += &format!(", p{i}: {}", if is_optional { format!("Option<{rt}>") } else { rt });
+                args += &format!(", p{i}: {}", self.rust(ty));
                 if let Some((id, default)) = pick {
+                    let mut ty = ty.clone();
                     let value = match default {
-                        Some(d) if is_optional => {
-                            let c = self.expr_as(d, ty)?;
-                            format!("match p{i} {{ Some(v) => v, None => {c} }}")
+                        Some(d) if matches!(ty, Ty::Opt(..)) => {
+                            let (code, t) = self.or_default(format!("p{i}"), &ty, d)?;
+                            ty = t;
+                            code
                         }
                         Some(d) => {
                             self.warn(d.span(), format!("{field} เป็นค่าบังคับ ค่าเริ่มต้นนี้จึงไม่ถูกใช้"), Some("เติม ? หลังชื่อในชนิดของ props ถ้าต้องการให้เว้นได้"));
@@ -817,7 +833,7 @@ impl<'a> Compiler<'a> {
                         }
                         None => format!("p{i}"),
                     };
-                    let l = self.bind(&id.name, ty.clone());
+                    let l = self.bind(&id.name, ty);
                     start += &format!("    let {l} = {value};\n");
                 }
                 props.push(Param { name: field.clone(), ty: ty.clone(), optional: is_optional });
@@ -825,7 +841,7 @@ impl<'a> Compiler<'a> {
             if let Some(i) = whole {
                 let l = self.bind(&i.name, Ty::Object(o));
                 let f: Vec<String> = fields.iter().enumerate().map(|(i, (n, _))| format!("f_{}: p{i}", ident(n))).collect();
-                start += &format!("    let {l} = T{o} {{ {} }};\n", f.join(", "));
+                start += &format!("    let {l} = {};\n", self.make(o, &f.join(", ")));
             }
         }
         let sig = Sig::Component { rust: rust.clone(), props };
@@ -890,22 +906,19 @@ impl<'a> Compiler<'a> {
                     return self.fail_hint(p.span, "พารามิเตอร์นี้ต้องบอกชนิด", format!("เช่น {}: number", n.split(['{', ':']).next().unwrap().trim()));
                 }
             };
-            let rt = self.rust(&ty);
             let mut value = format!("p{i}");
-            let optional = p.initializer.is_some();
-            if p.optional && !optional {
-                return self.fail_hint(p.span, "พารามิเตอร์แบบไม่บังคับต้องมีค่าเริ่มต้น", "เช่น step: number = 1");
+            let optional = p.optional || p.initializer.is_some();
+            if optional && want.is_some() {
+                return self.fail(p.span, "ยังไม่รองรับพารามิเตอร์แบบไม่บังคับตรงนี้");
             }
+            let given = if optional { ty.opt(Nil::Undefined) } else { ty };
+            args += &format!(", p{i}: {}", self.rust(&given));
+            let mut inside = given.clone();
             if let Some(d) = &p.initializer {
-                if want.is_some() {
-                    return self.fail(p.span, "ยังไม่รองรับค่าเริ่มต้นตรงนี้");
-                }
-                let c = self.expr_as(d, &ty)?;
-                value = format!("match p{i} {{ Some(v) => v, None => {c} }}");
+                (value, inside) = self.or_default(value, &given, d)?;
             }
-            args += &format!(", p{i}: {}", if optional { format!("Option<{rt}>") } else { rt });
-            start += &self.pattern(&p.pattern, value, &ty)?;
-            out.push(Param { name: String::new(), ty, optional });
+            start += &self.pattern(&p.pattern, value, &inside)?;
+            out.push(Param { name: String::new(), ty: given, optional });
         }
         // Handlers may ignore arguments they are given.
         for (i, t) in want.unwrap_or(&[]).iter().enumerate().skip(f.params.items.len()) {
@@ -930,9 +943,7 @@ impl<'a> Compiler<'a> {
                     Some(t) => Ok((self.expr_as(x, &t)? + "\n", t)),
                     None => {
                         let (c, t) = self.expr(x, None)?;
-                        if t == Ty::EmptyArray {
-                            return self.fail(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า");
-                        }
+                        self.clear_return(&t, x.span())?;
                         Ok((c + "\n", t))
                     }
                 }
@@ -958,8 +969,40 @@ impl<'a> Compiler<'a> {
     pub fn bind(&mut self, name: &str, ty: Ty) -> String {
         let rust = format!("v{}_{}", self.next(), ident(name));
         let depth = self.frame.captures.len();
-        self.frame.scopes.last_mut().unwrap().insert(name.to_string(), Local { rust: rust.clone(), ty, depth });
+        let drawn = self.frame.drawing;
+        self.frame.scopes.last_mut().unwrap().insert(name.to_string(), Local { rust: rust.clone(), ty, depth, cell: false, late: false, drawn, deep: self.frame.deep });
         rust
+    }
+
+    /// `value`, or what `d` says when there is none.
+    fn or_default(&mut self, value: String, t: &Ty, d: &'a Expression<'a>) -> R<(String, Ty)> {
+        let Ty::Opt(inside, n) = t else { unreachable!() };
+        if *n != Nil::Undefined {
+            return self.fail_hint(d.span(), "ค่าเริ่มต้นใช้แทน undefined เท่านั้น แต่ค่านี้เป็น null ได้ด้วย", "เอา | null ออกจากชนิด หรือใช้ ?? ตอนใช้ค่า");
+        }
+        let c = self.expr_as(d, inside)?;
+        Ok((format!("match {value} {{ Some(v) => v, None => {c} }}"), (**inside).clone()))
+    }
+    /// `[]` and `null` alone do not say enough for a name.
+    pub fn clear_type(&mut self, t: &Ty, span: Span, name: &str) -> R<()> {
+        match t {
+            Ty::EmptyArray => self.fail_hint(span, "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", format!("บอกชนิดด้วย เช่น {name}: string[] = []")),
+            Ty::Nil(_) => {
+                let s = self.show(t);
+                self.fail_hint(span, format!("ไม่รู้ว่านอกจาก {s} แล้วจะเก็บอะไร"), format!("บอกชนิดด้วย เช่น {name}: string | {s} = {s}"))
+            }
+            _ => Ok(()),
+        }
+    }
+    pub fn clear_return(&mut self, t: &Ty, span: Span) -> R<()> {
+        match t {
+            Ty::EmptyArray => self.fail(span, "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า"),
+            Ty::Nil(_) => {
+                let s = self.show(t);
+                self.fail_hint(span, format!("ไม่รู้ว่านอกจาก {s} แล้วฟังก์ชันนี้คืนอะไรได้อีก"), format!("บอกชนิดที่ฟังก์ชันคืนค่า เช่น function find(id: number): string | {s}"))
+            }
+            _ => Ok(()),
+        }
     }
 
     pub fn local(&mut self, name: &str) -> Option<Local> {
@@ -1008,13 +1051,37 @@ impl<'a> Compiler<'a> {
                     let Some(t) = self.objects[*id].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()) else {
                         return self.fail(x.span, format!("{} ไม่มี {key}", self.show(ty)));
                     };
-                    let BindingPattern::BindingIdentifier(i) = &x.value else { return self.fail(x.span, "ยังไม่รองรับการแกะค่าแบบนี้") };
+                    let mut code = format!("{tmp}.f_{}.clone()", ident(&key));
+                    let (i, t) = match &x.value {
+                        BindingPattern::BindingIdentifier(i) => (i, t),
+                        BindingPattern::AssignmentPattern(a) => match &a.left {
+                            BindingPattern::BindingIdentifier(i) if matches!(t, Ty::Opt(..)) => {
+                                let (c, t) = self.or_default(code, &t, &a.right)?;
+                                code = c;
+                                (i, t)
+                            }
+                            _ => return self.fail(x.span, "ค่าเริ่มต้นใช้ได้กับฟิลด์ที่ไม่บังคับ (?) เท่านั้น"),
+                        },
+                        _ => return self.fail(x.span, "ยังไม่รองรับการแกะค่าแบบนี้"),
+                    };
                     let l = self.bind(&i.name, t);
-                    out += &format!("    let {l} = {tmp}.f_{}.clone();\n", ident(&key));
+                    out += &format!("    let {l} = {code};\n");
                 }
                 Ok(out)
             }
             _ => self.fail(p.span(), "ยังไม่รองรับการแกะค่าแบบนี้"),
+        }
+    }
+
+    /// The same, for names that may be made to change.
+    pub fn declared(&mut self, p: &'a BindingPattern<'a>, kind: VariableDeclarationKind, value: String, ty: &Ty) -> R<String> {
+        match p {
+            BindingPattern::BindingIdentifier(i) if kind == VariableDeclarationKind::Let && !ty.is_event() => {
+                let l = self.bind(&i.name, ty.clone());
+                self.frame.scopes.last_mut().unwrap().get_mut(i.name.as_str()).unwrap().cell = true;
+                Ok(format!("    let mut {l} = Ref::new({value});\n"))
+            }
+            _ => self.pattern(p, value, ty),
         }
     }
 
@@ -1061,27 +1128,24 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(format!("    let _ = {c};\n"))
             }
-            Statement::IfStatement(i) => {
-                let test = self.condition(&i.test)?;
+            Statement::IfStatement(_) | Statement::ForStatement(_) | Statement::ForOfStatement(_) | Statement::ForInStatement(_) | Statement::WhileStatement(_) | Statement::DoWhileStatement(_) | Statement::SwitchStatement(_) => {
                 let was = self.frame.after_return;
-                let mut out = format!("    if {test} {{\n{}    }}", self.nested(&i.consequent)?);
-                if let Some(e) = &i.alternate {
-                    out += &format!(" else {{\n{}    }}", self.nested(e)?);
-                }
+                let out = match s {
+                    Statement::IfStatement(i) => self.if_(i),
+                    Statement::SwitchStatement(x) => self.switch(x),
+                    _ => self.loop_(s),
+                };
                 // From here on, hooks might be skipped on some renders.
                 self.frame.after_return = was || contains_return(s);
-                Ok(out + "\n")
+                out
             }
+            Statement::BreakStatement(_) | Statement::ContinueStatement(_) => self.jump(s),
             Statement::ReturnStatement(r) => self.return_(r),
             Statement::VariableDeclaration(v) => {
                 if v.kind == VariableDeclarationKind::Var {
                     return self.fail(Span::new(v.span.start, v.span.start + 3), "ใช้ const แทน var");
                 }
-                let mut out = String::new();
-                for d in &v.declarations {
-                    out += &self.variable(d)?;
-                }
-                Ok(out)
+                self.variables(v)
             }
             Statement::FunctionDeclaration(f) => {
                 let l = self.fn_like(f)?;
@@ -1093,10 +1157,6 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(format!("    let {v} = {c};\n"))
             }
-            Statement::ForStatement(_) | Statement::ForOfStatement(_) | Statement::ForInStatement(_) | Statement::WhileStatement(_) | Statement::DoWhileStatement(_) => {
-                self.fail_hint(Span::new(s.span().start, s.span().start + 5), "ยังไม่รองรับลูปแบบ for/while", "ใช้ map, filter, reduce, some หรือ every กับรายการแทน")
-            }
-            Statement::SwitchStatement(_) => self.fail_hint(Span::new(s.span().start, s.span().start + 6), "ยังไม่รองรับ switch", "ใช้ if/else"),
             Statement::ThrowStatement(t) => self.throw(t),
             // Inside of an `async` function these are dealt with before it comes to this.
             Statement::TryStatement(t) => self.fail_hint(Span::new(t.span.start, t.span.start + 3), "ใช้ try/catch ได้ในฟังก์ชัน async เท่านั้น", "ในฟังก์ชันธรรมดาของ Recur ไม่มีอะไรที่โยนข้อผิดพลาดออกมา ส่วนไฟล์และเน็ตใช้ onError หรือ await"),
@@ -1104,7 +1164,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn nested(&mut self, s: &'a Statement<'a>) -> R<String> {
+    pub fn nested(&mut self, s: &'a Statement<'a>) -> R<String> {
         match s {
             Statement::BlockStatement(b) => self.block(&b.body),
             _ => self.scoped(|c| {
@@ -1149,9 +1209,7 @@ impl<'a> Compiler<'a> {
             (Some(Some(t)), None) => self.fail(r.span, format!("ตรงนี้ต้อง return {}", self.show(&t))),
             (Some(None), Some(x)) => {
                 let (c, t) = self.expr(x, None)?;
-                if t == Ty::EmptyArray {
-                    return self.fail(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า");
-                }
+                self.clear_return(&t, x.span())?;
                 self.frame.ret = Ret::Infer(Some(t));
                 Ok(format!("    return {c};\n"))
             }
@@ -1162,8 +1220,21 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn variable(&mut self, d: &'a VariableDeclarator<'a>) -> R<String> {
-        let Some(init) = &d.init else { return self.fail(d.span, "ตัวแปรต้องมีค่าตั้งแต่ประกาศ") };
+    pub fn variables(&mut self, v: &'a VariableDeclaration<'a>) -> R<String> {
+        v.declarations.iter().map(|d| self.variable(d, v.kind)).collect()
+    }
+    fn variable(&mut self, d: &'a VariableDeclarator<'a>, kind: VariableDeclarationKind) -> R<String> {
+        let Some(init) = &d.init else {
+            let (VariableDeclarationKind::Let, Some(a)) = (kind, &d.type_annotation) else { return self.fail_hint(d.span, "ตัวแปรที่ยังไม่มีค่าต้องบอกชนิด", "เช่น let label: string") };
+            let t = self.annotation(a)?;
+            // Without a way to be `undefined` it must be given a value before it is used.
+            let (late, inside) = match &t { Ty::Opt(t, n) if Nil::Undefined.within(*n) => (false, (**t).clone()), t => (true, t.clone()) };
+            let value = self.nothing(&inside);
+            let BindingPattern::BindingIdentifier(i) = &d.id else { return self.fail(d.span, "ตรงนี้ต้องมีค่า") };
+            let code = self.declared(&d.id, kind, value, &t)?;
+            self.frame.scopes.last_mut().unwrap().get_mut(i.name.as_str()).unwrap().late = late;
+            return Ok(code);
+        };
         if let Expression::CallExpression(c) = init.without_parentheses() {
             if let Expression::Identifier(i) = &c.callee {
                 if self.is_use_state(&i.name) && self.local_name_free(&i.name) {
@@ -1180,13 +1251,13 @@ impl<'a> Compiler<'a> {
             Some(w) => (self.coerce(code, &ty, &w, init.span())?, w),
             None => (code, ty),
         };
-        match ty {
-            Ty::EmptyArray => return self.fail_hint(init.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น const names: string[] = []"),
-            Ty::Void => return self.fail(init.span(), "ตรงนี้ไม่มีค่าให้เก็บ"),
-            _ => {}
+        let name = d.id.span().source_text(self.source());
+        self.clear_type(&ty, init.span(), &format!("{} {name}", kind.as_str()))?;
+        if ty == Ty::Void {
+            return self.fail(init.span(), "ตรงนี้ไม่มีค่าให้เก็บ");
         }
         let risky = self.risky && matches!(init.without_parentheses(), Expression::ArrowFunctionExpression(f) if f.r#async);
-        let out = self.pattern(&d.id, code, &ty)?;
+        let out = self.declared(&d.id, kind, code, &ty)?;
         if let (true, BindingPattern::BindingIdentifier(i)) = (risky, &d.id) {
             let l = self.frame.scopes.last().unwrap()[i.name.as_str()].rust.clone();
             self.failing.insert(l);
@@ -1248,7 +1319,7 @@ impl<'a> Compiler<'a> {
                 for e in &a.elements {
                     let Some(x) = e.as_expression() else { return self.fail(e.span(), "ตรงนี้ใส่ได้เฉพาะค่า") };
                     let (code, t) = self.expr(x, None)?;
-                    if matches!(t, Ty::Void | Ty::EmptyArray) || t.is_event() {
+                    if t == Ty::Void || t.is_vague() || t.is_event() {
                         return self.fail(x.span(), "ใช้ค่านี้ในรายการของ useEffect ไม่ได้");
                     }
                     out.push(self.dep(&code, &t));
@@ -1306,8 +1377,13 @@ impl<'a> Compiler<'a> {
             Some(w) => (self.coerce(code, &ty, &w, arg.span())?, w),
             None => (code, ty),
         };
-        if ty == Ty::EmptyArray {
-            return self.fail_hint(arg.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น useState<string[]>([])");
+        if ty.is_vague() {
+            let s = self.show(&ty);
+            return if ty == Ty::EmptyArray {
+                self.fail_hint(arg.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น useState<string[]>([])")
+            } else {
+                self.fail_hint(arg.span(), format!("ไม่รู้ว่านอกจาก {s} แล้วจะเก็บอะไร"), format!("บอกชนิดด้วย เช่น useState<string | {s}>({s})"))
+            };
         }
         if ty.is_event() || ty == Ty::Void {
             return self.fail(arg.span(), "เก็บค่านี้ใน state ไม่ได้");
@@ -1342,16 +1418,16 @@ impl<'a> Compiler<'a> {
             Some(_) => return self.fail(c.span, "useRef รับชนิดได้ตัวเดียว"),
             None => None,
         };
-        let Some(arg) = arg.filter(|_| !empty) else {
-            return self.fail_hint(c.span, "ref นี้ต้องบอกว่าเป็นของแท็กไหน หรือมีค่าเริ่มต้น", "ref ของแท็กเขียนแบบ useRef<HTMLInputElement>(null) ส่วน ref ที่เก็บค่าเขียนแบบ useRef(0)");
+        let Some(arg) = arg.filter(|_| !empty || matches!(want, Some(Ty::Opt(..)))) else {
+            return self.fail_hint(c.span, "ref นี้ต้องบอกว่าเป็นของแท็กไหน หรือมีค่าเริ่มต้น", "ref ของแท็กเขียนแบบ useRef<HTMLInputElement>(null) ส่วน ref ที่เก็บค่าเขียนแบบ useRef(0) หรือ useRef<number | null>(null)");
         };
         let st = std::mem::replace(&mut self.frame.st, "st");
         let r = self.expr(arg, want.as_ref());
         self.frame.st = st;
         let (code, ty) = r?;
         let (code, ty) = match want { Some(w) => (self.coerce(code, &ty, &w, arg.span())?, w), None => (code, ty) };
-        if ty == Ty::EmptyArray {
-            return self.fail_hint(arg.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น useRef<string[]>([])");
+        if ty.is_vague() {
+            return self.fail_hint(arg.span(), "ไม่รู้ว่า ref นี้จะเก็บอะไร", "บอกชนิดด้วย เช่น useRef<string[]>([]) หรือ useRef<string | null>(null)");
         }
         if ty.is_event() || ty == Ty::Void {
             return self.fail(arg.span(), "เก็บค่านี้ใน ref ไม่ได้");
@@ -1363,9 +1439,16 @@ impl<'a> Compiler<'a> {
     }
 }
 
+/// Whether nothing after these statements runs.
 pub fn always_returns(s: &[Statement]) -> bool {
     s.iter().any(|s| match s {
-        Statement::ReturnStatement(_) | Statement::ThrowStatement(_) => true,
+        Statement::ReturnStatement(_) | Statement::ThrowStatement(_) | Statement::BreakStatement(_) | Statement::ContinueStatement(_) => true,
+        Statement::WhileStatement(w) => matches!(w.test.without_parentheses(), Expression::BooleanLiteral(b) if b.value) && !has_break(std::slice::from_ref(&w.body)),
+        Statement::ForStatement(f) => f.test.is_none() && !has_break(std::slice::from_ref(&f.body)),
+        Statement::SwitchStatement(x) => {
+            let ends = |c: &SwitchCase| always_returns(&c.consequent) && !has_break(&c.consequent);
+            x.cases.iter().any(|c| c.test.is_none()) && x.cases.last().is_some_and(ends) && x.cases.iter().all(|c| c.consequent.is_empty() || ends(c))
+        }
         Statement::TryStatement(t) => always_returns(&t.block.body) && t.handler.as_ref().map_or(true, |h| always_returns(&h.body.body)),
         Statement::BlockStatement(b) => always_returns(&b.body),
         Statement::IfStatement(i) => i.alternate.as_ref().map_or(false, |a| always_returns(std::slice::from_ref(&i.consequent)) && always_returns(std::slice::from_ref(a))),
@@ -1379,6 +1462,11 @@ pub fn contains_return(s: &Statement) -> bool {
         Statement::BlockStatement(b) => b.body.iter().any(contains_return),
         Statement::TryStatement(t) => t.block.body.iter().any(contains_return) || t.handler.as_ref().is_some_and(|h| h.body.body.iter().any(contains_return)),
         Statement::IfStatement(i) => contains_return(&i.consequent) || i.alternate.as_ref().map_or(false, contains_return),
+        Statement::ForStatement(f) => contains_return(&f.body),
+        Statement::ForOfStatement(f) => contains_return(&f.body),
+        Statement::WhileStatement(w) => contains_return(&w.body),
+        Statement::DoWhileStatement(w) => contains_return(&w.body),
+        Statement::SwitchStatement(x) => x.cases.iter().any(|c| c.consequent.iter().any(contains_return)),
         _ => false,
     }
 }

@@ -54,6 +54,12 @@ impl Writer {
         self.out.push(':');
         v.write(self);
     }
+    /// The same for a field that is left out when there is nothing in it.
+    pub fn field_if<T: Json>(&mut self, first: &mut bool, name: &str, v: &Option<T>) {
+        if let Some(v) = v {
+            self.field(first, name, v);
+        }
+    }
     fn comma(&mut self, first: &mut bool) {
         if !std::mem::take(first) {
             self.out.push(',');
@@ -295,6 +301,10 @@ impl<'a> Reader<'a> {
         self.text[start..at].parse().map_err(|_| Bad::Syntax)
     }
 
+    /// Whether there is a `null` here, which is then passed over.
+    pub fn null(&mut self) -> Result<bool, Bad> {
+        if self.peek() == Some(b'n') { self.word("null").map(|_| true) } else { Ok(false) }
+    }
     pub fn boolean(&mut self) -> Result<bool, Bad> {
         match self.peek() {
             Some(b't') => self.word("true").map(|_| true),
@@ -347,6 +357,14 @@ impl Json for String {
         r.string()
     }
 }
+impl<T: Json> Json for Option<T> {
+    fn write(&self, w: &mut Writer) {
+        match self { Some(v) => v.write(w), None => w.out.push_str("null") }
+    }
+    fn read(r: &mut Reader) -> Result<Option<T>, Bad> {
+        if r.null()? { Ok(None) } else { T::read(r).map(Some) }
+    }
+}
 impl<T: Json> Json for Vec<T> {
     fn write(&self, w: &mut Writer) {
         w.open('[');
@@ -392,6 +410,9 @@ mod tests {
         }
         assert!(from_text::<f64>(&to_text(&f64::INFINITY).unwrap()).unwrap().is_nan());
         assert_eq!(from_text::<Vec<bool>>("\u{feff} [ true ,false ] \r\n").unwrap(), [true, false]);
+        let v = vec![Some("null".to_string()), None];
+        assert_eq!(to_text(&v).unwrap(), r#"["null",null]"#);
+        assert_eq!(from_text::<Vec<Option<String>>>(&to_text(&v).unwrap()).unwrap(), v);
         assert_eq!(from_text::<String>(r#""\ud83d\ude00 \u0e01 \ud83d x \/""#).unwrap(), "😀 ก \u{fffd} x /");
     }
 

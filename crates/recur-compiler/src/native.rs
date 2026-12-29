@@ -1,6 +1,6 @@
 //! Files and native commands: `loadData`, `startTask`, `command<...>` and the permissions they need.
 use crate::diag::{closest, Diag, Level};
-use crate::types::{ident, Ty};
+use crate::types::{ident, Nil, Ty};
 use crate::ui::{Compiler, Sig, R};
 use crate::Config;
 use oxc_ast::ast::*;
@@ -137,14 +137,14 @@ impl<'a> Compiler<'a> {
     fn portable(&mut self, t: &Ty, json: bool, span: Span) -> R<()> {
         match t {
             Ty::Num | Ty::Str | Ty::Bool => Ok(()),
-            Ty::Array(t) => self.portable(t, json, span),
+            Ty::Array(t) | Ty::Opt(t, _) => self.portable(t, json, span),
             Ty::Object(i) => {
                 let set = if json { &mut self.native.json } else { &mut self.native.plain };
                 if !set.insert(*i) {
                     return Ok(());
                 }
-                if let Some(f) = self.objects[*i].optional.first().cloned() {
-                    return self.fail_hint(span, format!("ชนิดนี้มี {f} เป็นค่าไม่บังคับ (?) จึงใช้ตรงนี้ไม่ได้"), "เอา ? ออก แล้วใช้ค่าที่แปลว่า \"ไม่มี\" แทน เช่น \"\" หรือ -1");
+                if !json && self.holds_itself(*i) {
+                    return self.fail_hint(span, "ส่งชนิดที่มีตัวเองอยู่ข้างในให้คำสั่ง Rust ไม่ได้", "ใช้รายการแทน เช่น children: Node[]");
                 }
                 for (_, t) in self.objects[*i].fields.clone() {
                     self.portable(&t, json, span)?;
@@ -838,6 +838,7 @@ impl<'a> Compiler<'a> {
         match t {
             Ty::Str => "String".into(),
             Ty::Array(t) => format!("Vec<{}>", self.plain_type(t)),
+            Ty::Opt(t, _) => format!("Option<{}>", self.plain_type(t)),
             Ty::Object(i) => format!("commands::{}", self.plain_name(*i)),
             t => self.rust(t),
         }
@@ -855,6 +856,7 @@ impl<'a> Compiler<'a> {
         match t {
             Ty::Str => format!("{v}.to_string()"),
             Ty::Array(t) => format!("{v}.iter().cloned().map(|v| {}).collect()", self.to_plain("v", t)),
+            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.to_plain("v", t)),
             Ty::Object(i) => format!("to_plain_{i}({v})"),
             _ => v.into(),
         }
@@ -863,6 +865,7 @@ impl<'a> Compiler<'a> {
         match t {
             Ty::Str => format!("Str::from({v})"),
             Ty::Array(t) => format!("Rc::new({v}.into_iter().map(|v| {}).collect())", self.from_plain("v", t)),
+            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.from_plain("v", t)),
             Ty::Object(i) => format!("from_plain_{i}({v})"),
             _ => v.into(),
         }
@@ -891,13 +894,20 @@ impl<'a> Compiler<'a> {
         let mut out = String::new();
         for &i in &self.native.json {
             let o = &self.objects[i];
-            let writes: String = o.fields.iter().map(|(n, _)| format!("w.field(&mut first, {n:?}, &self.f_{}); ", ident(n))).collect();
+            let writes: String = o.fields.iter().map(|(n, t)| {
+                // `undefined` is left out, `null` is written.
+                let field = if matches!(t, Ty::Opt(_, Nil::Undefined | Nil::Both)) { "field_if" } else { "field" };
+                format!("w.{field}(&mut first, {n:?}, &self.f_{}); ", ident(n))
+            }).collect();
             let slots: String = o.fields.iter().enumerate().map(|(k, (_, t))| format!("let mut r{k}: Option<{}> = None; ", self.rust(t))).collect();
             let arms: String = o.fields.iter().enumerate().map(|(k, (n, _))| format!("{n:?} => r{k} = Some(native::Json::read(r)?), ")).collect();
-            let fields: String = o.fields.iter().enumerate().map(|(k, (n, _))| format!("f_{}: match r{k} {{ Some(v) => v, None => return r.missing({n:?}) }}, ", ident(n))).collect();
+            let fields: String = o.fields.iter().enumerate().map(|(k, (n, t))| {
+                let none = if matches!(t, Ty::Opt(..)) { "None".into() } else { format!("return r.missing({n:?})") };
+                format!("f_{}: match r{k} {{ Some(v) => v, None => {none} }}, ", ident(n))
+            }).collect();
             out += &format!(
                 "impl native::Json for T{i} {{\n    fn write(&self, w: &mut native::Writer) {{ let mut first = true; w.open('{{'); if !w.too_deep() {{ {writes}}} w.close('}}'); }}\n    \
-                 fn read(r: &mut native::Reader) -> Result<T{i}, native::Bad> {{ {slots}r.object(|r, name| {{ match name {{ {arms}_ => return Ok(false) }}; Ok(true) }})?; Ok(T{i} {{ {fields}}}) }}\n}}\n"
+                 fn read(r: &mut native::Reader) -> Result<T{i}, native::Bad> {{ {slots}r.object(|r, name| {{ match name {{ {arms}_ => return Ok(false) }}; Ok(true) }})?; Ok({}) }}\n}}\n", self.make(i, &fields)
             );
         }
         if self.native.commands.is_empty() {

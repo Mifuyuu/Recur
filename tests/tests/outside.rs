@@ -277,11 +277,15 @@ fn a_chosen_file_is_the_one_that_was_chosen() {
     s.click("open");
     // Exchanged for a link between choosing and drawing.
     ready(&mut s);
-    std::fs::remove_file(&p).unwrap();
-    std::os::unix::fs::symlink(&other, &p).unwrap();
-    let _ = colour(&mut s, (0.5, 0.5));
-    s.tick(1.0);
-    assert!(log(&s).ends_with("not_image: เปิดรูปนี้ไม่ได้ ใช้ได้เฉพาะรูป JPEG, PNG และ WebP;"), "{}", log(&s));
+    // Windows only lets administrators make links.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink(&other, &p).unwrap();
+        let _ = colour(&mut s, (0.5, 0.5));
+        s.tick(1.0);
+        assert!(log(&s).ends_with("not_image: เปิดรูปนี้ไม่ได้ ใช้ได้เฉพาะรูป JPEG, PNG และ WebP;"), "{}", log(&s));
+    }
     // Closing the window for choosing is told apart.
     s.engine().set_chooser(Box::new(|_| None));
     s.click("clear");

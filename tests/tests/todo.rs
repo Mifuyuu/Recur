@@ -219,7 +219,8 @@ fn a_save_that_fails_is_said_and_can_be_tried_again() {
     std::fs::create_dir(file(&d, "todos.json.recur-tmp")).unwrap();
     add(&mut s, "ระหว่าง");
     s.wait_native(5000);
-    let words = "ยังไม่ได้บันทึก: อ่านหรือเขียนไฟล์ไม่ได้";
+    // Windows calls it a lack of rights.
+    let words = if cfg!(windows) { "ยังไม่ได้บันทึก: ระบบไม่ให้แอปอ่านหรือเขียนตรงนี้" } else { "ยังไม่ได้บันทึก: อ่านหรือเขียนไฟล์ไม่ได้" };
     expect(&s, &[words, "ระหว่าง"]);
     assert!(std::fs::read_to_string(file(&d, "todos.json")).unwrap().contains("ก่อน"), "the old file is whole");
     std::fs::remove_dir(file(&d, "todos.json.recur-tmp")).unwrap();

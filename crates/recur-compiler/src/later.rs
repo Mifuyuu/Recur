@@ -1,5 +1,7 @@
 //! `async` and `await`. A function that waits is cut at every `await`: what comes after it becomes a
-//! closure that runs once the answer is there. The language has no loops, so nothing else is needed.
+//! closure that runs once the answer is there. A loop that waits becomes a closure for one round, which
+//! the round before starts.
+use crate::flow::Around;
 use crate::types::Ty;
 use crate::ui::{always_returns, contains_return, Body, Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
@@ -36,11 +38,19 @@ struct Look<'b, 'a> {
     /// Inside of something that only happens under a condition.
     maybe: u32,
     bad: Option<(Span, &'static str)>,
+    /// Names used so far, and those used before an `await`, which may have changed when it is over.
+    read: Vec<&'b str>,
+    before: Vec<(Span, &'b str)>,
 }
 impl<'b, 'a> Look<'b, 'a> {
     fn at(&mut self, e: &'b Expression<'a>) {
         match e {
             Expression::ParenthesizedExpression(p) => self.at(&p.expression),
+            Expression::Identifier(i) => self.read.push(i.name.as_str()),
+            Expression::ComputedMemberExpression(m) => {
+                self.at(&m.object);
+                self.at(&m.expression);
+            }
             Expression::TemplateLiteral(t) => t.expressions.iter().for_each(|x| self.at(x)),
             Expression::UnaryExpression(u) => self.at(&u.argument),
             Expression::BinaryExpression(b) => {
@@ -97,7 +107,13 @@ impl<'b, 'a> Look<'b, 'a> {
                     }
                 }
             }
-            Expression::AssignmentExpression(a) => self.at(&a.right),
+            Expression::AssignmentExpression(a) => {
+                // `n += await f()` reads `n` first.
+                if let (false, AssignmentTarget::AssignmentTargetIdentifier(i)) = (a.operator == AssignmentOperator::Assign, &a.left) {
+                    self.read.push(i.name.as_str());
+                }
+                self.at(&a.right);
+            }
             Expression::ChainExpression(c) => {
                 if let ChainElement::CallExpression(c) = &c.expression {
                     c.arguments.iter().filter_map(|a| a.as_expression()).for_each(|a| self.at(a));
@@ -112,7 +128,10 @@ impl<'b, 'a> Look<'b, 'a> {
                 if self.called.is_some() {
                     self.bad.get_or_insert((a.span, "มีการเรียกฟังก์ชันอื่นก่อน await ในบรรทัดเดียวกัน"));
                 }
+                let n = self.read.len();
                 self.at(&a.argument);
+                self.read.truncate(n);
+                self.before.extend(self.read.iter().map(|r| (a.span, *r)));
                 // What the argument calls comes before this one by itself.
                 self.called = None;
                 self.found.push(a);
@@ -131,7 +150,7 @@ fn harmless(c: &CallExpression) -> bool {
     match &c.callee {
         Expression::Identifier(i) => matches!(i.name.as_str(), "String" | "Number" | "isNaN" | "encodeURIComponent"),
         Expression::StaticMemberExpression(m) => {
-            matches!(&m.object, Expression::Identifier(i) if i.name == "Math") || matches!(m.property.name.as_str(), "trim" | "toFixed" | "toUpperCase" | "toLowerCase" | "includes" | "startsWith" | "endsWith" | "slice" | "join" | "concat")
+            matches!(&m.object, Expression::Identifier(i) if i.name == "Math") || matches!(m.property.name.as_str(), "trim" | "toFixed" | "toUpperCase" | "toLowerCase" | "includes" | "startsWith" | "endsWith" | "slice" | "join" | "concat" | "split" | "replace" | "replaceAll" | "indexOf" | "substring" | "charAt" | "at" | "padStart" | "padEnd" | "repeat" | "trimStart" | "trimEnd")
         }
         _ => false,
     }
@@ -143,12 +162,14 @@ fn exprs<'b, 'a>(s: &'b Statement<'a>) -> Vec<&'b Expression<'a>> {
         Statement::ReturnStatement(r) => r.argument.iter().collect(),
         Statement::ThrowStatement(t) => vec![&t.argument],
         Statement::IfStatement(i) => vec![&i.test],
+        Statement::SwitchStatement(s) => vec![&s.discriminant],
+        Statement::ForOfStatement(f) => vec![&f.right],
         Statement::VariableDeclaration(v) => v.declarations.iter().filter_map(|d| d.init.as_ref()).collect(),
         _ => Vec::new(),
     }
 }
 fn look<'b, 'a>(e: impl IntoIterator<Item = &'b Expression<'a>>) -> Look<'b, 'a> {
-    let mut l = Look { found: Vec::new(), called: None, maybe: 0, bad: None };
+    let mut l = Look { found: Vec::new(), called: None, maybe: 0, bad: None, read: Vec::new(), before: Vec::new() };
     e.into_iter().for_each(|e| l.at(e));
     l
 }
@@ -158,8 +179,35 @@ fn waits(s: &Statement) -> bool {
         Statement::TryStatement(_) => true,
         Statement::BlockStatement(b) => b.body.iter().any(waits),
         Statement::IfStatement(i) if waits(&i.consequent) || i.alternate.as_ref().is_some_and(waits) => true,
+        Statement::SwitchStatement(x) if x.cases.iter().any(|c| c.consequent.iter().any(waits)) => true,
+        Statement::ForOfStatement(f) if waits(&f.body) => true,
+        Statement::WhileStatement(w) => waits(&w.body) || finds(&w.test),
+        Statement::DoWhileStatement(w) => waits(&w.body) || finds(&w.test),
+        Statement::ForStatement(f) => waits(&f.body) || for_parts(f).into_iter().any(finds),
         s => !look(exprs(s)).found.is_empty(),
     }
+}
+fn finds(e: &Expression) -> bool {
+    !look([e]).found.is_empty()
+}
+fn for_parts<'b, 'a>(f: &'b ForStatement<'a>) -> Vec<&'b Expression<'a>> {
+    let mut v: Vec<_> = f.test.iter().collect();
+    match &f.update {
+        Some(Expression::SequenceExpression(s)) => v.extend(&s.expressions),
+        u => v.extend(u),
+    }
+    match &f.init {
+        Some(ForStatementInit::VariableDeclaration(d)) => v.extend(d.declarations.iter().filter_map(|d| d.init.as_ref())),
+        Some(x) => v.push(x.to_expression()),
+        None => {}
+    }
+    v
+}
+/// Leaves a loop or a round of it for `to`.
+pub fn go_back(c: &mut Compiler, to: Option<String>, outside: usize) -> R<String> {
+    let f = c.task().finals[outside..].to_vec();
+    let finals: String = f.iter().rev().map(|f| format!("    {}(st);\n", c.seen(f))).collect();
+    Ok(finals + &c.go_on(to.as_deref()) + "    return;\n")
 }
 fn body_of<'b, 'a>(s: &'b Statement<'a>) -> &'b [Statement<'a>] {
     match s { Statement::BlockStatement(b) => &b.body, s => std::slice::from_ref(s) }
@@ -167,21 +215,28 @@ fn body_of<'b, 'a>(s: &'b Statement<'a>) -> &'b [Statement<'a>] {
 
 impl<'a> Compiler<'a> {
     /// A name that no source can have, so that closures keep it like any other.
-    fn hidden(&mut self, what: &str, ty: Ty) -> String {
+    pub fn hidden(&mut self, what: &str, ty: Ty) -> String {
         let rust = format!("v{}_{what}", self.next());
-        let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len() };
+        let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len(), cell: false, late: false, drawn: false, deep: self.frame.deep };
         self.frame.scopes.last_mut().unwrap().insert(format!("\0{rust}"), l);
         rust
     }
     /// Uses such a name here.
-    fn seen(&mut self, name: &str) -> String {
+    pub fn seen(&mut self, name: &str) -> String {
         self.local(&format!("\0{name}"));
         name.to_string()
+    }
+    /// The same for a name from the source, by what it is called in Rust.
+    fn keep(&mut self, rust: &str) {
+        let l = self.frame.scopes.iter().flat_map(|s| s.values()).find(|l| l.rust == rust).unwrap().clone();
+        for c in self.frame.captures.iter_mut().skip(l.depth) {
+            c.insert(l.rust.clone(), l.ty.clone());
+        }
     }
     /// Code that runs later but still belongs to this function. Returns the clones it needs first.
     fn after<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<(String, T)> {
         self.frame.captures.push(Default::default());
-        let r = self.scoped(f);
+        let r = self.later(|c| c.scoped(f));
         let owned = self.frame.captures.pop().unwrap();
         Ok((owned.keys().map(|v| format!("let {v} = {v}.clone(); ")).collect(), r?))
     }
@@ -259,7 +314,10 @@ impl<'a> Compiler<'a> {
     fn good_places(&mut self, l: &Look) -> R<()> {
         match l.bad {
             Some((s, m)) => self.fail_hint(s, m, "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const data = await load() ถ้ามีเงื่อนไขให้ใช้ if"),
-            None => Ok(()),
+            None => match l.before.iter().find(|(_, n)| self.local(n).is_some_and(|l| l.cell)) {
+                Some((s, n)) => self.fail_hint(*s, format!("{n} ถูกอ่านก่อน await ในบรรทัดเดียวกัน จึงอาจเป็นค่าเก่าเมื่อรอเสร็จ"), "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const more = await load() แล้วค่อยใช้ในบรรทัดถัดไป"),
+                None => Ok(()),
+            },
         }
     }
 
@@ -316,13 +374,92 @@ impl<'a> Compiler<'a> {
                 Ok(format!("{code}    {{\n{inside}    }}\n"))
             }
             Statement::IfStatement(i) => self.wait_for(&l.found, &mut |c| {
-                let (code, k) = c.join(rest, then)?;
                 let test = c.condition(&i.test)?;
-                let a = c.scoped(|c| c.steps(body_of(&i.consequent), k.as_deref()))?;
-                let b = match &i.alternate { Some(e) => c.scoped(|c| c.steps(body_of(e), k.as_deref()))?, None => c.go_on(k.as_deref()) };
+                let (yes, no) = c.proves(&i.test);
+                // If one way ends here, what follows knows that it came the other way.
+                let after = if always_returns(std::slice::from_ref(&i.consequent)) {
+                    no.clone()
+                } else if i.alternate.as_ref().is_some_and(|e| always_returns(std::slice::from_ref(e))) {
+                    yes.clone()
+                } else {
+                    Vec::new()
+                };
+                let (code, k) = c.with(after, |c| c.join(rest, then))?;
+                let a = c.with(yes, |c| c.scoped(|c| c.steps(body_of(&i.consequent), k.as_deref())))?;
+                let b = match &i.alternate { Some(e) => c.with(no, |c| c.scoped(|c| c.steps(body_of(e), k.as_deref())))?, None => c.go_on(k.as_deref()) };
                 Ok(format!("{code}    if {test} {{\n{a}    }} else {{\n{b}    }}\n"))
             }),
             Statement::TryStatement(t) => self.try_(t, rest, then),
+            Statement::SwitchStatement(s) => self.wait_for(&l.found, &mut |c| {
+                let (code, k) = c.join(rest, then)?;
+                let around = Around::Later { again: None, done: k.clone(), finals: c.task().finals.len() };
+                let cases = c.cases(s, &mut |c, b| {
+                    c.frame.loops.push(around.clone());
+                    let r = c.steps(b, k.as_deref());
+                    c.frame.loops.pop();
+                    r
+                })?;
+                // No case at all is one more way through.
+                let cases = if s.cases.iter().any(|c| c.test.is_none()) { cases } else { cases.strip_suffix("{\n    }\n").unwrap().to_string() + &format!("{{\n{}    }}\n", c.go_on(k.as_deref())) };
+                Ok(format!("{code}    {{ {cases}    }}\n"))
+            }),
+            Statement::ForOfStatement(f) => self.wait_for(&l.found, &mut |c| {
+                let (code, k) = c.join(rest, then)?;
+                let e = c.each(f)?;
+                let (list, at) = (c.hidden("list", Ty::Str), c.hidden("at", Ty::Str));
+                let round = c.rounds(k.as_deref(), &mut |c, again| {
+                    let (l, a) = (c.seen(&list), c.seen(&at));
+                    let names = c.each_names(&e, "x", "i")?;
+                    let inside = c.steps(body_of(&f.body), Some(again))?;
+                    Ok(format!("    let i = {a}.get();\n    match item_at(&{l}, i) {{ Some(x) => {{ {a}.put((i + 1f64));\n{names}    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}    }} None => {{\n{}    }} }}\n", c.go_on(k.as_deref())))
+                })?;
+                Ok(format!("{code}    {{ let {list} = {}; let {at} = Ref::new(0f64);\n{round}    }}\n", e.list))
+            }),
+            Statement::WhileStatement(w) => {
+                let (code, k) = self.join(rest, then)?;
+                let l = look([&w.test]);
+                self.good_places(&l)?;
+                let round = self.rounds(k.as_deref(), &mut |c, again| {
+                    let inside = c.wait_for(&l.found, &mut |c| c.round(Some(&w.test), true, &w.body, again, k.as_deref()))?;
+                    Ok(format!("    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}"))
+                })?;
+                Ok(code + &round)
+            }
+            Statement::DoWhileStatement(w) => {
+                self.no_wait(&[&w.test])?;
+                let (code, k) = self.join(rest, then)?;
+                let first = self.hidden("first", Ty::Str);
+                let round = self.rounds(k.as_deref(), &mut |c, again| {
+                    let f = c.seen(&first);
+                    let inside = c.round(Some(&w.test), false, &w.body, again, k.as_deref())?;
+                    let inside = inside.replacen("if ", &format!("if {f}.get() || "), 1);
+                    Ok(format!("    let {again}: Task = {{ let {f} = {f}.clone(); Rc::new(move |st: &mut Store| {{ {f}.put(false); turn.go(st) }}) }};\n{inside}"))
+                })?;
+                Ok(format!("{code}    {{ let {first} = Ref::new(true);\n{round}    }}\n"))
+            }
+            Statement::ForStatement(f) => {
+                self.no_wait(&for_parts(f))?;
+                let (code, k) = self.join(rest, then)?;
+                self.scoped(|c| {
+                    let (start, names) = c.for_start(f)?;
+                    let first = c.hidden("first", Ty::Str);
+                    let round = c.rounds(k.as_deref(), &mut |c, again| {
+                        let s = c.seen(&first);
+                        // Each round has names of its own, and hands their values on to the next.
+                        let (mut own, mut hand, mut kept) = (String::new(), String::new(), format!("let {s} = {s}.clone(); "));
+                        for (i, n) in names.iter().enumerate() {
+                            c.keep(n);
+                            own += &format!("let m{i} = {n}.clone(); let {n} = Ref::new(m{i}.get()); ");
+                            hand += &format!("m{i}.put({n}.get()); ");
+                            kept += &format!("let {n} = {n}.clone(); ");
+                        }
+                        let next = match &f.update { Some(u) => c.between(u)?, None => String::new() };
+                        let inside = c.round(f.test.as_ref(), true, &f.body, again, k.as_deref())?;
+                        Ok(format!("    {own}if {s}.get() {{ {s}.put(false); }} else {{ {next}}}\n    let {again}: Task = {{ {kept}Rc::new(move |st: &mut Store| {{ {hand}turn.go(st) }}) }};\n{inside}"))
+                    })?;
+                    Ok(format!("{code}    {{\n{start}    let {first} = Ref::new(true);\n{round}    }}\n"))
+                })
+            }
             Statement::VariableDeclaration(v) => {
                 if v.declarations.len() > 1 {
                     return self.fail_hint(v.span, "ประกาศหลายตัวพร้อม await ในคำสั่งเดียวยังไม่ได้", "แยกเป็น const ละบรรทัด");
@@ -336,6 +473,32 @@ impl<'a> Compiler<'a> {
                 let code = c.statement(x)?;
                 Ok(if always_returns(std::slice::from_ref(x)) { code } else { code + &c.steps(rest, then)? })
             }),
+        }
+    }
+
+    /// A loop that waits. `body` compiles one round, where `again` starts the next.
+    fn rounds(&mut self, k: Option<&str>, body: &mut dyn FnMut(&mut Self, &str) -> R<String>) -> R<String> {
+        let finals = self.task().finals.len();
+        let (clones, code) = self.looped(&mut |c| c.after(|c| {
+            let again = c.hidden("again", Ty::Str);
+            c.frame.loops.push(Around::Later { again: Some(again.clone()), done: k.map(String::from), finals });
+            let r = body(c, &again);
+            c.frame.loops.pop();
+            r
+        }))?;
+        Ok(format!("    {{ {clones}let turn = Turn::new(move |st: &mut Store, turn: Turn| {{\n{code}    }}); turn.go(st); }}\n"))
+    }
+    /// `if test { body, then again } else { on to what follows }`
+    fn round(&mut self, test: Option<&'a Expression<'a>>, sure: bool, body: &'a Statement<'a>, again: &str, k: Option<&str>) -> R<String> {
+        let t = match test { Some(t) => self.condition(t)?, None => "true".into() };
+        let yes = match test { Some(t) if sure => self.proves(t).0, _ => Vec::new() };
+        let inside = self.with(yes, |c| c.scoped(|c| c.steps(body_of(body), Some(again))))?;
+        Ok(format!("    if {t} {{\n{inside}    }} else {{\n{}    }}\n", self.go_on(k)))
+    }
+    fn no_wait(&mut self, e: &[&Expression]) -> R<()> {
+        match e.iter().find_map(|e| look([*e]).found.first().map(|a| a.span)) {
+            Some(s) => self.fail_hint(s, "ใช้ await ในหัวของลูปนี้ไม่ได้", "ย้าย await ไปไว้ก่อนลูปหรือข้างในลูป หรือใช้ while (await ...)"),
+            None => Ok(()),
         }
     }
 
@@ -458,8 +621,8 @@ impl<'a> Compiler<'a> {
         let want = match &self.frame.ret { Ret::Want(t) => Some(t.clone()), Ret::Infer(t) => t.clone(), _ => unreachable!() };
         let want = match want {
             Some(w) => w,
-            None if inner == Ty::EmptyArray => return self.fail(span, "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า"),
             None => {
+                self.clear_return(&inner, span)?;
                 self.frame.ret = Ret::Infer(Some(inner.clone()));
                 inner.clone()
             }

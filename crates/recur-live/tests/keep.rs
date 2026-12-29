@@ -251,6 +251,25 @@ export default function App() { const [n, setN] = useState(5); return <div><Part
 }
 
 #[test]
+fn a_loop_that_never_ends_is_stopped() {
+    recur_live::LOOP.store(100, std::sync::atomic::Ordering::Relaxed);
+    let mut t = Try::new("
+export default function App() {
+  const [n, setN] = useState(0);
+  return <button onClick={() => { let i = 0; while (i < 3) { i += 1; } setN(i); }}>n {n}</button>;
+}");
+    t.s.click("n 0");
+    t.shows(&["n 3"]);
+    t.change("while (i < 3) { i += 1; }", "while (i < 3) { }");
+    t.s.click("n 3");
+    t.shows(&["n 3"]);
+    assert!(recur_live::TROUBLE.with_borrow_mut(std::mem::take)[0].contains("ลูปนี้ไม่จบ"));
+    t.change("while (i < 3) { }", "while (i < 5) { i += 1; }");
+    t.s.click("n 3");
+    t.shows(&["n 5"]);
+}
+
+#[test]
 fn going_there_and_back_ends_where_it_began() {
     let mut t = Try::new(COUNTER);
     let start = Try::picture(&mut t.s);

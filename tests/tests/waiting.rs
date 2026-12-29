@@ -38,6 +38,16 @@ fn it_runs_in_the_order_that_javascript_does() {
         ("together", "2 small 6 2.5|3|2|1|1,4,9|all first|"),
         ("count", "3|2|1|go|"),
         ("own", "1|1|late|again late|"),
+        ("rounds", "of 1 1|of 3 4|while 2|while 0|do 2|do 3|0-5,2-3 05,14,23|x1|y1|y2|end 4|"),
+        ("guarded", "fine 0|finally 0|finally 1|caught two|finally 2|finally 3|in 1|in 2|out|after|"),
+        ("many", "p|q|many 5|"),
+        ("search 1", "1|11|21|none after 3|"),
+        ("search 9", "1|11|21|none after 3|"),
+        ("chosen a", "ab a|a no label|"),
+        ("chosen b", "ab b|b no label|"),
+        ("chosen c", "c early|"),
+        ("chosen d", "returned|"),
+        ("chosen e", "e other|"),
     ] {
         assert_eq!(after(&mut s, button, &mut now), want, "{button}");
     }
@@ -50,6 +60,18 @@ fn files_can_be_waited_for() {
     assert!(s.text().contains("still หนึ่ง"), "{}", s.text());
     assert_eq!(log(&s), "loaded|");
     assert_eq!(after(&mut s, "files", &mut now), "คำ|a.txt,items.json|not_found ไม่พบไฟล์นี้ 0|");
+}
+
+#[test]
+fn what_is_missing_is_missing_after_reading_too() {
+    let mut s = open(&waiting::APP);
+    let want = concat!(
+        r#"[{"id":1,"parent":null,"due":null,"tags":["x",null]},{"id":2,"parent":{"id":1,"note":"in","parent":null,"due":null,"tags":["x",null]},"due":0,"both":3}]|"#,
+        "1 - - - - 2,2 - in 0 3 -|3 true true|",
+    );
+    let got = after(&mut s, "gaps", &mut 0.0);
+    // The last one lacks a field that has to be there.
+    assert_eq!(got, format!("{want}mismatch|"));
 }
 
 #[test]

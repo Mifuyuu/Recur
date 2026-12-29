@@ -41,6 +41,25 @@ pub enum Ty {
     Spot,
     /// `[]` before anything says what it holds.
     EmptyArray,
+    /// `T | null` and the like.
+    Opt(Rc<Ty>, Nil),
+    /// `null` or `undefined` before anything says what else could be there.
+    Nil(Nil),
+}
+
+/// Which kinds of nothing a value can be.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Nil { Null, Undefined, Both }
+impl Nil {
+    pub fn and(self, o: Nil) -> Nil {
+        if self == o { self } else { Nil::Both }
+    }
+    pub fn within(self, o: Nil) -> bool {
+        self == o || o == Nil::Both
+    }
+    fn name(self) -> &'static str {
+        match self { Nil::Null => "null", Nil::Undefined => "undefined", Nil::Both => "null | undefined" }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -52,7 +71,7 @@ pub struct FnTy {
 pub struct ObjTy {
     pub name: Option<String>,
     pub fields: Vec<(String, Ty)>,
-    /// Optional fields only make sense for component props.
+    /// Fields that may be left out. Their types are `Opt`.
     pub optional: Vec<String>,
 }
 
@@ -63,7 +82,22 @@ impl Ty {
     pub fn func(params: Vec<Ty>, ret: Ty) -> Ty {
         Ty::Func(Rc::new(FnTy { params, ret }))
     }
+    /// The same value or nothing.
+    pub fn opt(self, n: Nil) -> Ty {
+        match self {
+            Ty::Opt(t, m) => Ty::Opt(t, m.and(n)),
+            Ty::Nil(m) => Ty::Nil(m.and(n)),
+            t => Ty::Opt(Rc::new(t), n),
+        }
+    }
+    /// Says too little about what is in it for a variable or a field.
+    pub fn is_vague(&self) -> bool {
+        matches!(self, Ty::EmptyArray | Ty::Nil(_))
+    }
     pub fn is_copy(&self) -> bool {
+        if let Ty::Opt(t, _) = self {
+            return t.is_copy();
+        }
         matches!(self, Ty::Num | Ty::Bool | Ty::Void | Ty::Event(_) | Ty::Target(_) | Ty::Setter(_) | Ty::Task)
     }
     /// Only lives while an event is being handled.
@@ -102,6 +136,8 @@ impl<'a> Compiler<'a> {
             Ty::NodeRef | Ty::Spot => "NodeRef".into(),
             Ty::Array(t) => format!("List<{}>", self.rust(t)),
             Ty::EmptyArray => "List<()>".into(),
+            Ty::Opt(t, _) => format!("Option<{}>", self.rust(t)),
+            Ty::Nil(_) => "Option<()>".into(),
             Ty::Object(i) => format!("T{i}"),
             Ty::Setter(t) => format!("Setter<{}>", self.rust(t)),
             Ty::Func(f) => {
@@ -128,7 +164,10 @@ impl<'a> Compiler<'a> {
             Ty::Ref(t) => format!("RefObject<{}>", self.show(t)),
             Ty::NodeRef => "RefObject<HTMLElement>".into(),
             Ty::Spot => "HTMLElement | null".into(),
-            Ty::Array(t) if matches!(**t, Ty::Func(_) | Ty::Setter(_)) => format!("({})[]", self.show(t)),
+            Ty::Opt(t, n) if matches!(**t, Ty::Func(_) | Ty::Setter(_)) => format!("({}) | {}", self.show(t), n.name()),
+            Ty::Opt(t, n) => format!("{} | {}", self.show(t), n.name()),
+            Ty::Nil(n) => n.name().into(),
+            Ty::Array(t) if matches!(**t, Ty::Func(_) | Ty::Setter(_) | Ty::Opt(..)) => format!("({})[]", self.show(t)),
             Ty::Array(t) => format!("{}[]", self.show(t)),
             Ty::EmptyArray => "[]".into(),
             Ty::Object(i) => match &self.objects[*i].name {
@@ -192,17 +231,30 @@ impl<'a> Compiler<'a> {
             },
             TSType::TSUnionType(u) => {
                 let mut found: Option<Ty> = None;
+                let mut nil: Option<Nil> = None;
                 for x in &u.types {
-                    if matches!(x, TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_)) {
-                        return self.fail_hint(x.span(), "ยังไม่รองรับ null และ undefined", "ใช้ค่าที่แปลว่า \"ไม่มี\" แทน เช่น -1, \"\" หรือ boolean แยกอีกตัว");
+                    let n = match x { TSType::TSNullKeyword(_) => Some(Nil::Null), TSType::TSUndefinedKeyword(_) => Some(Nil::Undefined), _ => None };
+                    if let Some(n) = n {
+                        nil = Some(nil.map_or(n, |m| m.and(n)));
+                        continue;
                     }
-                    let t = self.ty(x)?;
+                    let mut t = self.ty(x)?;
+                    // `Name | null` where the name says so already.
+                    if let Ty::Opt(inside, n) = &t {
+                        nil = Some(nil.map_or(*n, |m| m.and(*n)));
+                        t = (**inside).clone();
+                    }
                     if found.as_ref().map_or(false, |f| *f != t) {
                         return self.fail_hint(span, "ยังไม่รองรับ union ที่ผสมหลายชนิด", "ใช้ได้เมื่อทุกตัวเป็นชนิดเดียวกัน เช่น \"all\" | \"done\"");
                     }
                     found = Some(t);
                 }
-                Ok(found.unwrap())
+                let Some(t) = found else { return self.fail(span, "ยังไม่รู้ว่านอกจากไม่มีค่าแล้วเป็นอะไรได้อีก เขียนแบบ string | null") };
+                if nil.is_some() && (t.is_event() || t == Ty::Void) {
+                    return self.fail(span, format!("ใช้ {} คู่กับ null หรือ undefined ไม่ได้", self.show(&t)));
+                }
+                // Drawing nothing is something that every element can do.
+                Ok(match nil { Some(n) if t != Ty::Element => t.opt(n), _ => t })
             }
             TSType::TSFunctionType(f) => {
                 if f.type_parameters.is_some() || f.params.rest.is_some() {
@@ -262,7 +314,7 @@ impl<'a> Compiler<'a> {
                 }
             }
             TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_) => self.fail_hint(span, "ใช้ any และ unknown ไม่ได้", "Recur ต้องรู้ชนิดจริงเพื่อแปลงเป็น Rust เช่น number, string หรือ { id: number }"),
-            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) => self.fail(span, "ยังไม่รองรับ null และ undefined"),
+            TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) => self.fail_hint(span, "null และ undefined ต้องคู่กับชนิดอื่น", "เช่น string | null"),
             _ => self.fail(span, "ยังไม่รองรับชนิดข้อมูลแบบนี้"),
         }
     }
@@ -276,13 +328,17 @@ impl<'a> Compiler<'a> {
                 return self.fail_hint(m.span(), "ตรงนี้ใส่ได้เฉพาะ ชื่อ: ชนิด", "ฟังก์ชันเขียนแบบ onPick: (id: number) => void");
             };
             let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "ชื่อฟิลด์ต้องเป็นคำธรรมดา") };
+            if fields.iter().any(|f| f.0 == key) {
+                return self.fail(p.span, format!("มี {key} ซ้ำ"));
+            }
             let Some(a) = &p.type_annotation else { return self.fail(p.span, format!("{key} ต้องบอกชนิด")) };
-            let t = self.annotation(a)?;
+            let mut t = self.annotation(a)?;
             if t.is_event() || t == Ty::Void {
                 return self.fail(a.span, format!("เก็บ {} ไว้ในฟิลด์ไม่ได้", self.show(&t)));
             }
             if p.optional {
                 optional.push(key.clone());
+                t = t.opt(Nil::Undefined);
             }
             fields.push((key, t));
         }
@@ -301,7 +357,19 @@ impl<'a> Compiler<'a> {
         }
         match (from, to) {
             (Ty::Spot, Ty::Bool) => return Ok(format!("{code}.is_there()")),
-            (Ty::EmptyArray, Ty::Array(_)) => return Ok("Rc::new(Vec::new())".into()),
+            (Ty::EmptyArray, Ty::Array(t)) => return Ok(format!("Rc::new(Vec::<{}>::new())", self.rust(t))),
+            (Ty::Nil(_), Ty::Element) => return Ok("Rc::new(|_: &mut Cx| {}) as Element".into()),
+            (Ty::Opt(t, _), Ty::Element) if **t == Ty::Element => return Ok(format!("(match {code} {{ Some(v) => v, None => Rc::new(|_: &mut Cx| {{}}) as Element }})")),
+            (Ty::Nil(n), Ty::Opt(t, m)) if n.within(*m) => return Ok(self.nothing(t)),
+            (Ty::Opt(a, n), Ty::Opt(b, m)) if n.within(*m) => {
+                if a == b {
+                    return Ok(code);
+                }
+                let inside = self.coerce("v".into(), a, b, span)?;
+                return Ok(format!("(match {code} {{ Some(v) => Some({inside}), None => {} }})", self.nothing(b)));
+            }
+            (Ty::Nil(_) | Ty::Opt(..), Ty::Opt(..)) => {}
+            (_, Ty::Opt(t, _)) => return Ok(format!("Some({})", self.coerce(code, from, t, span)?)),
             (Ty::Setter(t), Ty::Func(f)) if f.ret == Ty::Void && f.params == [(**t).clone()] => {
                 let (rt, rf) = (self.rust(t), self.rust(to));
                 return Ok(format!("{{ let s = {code}; let f: {rf} = Rc::new(move |st: &mut Store, v: {rt}| st.set(s, v)); f }}"));
@@ -319,16 +387,27 @@ impl<'a> Compiler<'a> {
                 let mut out = Vec::new();
                 for (n, t) in &want {
                     let Some((_, h)) = have.iter().find(|h| h.0 == *n) else {
+                        if let (Ty::Opt(t, _), true) = (t, self.objects[*b].optional.contains(n)) {
+                            out.push(format!("f_{}: {}", ident(n), self.nothing(t)));
+                            continue;
+                        }
                         return self.fail(span, format!("ค่านี้ขาดฟิลด์ {n} ที่ {} ต้องมี", self.show(to)));
                     };
                     out.push(format!("f_{0}: {1}", ident(n), self.coerce(format!("o.f_{}.clone()", ident(n)), h, t, span)?));
                 }
-                return Ok(format!("{{ let o = {code}; {} {{ {} }} }}", self.rust(to), out.join(", ")));
+                return Ok(format!("{{ let o = {code}; {} }}", self.make(*b, &out.join(", "))));
             }
             _ => {}
         }
+        if let (Ty::Opt(..), false) = (from, matches!(to, Ty::Opt(..))) {
+            return self.perhaps_nothing(span, from);
+        }
         let (f, t) = (self.show(from), self.show(to));
         let hint = match (from, to) {
+            (Ty::Nil(Nil::Undefined) | Ty::Opt(_, Nil::Undefined | Nil::Both), Ty::Opt(_, Nil::Null)) => Some("ใช้ null แทน undefined เช่น value ?? null"),
+            (Ty::Nil(Nil::Null) | Ty::Opt(_, Nil::Null | Nil::Both), Ty::Opt(_, Nil::Undefined)) => Some("ใช้ undefined แทน null เช่น value ?? undefined"),
+            (Ty::Nil(Nil::Null), _) => Some("ถ้าไม่มีค่าได้ ให้เติม | null ในชนิด เช่น string | null"),
+            (Ty::Nil(_), _) => Some("ถ้าไม่มีค่าได้ ให้เติม | undefined ในชนิด หรือ ? หลังชื่อฟิลด์"),
             (Ty::Num, Ty::Str) => Some("แปลงด้วย String(...)"),
             (Ty::Num | Ty::Str, Ty::Bool) => Some("เขียนเงื่อนไขให้ชัด เช่น n > 0 หรือ text !== \"\""),
             (Ty::Promise(t), x) if **t == *x => Some("เติม await หน้าคำสั่งนี้ ในฟังก์ชัน async"),
@@ -338,6 +417,37 @@ impl<'a> Compiler<'a> {
         };
         self.report(span, format!("ตรงนี้ต้องเป็น {t} แต่ได้ {f}"), hint.map(String::from));
         Err(())
+    }
+
+    /// `null` for a value that could have been a `t`.
+    pub fn nothing(&self, t: &Ty) -> String {
+        format!("Option::<{}>::None", self.rust(t))
+    }
+    pub fn perhaps_nothing<T>(&mut self, span: Span, t: &Ty) -> R<T> {
+        let Ty::Opt(_, n) = t else { unreachable!() };
+        let test = match n { Nil::Null => "!== null", Nil::Undefined => "!== undefined", Nil::Both => "!= null" };
+        let s = self.show(t);
+        self.fail_hint(span, format!("ค่านี้เป็น {s} จึงอาจไม่มีค่า"), format!("ตรวจก่อนด้วย if (value {test}) ใส่ค่าแทนด้วย value ?? ... หรือใช้ value?.name ถ้าตรวจแล้วแต่ยังขึ้นแบบนี้ ให้เก็บค่าไว้ใน const ก่อนตรวจ"))
+    }
+
+    /// Whether a type holds itself, so that it needs a place of its own.
+    pub fn holds_itself(&self, i: usize) -> bool {
+        fn within(c: &Compiler, t: &Ty, i: usize, seen: &mut Vec<usize>) -> bool {
+            match t {
+                Ty::Opt(t, _) => within(c, t, i, seen),
+                Ty::Object(j) if *j == i => true,
+                Ty::Object(j) if !seen.contains(j) => {
+                    seen.push(*j);
+                    c.objects[*j].fields.iter().any(|f| within(c, &f.1, i, seen))
+                }
+                _ => false,
+            }
+        }
+        self.objects[i].fields.iter().any(|f| within(self, &f.1, i, &mut Vec::new()))
+    }
+    /// Code that makes an object. `fields` is what stands between the braces.
+    pub fn make(&self, i: usize, fields: &str) -> String {
+        if self.holds_itself(i) { format!("T{i}(Rc::new(T{i}In {{ {fields} }}))") } else { format!("T{i} {{ {fields} }}") }
     }
 
     /// Code for one entry of a dependency list. `code` owns the value.
@@ -351,10 +461,13 @@ impl<'a> Compiler<'a> {
             Ty::File => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.
             Ty::Ref(_) | Ty::NodeRef => "Dep::bool(true)".into(),
+            // One that can hold itself is the same as long as it is the same one, as in React.
+            Ty::Object(i) if self.holds_itself(*i) => format!("Dep::held({code}.0)"),
             Ty::Object(i) => {
                 let f: Vec<String> = self.objects[*i].fields.iter().map(|(n, t)| self.dep(&format!("o.f_{}.clone()", ident(n)), t)).collect();
                 format!("{{ let o = {code}; Dep::Fields(vec![{}]) }}", f.join(", "))
             }
+            Ty::Opt(t, _) => format!("(match {code} {{ Some(v) => Dep::Fields(vec![{}]), None => Dep::Fields(Vec::new()) }})", self.dep("v", t)),
             _ => format!("Dep::held({code})"),
         }
     }
@@ -366,7 +479,15 @@ impl<'a> Compiler<'a> {
             if let Some(n) = &o.name {
                 s += &format!("/// {n}\n");
             }
-            s += &format!("#[derive(Clone)]\npub struct T{i} {{{f} }}\n");
+            s += &if self.holds_itself(i) {
+                format!(
+                    "#[derive(Clone)]\npub struct T{i}In {{{f} }}\n#[derive(Clone)]\npub struct T{i}(Rc<T{i}In>);\n\
+                     impl std::ops::Deref for T{i} {{ type Target = T{i}In; fn deref(&self) -> &T{i}In {{ &self.0 }} }}\n\
+                     impl std::ops::DerefMut for T{i} {{ fn deref_mut(&mut self) -> &mut T{i}In {{ Rc::make_mut(&mut self.0) }} }}\n"
+                )
+            } else {
+                format!("#[derive(Clone)]\npub struct T{i} {{{f} }}\n")
+            };
         }
         s
     }

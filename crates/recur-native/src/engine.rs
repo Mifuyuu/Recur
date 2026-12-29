@@ -53,6 +53,11 @@ impl<T: Plain> Plain for Vec<T> {
         self.iter().map(T::weight).sum::<usize>() + 24
     }
 }
+impl<T: Plain> Plain for Option<T> {
+    fn weight(&self) -> usize {
+        self.as_ref().map_or(1, T::weight)
+    }
+}
 
 /// A value for the window, made on another thread.
 pub struct Fresh<T>(T);

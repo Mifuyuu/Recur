@@ -29,3 +29,47 @@ true false 2 -1 true
 25
 tab here "quoted" \ back`tick` ${not}
 line nested 8 end
+1 31y นก no boss -1|2 ageless|3 1z no nick นก -1|nobody
+3 0 a->bsecond>c.
+c 6 end
+weekend,work,almost,weekend 2,1,9,1
+2 3 5 7 11 13 17 19 23 29 31 37
+0,10,20 6 51
+134,3,2,1,0|8<a><ก><😀>0p1q 0:10 3:8s1e1s3e3e4 3
+128 small? big? bighuge
+missing true 8|missing false 2|7 abc4 true 3
+นก30,anonnone,0
+no f 2 10
+yesfalsefalsenotruefalsenofalsetrue
+5 none none none 3 none 3 true
+5 none 2 3
+true true a_b 2 true
+3,3,5,11 11,5,3,3 5,3,11,3
+Apple,apple,fig,pear,กล้วย apple,กล้วย,fig,Apple,pear 5
+231
+5,5,11,11
+one/two//two 2 1 3 1
+one 2 two|one [two$] [two$]|aacc|-a-b-|$x$
+two two|two|one two |two|one|ข|
+4 9 -1 2 3 n
+0055 |abcababax7 ababab|a | a|
+true true true false true true true
+42 -7 31 255 1 NaN NaN 9007199254740992 NaN 0
+3.14 0.5 -5 1 1 NaN -Infinity 2 NaN NaN
+true false false true false
+-1 0 5 3 3 3.1416 0 1 1 0
+true true
+empty7onick
+true true true true
+1,2,3,5,8,9 3 3 none
+13,9s
+10210;010;10210;
+a=3 b=2 c=1
+x:idle:-:none:?:0 y:r2:r3:p+q:p:2
+true both|false a|false b|true 2
+11 6 s6 13 21 true 1,2,3 7 8
+4 1 false 1 false|0 2 true 100 true|0 0 true 100 true
+after 2 1 gave up
+TF--FF FF--FF FT23TT
+big 5|3|Q|neither|2 up|-2 down
+open open 1two ab4

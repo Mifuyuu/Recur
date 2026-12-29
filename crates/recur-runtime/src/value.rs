@@ -195,9 +195,218 @@ pub fn slice_range(len: usize, a: Option<f64>, b: Option<f64>) -> std::ops::Rang
     s..e.max(s)
 }
 
+/// A value that was checked to be there, or that the source says is there with `!`.
+#[track_caller]
+pub fn known<T>(v: Option<T>) -> T {
+    v.expect("a value that has to be there is null or undefined")
+}
+
+/// `list[i]`
+pub fn item_at<T: Clone>(a: &[T], i: f64) -> Option<T> {
+    if i >= 0.0 && i.fract() == 0.0 { a.get(i as usize).cloned() } else { None }
+}
+/// `list.at(i)`
+pub fn item_from<T: Clone>(a: &[T], i: f64) -> Option<T> {
+    let i = if i.is_nan() { 0.0 } else { i.trunc() };
+    item_at(a, if i < 0.0 { a.len() as f64 + i } else { i })
+}
+pub fn reversed<T: Clone>(a: &[T]) -> List<T> {
+    Rc::new(a.iter().rev().cloned().collect())
+}
+
+/// `list.toSorted(f)`. What Rust has may stop the app when `f` contradicts itself; JavaScript never does.
+pub fn sorted<T: Clone>(a: &[T], mut f: impl FnMut(T, T) -> f64) -> List<T> {
+    let r: Result<_, std::convert::Infallible> = try_sorted(a, |x, y| Ok(f(x, y)));
+    match r { Ok(v) => Rc::new(v), Err(e) => match e {} }
+}
+pub fn try_sorted<T: Clone, E>(a: &[T], mut f: impl FnMut(T, T) -> Result<f64, E>) -> Result<Vec<T>, E> {
+    let (mut from, mut to) = (a.to_vec(), Vec::with_capacity(a.len()));
+    let mut size = 1;
+    while size < from.len() {
+        for part in from.chunks(size * 2) {
+            let (mut l, mut r) = part.split_at(size.min(part.len()));
+            while let (Some(x), Some(y)) = (l.first(), r.first()) {
+                let side = if f(x.clone(), y.clone())? > 0.0 { &mut r } else { &mut l };
+                to.push(side[0].clone());
+                *side = &side[1..];
+            }
+            to.extend_from_slice(l);
+            to.extend_from_slice(r);
+        }
+        std::mem::swap(&mut from, &mut to);
+        to.clear();
+        size *= 2;
+    }
+    Ok(from)
+}
+
+/// Below 0 when `a` comes before `b`, the way `<` compares text: by UTF-16 units.
+pub fn text_order(a: &str, b: &str) -> f64 {
+    a.encode_utf16().cmp(b.encode_utf16()) as i8 as f64
+}
+
+fn units(s: &str, r: std::ops::Range<usize>) -> Str {
+    // One byte for each unit, which most text is.
+    if s.is_ascii() {
+        return s[r].to_string().into();
+    }
+    String::from_utf16_lossy(&s.encode_utf16().skip(r.start).take(r.len()).collect::<Vec<_>>()).into()
+}
+/// `text.slice(a, b)`
+pub fn text_slice(s: &str, a: Option<f64>, b: Option<f64>) -> Str {
+    units(s, slice_range(str_len(s) as usize, a, b))
+}
+/// `text.substring(a, b)`: counts from the start only, in either order.
+pub fn substring(s: &str, a: Option<f64>, b: Option<f64>) -> Str {
+    let n = str_len(s);
+    // `max` first, which turns NaN into 0.
+    let fix = |v: f64| v.max(0.0).min(n) as usize;
+    let (a, b) = (a.map_or(0, fix), b.map_or(n as usize, fix));
+    units(s, a.min(b)..a.max(b))
+}
+pub fn char_at(s: &str, i: f64) -> Str {
+    let i = if i.is_nan() { 0.0 } else { i.trunc() };
+    if i < 0.0 || i >= str_len(s) { Str::EMPTY } else { units(s, i as usize..i as usize + 1) }
+}
+/// What `for (const c of text)` goes through.
+pub fn chars(s: &str) -> List<Str> {
+    Rc::new(s.chars().map(|c| c.to_string().into()).collect())
+}
+fn place(s: &str, at: Option<usize>) -> f64 {
+    at.map_or(-1.0, |i| str_len(&s[..i]))
+}
+pub fn text_index(s: &str, v: &str) -> f64 {
+    place(s, s.find(v))
+}
+pub fn text_last_index(s: &str, v: &str) -> f64 {
+    place(s, s.rfind(v))
+}
+pub fn split(s: &str, by: &str) -> List<Str> {
+    if by.is_empty() {
+        return chars(s);
+    }
+    Rc::new(s.split(by).map(|p| p.to_string().into()).collect())
+}
+/// `text.replace(what, with)` and `replaceAll`, where `$&` and the like in `with` have their meaning.
+pub fn replace(s: &str, what: &str, with: &str, all: bool) -> Str {
+    let mut out = String::with_capacity(s.len());
+    let mut done = 0;
+    for (at, _) in s.match_indices(what).take(if all { usize::MAX } else { 1 }) {
+        out.push_str(&s[done..at]);
+        done = at + what.len();
+        let mut rest = with;
+        while let Some(i) = rest.find('$') {
+            out.push_str(&rest[..i]);
+            let put = match rest.as_bytes().get(i + 1) { Some(b'$') => "$", Some(b'&') => what, Some(b'`') => &s[..at], Some(b'\'') => &s[done..], _ => { out.push('$'); rest = &rest[i + 1..]; continue } };
+            out.push_str(put);
+            rest = &rest[i + 2..];
+        }
+        out.push_str(rest);
+    }
+    out.push_str(&s[done..]);
+    out.into()
+}
+/// `text.repeat(n)`. A number that JavaScript would reject stops the app with a clear message.
+pub fn repeat(s: &str, n: f64) -> Str {
+    let n = if n.is_nan() { 0.0 } else { n.trunc() };
+    assert!(n >= 0.0 && n * (s.len() as f64) < 536870888.0, "repeat: count {n} is out of range");
+    s.repeat(n as usize).into()
+}
+/// `padStart` and `padEnd`
+pub fn pad(s: &str, n: f64, with: &str, start: bool) -> Str {
+    let more = n.trunc() - str_len(s);
+    if !(more > 0.0) || with.is_empty() {
+        return s.to_string().into();
+    }
+    assert!(more < 536870888.0, "padStart: length {n} is too large");
+    let fill = String::from_utf16_lossy(&with.encode_utf16().collect::<Vec<_>>().into_iter().cycle().take(more as usize).collect::<Vec<_>>());
+    if start { fill + s } else { format!("{s}{fill}") }.into()
+}
+
+/// `parseFloat(text)`: the number that it starts with.
+pub fn parse_float(s: &str) -> f64 {
+    let t = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let b = t.as_bytes();
+    let sign = matches!(b.first(), Some(b'+' | b'-')) as usize;
+    if t[sign..].starts_with("Infinity") {
+        return if b[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let digits = |from: usize| from + b[from.min(b.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let whole = digits(sign);
+    let mut end = whole;
+    if b.get(whole) == Some(&b'.') {
+        end = digits(whole + 1);
+        if end == whole + 1 && whole == sign {
+            return f64::NAN;
+        }
+    }
+    if matches!(b.get(end), Some(b'e' | b'E')) {
+        let from = end + 1 + matches!(b.get(end + 1), Some(b'+' | b'-')) as usize;
+        if digits(from) > from {
+            end = digits(from);
+        }
+    }
+    t[..end].parse().unwrap_or(f64::NAN)
+}
+/// `parseInt(text, base)`, where the base is NaN if there is none.
+pub fn parse_int(s: &str, base: f64) -> f64 {
+    let t = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let (sign, t) = match t.as_bytes().first() { Some(b'-') => (-1.0, &t[1..]), Some(b'+') => (1.0, &t[1..]), _ => (1.0, t) };
+    let mut base = if base.is_nan() { 0 } else { base as i32 };
+    let mut t = t;
+    if let (0 | 16, Some(r)) = (base, t.strip_prefix("0x").or(t.strip_prefix("0X"))) {
+        (base, t) = (16, r);
+    }
+    if base == 0 {
+        base = 10;
+    }
+    if !(2..=36).contains(&base) {
+        return f64::NAN;
+    }
+    let end = t.find(|c: char| c.to_digit(base as u32).is_none()).unwrap_or(t.len());
+    if end == 0 {
+        return f64::NAN;
+    }
+    // Rust rounds long decimals the way JavaScript does; adding digits up would not.
+    sign * if base == 10 { t[..end].parse().unwrap_or(f64::NAN) } else { t[..end].chars().fold(0.0, |a, c| a * base as f64 + c.to_digit(base as u32).unwrap() as f64) }
+}
+pub fn is_whole(n: f64) -> bool {
+    n.is_finite() && n.fract() == 0.0
+}
+pub fn sign(n: f64) -> f64 {
+    if n > 0.0 { 1.0 } else if n < 0.0 { -1.0 } else { n }
+}
+/// `Math.random()`. Like in a browser, not for secrets.
+pub fn random() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    thread_local!(static STATE: std::cell::Cell<u64> = std::cell::Cell::new(std::hash::RandomState::new().build_hasher().finish()));
+    // splitmix64
+    let s = STATE.get().wrapping_add(0x9e3779b97f4a7c15);
+    STATE.set(s);
+    let z = (s ^ (s >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    let z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sorting_keeps_the_order_of_equals_and_survives_nonsense() {
+        let v: Vec<(i32, usize)> = (0..200).map(|i| ((i * 7919) % 13, i as usize)).collect();
+        let mut want = v.clone();
+        want.sort_by_key(|p| p.0);
+        assert_eq!(*sorted(&v, |a, b| (a.0 - b.0) as f64), want);
+        assert_eq!(sorted(&v, |_, _| 1.0).len(), 200);
+        assert_eq!(*sorted(&v, |_, _| f64::NAN), v);
+        assert!(sorted(&[] as &[i32], |_, _| 0.0).is_empty());
+    }
+    #[test]
+    fn random_numbers_stay_below_one_and_differ() {
+        let v: Vec<f64> = (0..1000).map(|_| random()).collect();
+        assert!(v.iter().all(|n| (0.0..1.0).contains(n)));
+        assert!((0.4..0.6).contains(&(v.iter().sum::<f64>() / 1000.0)));
+    }
     #[test]
     fn numbers_print_like_javascript() {
         for (n, s) in [

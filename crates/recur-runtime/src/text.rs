@@ -645,6 +645,10 @@ mod tests {
         assert!(s.glyphs.iter().all(|g| g.id != 0) && faces[0] == faces[3] && faces[0] == faces[4] && faces[1] != faces[0] && faces[2] != faces[1], "{faces:?}");
         // One sign to a reader, one glyph from the font: a family, a flag, a hand with a skin colour.
         for t in ["👨\u{200d}👩\u{200d}👧", "🇹🇭", "👍🏽", "❤\u{fe0f}"] {
+            // The font of Windows makes a family from one glyph for each person, and a flag from two letters.
+            if cfg!(windows) && t.starts_with(['👨', '🇹']) {
+                continue;
+            }
             let s = f.shape(t, &ROOT_TEXT);
             assert_eq!(s.glyphs.iter().filter(|g| g.advance > 0.0).count(), 1, "{t} {:?}", s.glyphs);
             assert!(f.is_color(s.glyphs[0].face));

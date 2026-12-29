@@ -147,10 +147,40 @@ impl<T: Clone> Ref<T> {
     pub fn get(&self) -> T {
         self.0.borrow().clone()
     }
+    /// For the next round of a loop: functions made in this one keep what they saw.
+    pub fn fresh(&self) -> Ref<T> {
+        if Rc::strong_count(&self.0) == 1 { self.clone() } else { Ref::new(self.get()) }
+    }
     pub fn put(&self, v: T) {
         // What was there may be the last holder of something that looks at this place when it goes.
         let old = self.0.replace(v);
         drop(old);
+    }
+}
+
+/// A loop with an `await` in it, one round at a time.
+#[derive(Clone)]
+pub struct Turn(Rc<(Cell<Round>, Box<dyn Fn(&mut Store, Turn)>)>);
+#[derive(Clone, Copy, PartialEq)]
+enum Round { Idle, Running, Again }
+impl Turn {
+    pub fn new(f: impl Fn(&mut Store, Turn) + 'static) -> Turn {
+        Turn(Rc::new((Cell::new(Round::Idle), Box::new(f))))
+    }
+    /// Starts a round. When one is running, which then did not wait for anything, the next starts after it
+    /// and not inside it, so that long loops do not use up the stack.
+    pub fn go(&self, st: &mut Store) {
+        let (state, f) = &*self.0;
+        if state.get() != Round::Idle {
+            return state.set(Round::Again);
+        }
+        loop {
+            state.set(Round::Running);
+            f(st, self.clone());
+            if state.replace(Round::Idle) != Round::Again {
+                break;
+            }
+        }
     }
 }
 
@@ -207,6 +237,19 @@ mod tests {
     }
     fn trouble(m: &'static str) -> Trouble {
         Trouble { code: "x".into(), message: m.into(), status: 0.0 }
+    }
+
+    #[test]
+    fn a_long_loop_needs_no_deep_stack() {
+        let n = Rc::new(Cell::new(0));
+        let m = n.clone();
+        Turn::new(move |st, turn| {
+            m.set(m.get() + 1);
+            if m.get() < 1_000_000 {
+                turn.go(st);
+            }
+        }).go(&mut Store::default());
+        assert_eq!(n.get(), 1_000_000);
     }
 
     #[test]

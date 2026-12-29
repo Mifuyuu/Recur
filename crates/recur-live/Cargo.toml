@@ -2,6 +2,7 @@
 name = "recur-live"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Runs an app from its source while it is being written (`recur dev`)"
 
 [features]

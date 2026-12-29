@@ -70,6 +70,7 @@ fn run(app: &str, times: usize, seed: u64) {
     let dir = std::env::temp_dir().join(format!("recur-broken-{}-{seed}", std::process::id()));
     copy(&from, &dir);
     recur_live::STACK.store(8_000_000, std::sync::atomic::Ordering::Relaxed);
+    recur_live::LOOP.store(300, std::sync::atomic::Ordering::Relaxed);
     let mut files = Vec::new();
     for e in std::fs::read_dir(dir.join("src")).unwrap() {
         let p = e.unwrap().path();

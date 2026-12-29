@@ -2,6 +2,7 @@
 name = "recur-runtime"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Runtime of the Recur desktop framework: no browser, no JS engine"
 
 [features]

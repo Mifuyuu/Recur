@@ -2,6 +2,7 @@
 name = "recur-installer"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "The setup program and the uninstaller that `recur installer` makes for an app on Windows"
 
 [dependencies]

@@ -50,8 +50,15 @@ fn number_after(n: &str, first: char) -> Option<usize> {
     n.strip_prefix(first)?.parse().ok()
 }
 
+/// `T5`, and `T5In` for what is in one that can hold itself.
+fn type_number(n: &str) -> Option<usize> {
+    number_after(n.strip_suffix("In").unwrap_or(n), 'T')
+}
+
 struct Shapes<'a> {
     structs: HashMap<usize, &'a syn::ItemStruct>,
+    /// Fields that JSON goes without when there is nothing in them.
+    left_out: HashSet<(usize, String)>,
     json_names: HashMap<(usize, String), String>,
     made: HashMap<usize, &'static Shape>,
 }
@@ -67,7 +74,7 @@ impl Shapes<'_> {
             match x {
                 TokenTree::Ident(i) => {
                     let i = i.to_string();
-                    match number_after(&i, 'T').filter(|n| self.structs.contains_key(n)) {
+                    match type_number(&i).filter(|n| self.structs.contains_key(n)) {
                         Some(n) => out.push_str(&self.object(n, inside)),
                         None => {
                             out.push_str(&i);
@@ -89,7 +96,11 @@ impl Shapes<'_> {
             return format!("^{i}");
         }
         inside.push(n);
-        let f: String = self.structs[&n].fields.iter().map(|f| format!("{}:{};", f.ident.as_ref().unwrap(), self.text(&f.ty, inside))).collect();
+        let f: String = self.structs[&n].fields.iter().map(|f| {
+            let name = f.ident.as_ref().unwrap().to_string();
+            let mark = if self.left_out.contains(&(n, name.clone())) { "?" } else { "" };
+            format!("{name}{mark}:{};", self.text(&f.ty, inside))
+        }).collect();
         inside.pop();
         format!("{{{f}}}")
     }
@@ -110,7 +121,10 @@ impl Shapes<'_> {
         });
         self.made.insert(n, shape);
         if shape.types.get().is_none() {
-            let t = s.fields.iter().map(|f| self.json(&f.ty)).collect::<R<Vec<_>>>()?;
+            let t = s.fields.iter().map(|f| Ok(match self.json(&f.ty)? {
+                JsonType::Maybe(t, _) => JsonType::Maybe(t, self.left_out.contains(&(n, f.ident.as_ref().unwrap().to_string()))),
+                t => t,
+            })).collect::<R<Vec<_>>>()?;
             let _ = shape.types.set(t);
         }
         Ok(shape)
@@ -123,8 +137,14 @@ impl Shapes<'_> {
             "f64" => JsonType::Num,
             "bool" => JsonType::Bool,
             "Str" => JsonType::Str,
-            "List" => match &s.arguments {
-                syn::PathArguments::AngleBracketed(a) => match a.args.first() { Some(syn::GenericArgument::Type(t)) => JsonType::List(Box::new(self.json(t)?)), _ => JsonType::Other },
+            "List" | "Option" => match &s.arguments {
+                syn::PathArguments::AngleBracketed(a) => match a.args.first() {
+                    Some(syn::GenericArgument::Type(t)) => {
+                        let t = Box::new(self.json(t)?);
+                        if n == "List" { JsonType::List(t) } else { JsonType::Maybe(t, false) }
+                    }
+                    _ => JsonType::Other,
+                },
                 _ => JsonType::Other,
             },
             n => match number_after(n, 'T') { Some(n) => JsonType::Object(self.shape(n)?), None => JsonType::Other },
@@ -139,6 +159,8 @@ struct Scope {
     size: u32,
     /// From the slot outside to the one inside.
     kept: Vec<(u32, u32)>,
+    /// Loops and blocks with a name around this place.
+    labels: Vec<String>,
 }
 
 struct Reader<'a> {
@@ -214,7 +236,7 @@ impl Reader<'_> {
                     if let Some((k, r)) = plain_name(&n) {
                         out.push(k);
                         out.push_str(r);
-                    } else if let Some(k) = number_after(&n, 'T').filter(|k| self.shapes.structs.contains_key(k)) {
+                    } else if let Some(k) = type_number(&n).filter(|k| self.shapes.structs.contains_key(k)) {
                         out.push_str(&self.shapes.object(k, &mut Vec::new()));
                     } else {
                         out.push_str(&n);
@@ -438,7 +460,18 @@ impl Reader<'_> {
                 Lit::Str(s) => Fixed::Str(intern(&s.value())),
                 _ => Fixed::Num(<f64 as Read>::read(e, &Tables::default())?),
             }),
-            Expr::Block(b) => return self.block(&b.block),
+            Expr::Block(b) => match &b.label {
+                Some(l) => return self.named(l, |s, n| Ok(Op::Named(n, Box::new(s.block(&b.block)?)))),
+                None => return self.block(&b.block),
+            },
+            Expr::While(w) => {
+                let Some(l) = &w.label else { return unknown("loop", e) };
+                return self.named(l, |s, n| {
+                    let test = s.boxed(&w.cond)?;
+                    let round = Op::Round(n, Box::new(s.block(&w.body)?));
+                    Ok(Op::Named(n, Box::new(Op::While(test, Box::new(round)))))
+                });
+            }
             Expr::If(i) => {
                 let c = self.boxed(&i.cond)?;
                 let a = Box::new(self.block(&i.then_branch)?);
@@ -471,7 +504,8 @@ impl Reader<'_> {
                 Op::Two(t, l, r)
             }
             Expr::Return(r) => Op::Return(match &r.expr { Some(e) => self.boxed(e)?, None => Box::new(Op::Fixed(Fixed::Nothing)) }),
-            Expr::Break(_) => Op::Break,
+            Expr::Break(b) => match &b.label { Some(l) => Op::Leave(self.label(l)?), None => Op::Break },
+            Expr::Continue(c) => match &c.label { Some(l) => Op::Next(self.label(l)?), None => return unknown("continue", e) },
             Expr::Closure(c) => return self.function(c),
             Expr::Array(a) => Op::List(a.elems.iter().map(|e| self.expr(e)).collect::<R<_>>()?),
             Expr::Tuple(t) if t.elems.is_empty() => Op::Fixed(Fixed::Nothing),
@@ -513,7 +547,10 @@ impl Reader<'_> {
             }
             Expr::ForLoop(l) => {
                 self.scope().names.push(HashMap::new());
-                let r = self.each(l);
+                let r = match &l.label {
+                    Some(name) => self.named(name, |s, n| Ok(Op::Named(n, Box::new(s.each(l, Some(n))?)))),
+                    None => self.each(l, None),
+                };
                 self.scope().names.pop();
                 return r;
             }
@@ -524,20 +561,20 @@ impl Reader<'_> {
             Expr::Macro(m) if m.mac.path.is_ident("unreachable") => Op::Never,
             Expr::Struct(s) => {
                 let n = last(&s.path);
-                let find = |n: &str| s.fields.iter().find(|f| matches!(&f.member, Member::Named(x) if x == n)).map(|f| &f.expr);
-                let (shape, names): (_, Vec<String>) = match (n.as_str(), number_after(&n, 'T')) {
+                let (shape, names): (_, Vec<String>) = match (n.as_str(), type_number(&n)) {
                     (_, Some(i)) => (self.shapes.shape(i)?, self.shapes.structs[&i].fields.iter().map(|f| f.ident.as_ref().unwrap().to_string()).collect()),
                     ("MenuItem", _) => (plain(&["label", "disabled", "run"]), ["label", "disabled", "run"].map(String::from).to_vec()),
                     ("Fetch", _) => (plain(&["method", "headers", "body", "timeout"]), ["method", "headers", "body", "timeout"].map(String::from).to_vec()),
                     ("Trouble", _) => (plain(&["code", "message", "status"]), ["code", "message", "status"].map(String::from).to_vec()),
                     _ => return unknown("struct", e),
                 };
-                // In the order they are written, which is the order they are worked out in.
-                let same = s.fields.iter().map(|f| f.member.to_token_stream().to_string()).eq(names.iter().cloned());
-                if !same {
-                    return unknown("order of fields", e);
+                // They are worked out in the order they are written, which need not be the order of the type.
+                let written: Vec<usize> = s.fields.iter().map(|f| f.member.to_token_stream().to_string()).filter_map(|f| names.iter().position(|n| *n == f)).collect();
+                if written.len() != names.len() {
+                    return unknown("fields", e);
                 }
-                Op::New(shape, names.iter().map(|n| self.expr(find(n).unwrap())).collect::<R<_>>()?)
+                let values = s.fields.iter().map(|f| self.expr(&f.expr)).collect::<R<_>>()?;
+                if written.is_sorted() { Op::New(shape, values) } else { Op::NewMixed(shape, written, values) }
             }
             Expr::Path(p) => {
                 let n = last(&p.path);
@@ -567,7 +604,20 @@ impl Reader<'_> {
         })
     }
 
-    fn each(&mut self, l: &syn::ExprForLoop) -> R<Op> {
+    /// `f` gets a number for the label, which `break` and `continue` in it find.
+    fn named(&mut self, l: &syn::Label, f: impl FnOnce(&mut Self, u32) -> R<Op>) -> R<Op> {
+        let s = self.scope();
+        s.labels.push(l.name.ident.to_string());
+        let n = s.labels.len() as u32 - 1;
+        let r = f(self, n);
+        self.scope().labels.pop();
+        r
+    }
+    fn label(&mut self, l: &syn::Lifetime) -> R<u32> {
+        let n = l.ident.to_string();
+        self.scope().labels.iter().rposition(|x| *x == n).map(|i| i as u32).ok_or_else(|| format!("no loop {n}"))
+    }
+    fn each(&mut self, l: &syn::ExprForLoop, round: Option<u32>) -> R<Op> {
         if let Expr::Range(r) = &*l.expr {
             let (Some(n), Pat::Ident(i)) = (&r.end, &*l.pat) else { return unknown("loop", l) };
             let n = self.boxed(n)?;
@@ -582,7 +632,11 @@ impl Reader<'_> {
         }
         let a = self.boxed(&m.receiver)?;
         let (i, x) = (self.bind(i.ident.to_string()), self.bind(x.ident.to_string()));
-        Ok(Op::Each(a, Some(i), x, Box::new(self.block(&l.body)?)))
+        let mut body = self.block(&l.body)?;
+        if let Some(n) = round {
+            body = Op::Round(n, Box::new(body));
+        }
+        Ok(Op::Each(a, Some(i), x, Box::new(body)))
     }
 
     fn call(&mut self, c: &syn::ExprCall) -> R<Op> {
@@ -608,6 +662,10 @@ impl Reader<'_> {
             ("Gate", "new", []) => Op::One(new_gate, Box::new(Op::Fixed(Fixed::Nothing))),
             ("NodeRef", "new", []) => Op::One(new_node, Box::new(Op::Fixed(Fixed::Nothing))),
             ("Ref", "new", [x]) => Op::One(new_ref, self.boxed(x)?),
+            ("Turn", "new", [x]) => Op::NewTurn(self.boxed(x)?),
+            ("", "sorted", [a, f]) => Op::Sorted(self.boxed(a)?, self.boxed(f)?),
+            // One that can hold itself.
+            ("", n, [x]) if type_number(n).is_some() => return self.expr(x),
             ("Later", "all", [x]) => Op::Do(Do::All, vec![self.expr(x)?]),
             ("Vec", "new" | "with_capacity", _) => Op::List(Vec::new()),
             ("String", "new", _) => Op::One(new_text, Box::new(Op::Fixed(Fixed::Nothing))),
@@ -619,6 +677,7 @@ impl Reader<'_> {
             ("", "slice_range", [n, a, b]) => Op::Span(self.boxed(n)?, self.boxed(a)?, self.boxed(b)?),
             (_, _, [x]) if one(&n).is_some() => Op::One(one(&n).unwrap(), self.boxed(x)?),
             (_, _, [x, y]) if two(&n).is_some() => Op::Pair(two(&n).unwrap(), self.boxed(x)?, self.boxed(y)?),
+            _ if many(&n).is_some() => Op::Many(many(&n).unwrap(), args.into_iter().map(|a| self.expr(a)).collect::<R<_>>()?),
             _ => return unknown("call", c),
         })
     }
@@ -641,7 +700,7 @@ impl Reader<'_> {
             }
         }
         // Of an `async` function: the store that these are given says nothing new.
-        let what = match n.as_str() { "resolve" => Some(Do::Resolve), "reject" => Some(Do::Reject), "then" => Some(Do::Then), "wait_for" => Some(Do::WaitFor), "open" => Some(Do::Open), "wish" => Some(Do::Wish), _ => None };
+        let what = match n.as_str() { "resolve" => Some(Do::Resolve), "reject" => Some(Do::Reject), "then" => Some(Do::Then), "wait_for" => Some(Do::WaitFor), "open" => Some(Do::Open), "wish" => Some(Do::Wish), "go" => Some(Do::Turn), _ => None };
         if let (Some(what), Some(first)) = (what, args.first().filter(|a| is_place(a))) {
             let _ = first;
             return Ok(Op::Do(what, std::iter::once(&*m.receiver).chain(args[1..].iter().copied()).map(|e| self.expr(e)).collect::<R<_>>()?));
@@ -774,12 +833,12 @@ fn plain(names: &[&'static str]) -> &'static Shape {
 /// Reads a whole generated file.
 pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], drawings: HashMap<String, u32>) -> R<Lowered> {
     let mut structs = HashMap::new();
-    let mut json_names = HashMap::new();
+    let (mut json_names, mut left_out) = (HashMap::new(), HashSet::new());
     let mut functions: Vec<&syn::ItemFn> = Vec::new();
     for i in &file.items {
         match i {
-            Item::Struct(s) => {
-                if let Some(n) = number_after(&s.ident.to_string(), 'T') {
+            Item::Struct(s) if matches!(s.fields, syn::Fields::Named(_)) => {
+                if let Some(n) = type_number(&s.ident.to_string()) {
                     structs.insert(n, s);
                 }
             }
@@ -793,14 +852,19 @@ pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], draw
             Item::Impl(i) => {
                 let Type::Path(p) = &*i.self_ty else { continue };
                 let Some(n) = number_after(&last(&p.path), 'T') else { continue };
-                fields_of(i.to_token_stream(), &mut |name, field| { json_names.insert((n, field), name); });
+                fields_of(i.to_token_stream(), &mut |name, field, out| {
+                    if out {
+                        left_out.insert((n, field.clone()));
+                    }
+                    json_names.insert((n, field), name);
+                });
             }
             _ => {}
         }
     }
     let known: HashMap<String, u32> = functions.iter().enumerate().map(|(i, f)| (f.sig.ident.to_string(), i as u32)).collect();
     let mut r = Reader {
-        shapes: Shapes { structs, json_names, made: HashMap::new() }, known, drawings, class_names, scopes: Vec::new(), codes: Vec::new(), trace: Trace::default(), own: HashMap::new(), effect: 0, sites: 0, hooks: 0, outside: Vec::new(),
+        shapes: Shapes { structs, left_out, json_names, made: HashMap::new() }, known, drawings, class_names, scopes: Vec::new(), codes: Vec::new(), trace: Trace::default(), own: HashMap::new(), effect: 0, sites: 0, hooks: 0, outside: Vec::new(),
     };
     for f in &functions {
         let (mut text, mut uses) = (String::new(), HashSet::new());
@@ -849,15 +913,16 @@ pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], draw
     Ok(out)
 }
 
-fn fields_of(t: TokenStream, found: &mut dyn FnMut(String, String)) {
+fn fields_of(t: TokenStream, found: &mut dyn FnMut(String, String, bool)) {
     let v: Vec<TokenTree> = t.into_iter().collect();
     for (i, x) in v.iter().enumerate() {
         let TokenTree::Group(g) = x else { continue };
-        if i > 0 && matches!(&v[i - 1], TokenTree::Ident(n) if n == "field") {
+        let writes = match i.checked_sub(1).map(|i| &v[i]) { Some(TokenTree::Ident(n)) if n == "field" => Some(false), Some(TokenTree::Ident(n)) if n == "field_if" => Some(true), _ => None };
+        if let Some(left_out) = writes {
             let a: Vec<TokenTree> = g.stream().into_iter().collect();
             let name = a.iter().find_map(|x| match x { TokenTree::Literal(l) => syn::parse_str::<syn::LitStr>(&l.to_string()).ok().map(|l| l.value()), _ => None });
             if let (Some(n), Some(TokenTree::Ident(f))) = (name, a.last()) {
-                found(n, f.to_string());
+                found(n, f.to_string(), left_out);
             }
         } else {
             fields_of(g.stream(), found);

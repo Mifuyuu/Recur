@@ -23,6 +23,25 @@ fn expressions_match_node() {
 }
 
 #[test]
+fn what_may_be_missing_is_handled_in_components() {
+    let mut s = open(&maybe::APP);
+    expect(&s, &[
+        "log w?", "none picked", "card empty", "card Bo young T", "titled T", "a note", "inside", "best Ann", "open unset", "whole 1", "whole 3 L",
+        "total 30", "first Ann after nobody", "*Bo after Ann", "**Cy after Bo",
+    ]);
+    assert!(!s.text().contains("word"));
+    s.click("go Ann");
+    expect(&s, &["log w?+Ann", "picked Ann", "card Ann old 30"]);
+    s.click("go Ann");
+    // The same user again: only the text that is new counts.
+    expect(&s, &["log w?+Annwlast 1", "word last 1"]);
+    s.click("pick Bo");
+    expect(&s, &["log w?+Annwlast 1-Ann+Bo", "picked Bo", "open true"]);
+    s.click("reset");
+    expect(&s, &["log w?+Annwlast 1-Ann+Bo-Bow?", "none picked", "card empty"]);
+}
+
+#[test]
 fn setters_follow_react_rules() {
     let mut s = open(&state::APP);
     s.click("stale twice");

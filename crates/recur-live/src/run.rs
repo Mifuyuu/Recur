@@ -6,11 +6,12 @@ use recur_runtime::native::{self, Failure};
 use recur_runtime::outside::PickedImage;
 use recur_runtime::store::{Event, Handler, Store};
 use recur_runtime::vector::Drawing;
-use recur_runtime::{value, Dep, Gate, JobRef, Later, LogPart, MenuItem, NodeRef, On, PickedFile, Ref, Str, Task, Trouble, Wish};
+use recur_runtime::{value, Dep, Gate, JobRef, Later, LogPart, MenuItem, NodeRef, On, PickedFile, Ref, Str, Task, Trouble, Turn, Wish};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Something the source said, that never changes.
 #[derive(Clone, Copy)]
@@ -27,6 +28,7 @@ impl Fixed {
 pub enum Two { Add, Sub, Mul, Div, Rem, Lt, Le, Gt, Ge, Eq, Ne }
 pub type One = fn(V) -> Done;
 pub type Pair = fn(V, V) -> Done;
+pub type Many = fn(Vec<V>) -> Done;
 type B = Box<Op>;
 
 /// Attributes and the like: what is done with the element that is open.
@@ -39,7 +41,7 @@ pub enum Say {
 #[derive(Clone, Copy)]
 pub enum Do {
     Set, Update, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, StartTask,
-    Resolve, Reject, Then, WaitFor, Open, All, Wish, Theme, AskWindow, WindowIs,
+    Resolve, Reject, Then, WaitFor, Open, All, Turn, Wish, Theme, AskWindow, WindowIs,
 }
 
 pub enum Op {
@@ -59,6 +61,15 @@ pub enum Op {
     Now,
     Return(B),
     Break,
+    /// Out of what has this number, or on to its next round.
+    Leave(u32),
+    Next(u32),
+    Named(u32, B),
+    Round(u32, B),
+    While(B, B),
+    Many(Many, Vec<Op>),
+    NewTurn(B),
+    Sorted(B, B),
     Never,
     Each(B, Option<u32>, u32, B),
     Count(B, u32, B),
@@ -66,6 +77,8 @@ pub enum Op {
     Field(B, u32, &'static str),
     SetField(u32, u32, B),
     New(&'static Shape, Vec<Op>),
+    /// The same, with the place of each value.
+    NewMixed(&'static Shape, Vec<usize>, Vec<Op>),
     List(Vec<Op>),
     Both(B, B),
     Fn(u32, Vec<u32>),
@@ -118,7 +131,7 @@ pub struct Program {
     pub root: u32,
 }
 
-pub enum Out { Return(V), Break, Stop(String) }
+pub enum Out { Return(V), Break, Leave(u32), Next(u32), Stop(String) }
 pub type Done = Result<V, Out>;
 pub fn stop<T>(m: impl Into<String>) -> Result<T, Out> {
     Err(Out::Stop(m.into()))
@@ -158,6 +171,9 @@ impl Key for AsKey<'_> {
 
 /// How much of the stack a runaway function may use up. The program sets this to fit its own stack.
 pub static STACK: AtomicUsize = AtomicUsize::new(1_200_000);
+/// Milliseconds after which a loop counts as one that never ends, which half-typed code often is.
+/// shortcut: loops with an `await` in them are not watched, do the same in `NewTurn` if they freeze windows.
+pub static LOOP: AtomicU64 = AtomicU64::new(10_000);
 thread_local! {
     static BASE: Cell<usize> = const { Cell::new(0) };
     /// What went wrong since the last look.
@@ -268,6 +284,20 @@ impl Live {
             Op::Fn(code, from) => V::Fn(Rc::new(Function { live: self.clone(), code: *code, kept: from.iter().map(|i| f[*i as usize].clone()).collect() })),
             Op::Return(o) => return Err(Out::Return(self.run(o, f, at)?)),
             Op::Break => return Err(Out::Break),
+            Op::Leave(n) => return Err(Out::Leave(*n)),
+            Op::Next(n) => return Err(Out::Next(*n)),
+            Op::Named(n, o) => match self.run(o, f, at) { Err(Out::Leave(m)) if m == *n => V::Nothing, r => return r },
+            Op::Round(n, o) => match self.run(o, f, at) { Err(Out::Next(m)) if m == *n => V::Nothing, r => return r },
+            Op::While(test, body) => {
+                let (since, most) = (Instant::now(), Duration::from_millis(LOOP.load(Ordering::Relaxed)));
+                while truth(self.run(test, f, at)?)? {
+                    self.run(body, f, at)?;
+                    if since.elapsed() > most {
+                        return stop("ลูปนี้ไม่จบสักที จึงหยุดให้ ถ้าตั้งใจให้นานขนาดนี้ ลองด้วย recur run ซึ่งเร็วกว่ามาก");
+                    }
+                }
+                V::Nothing
+            }
             Op::Push(i, o) => {
                 let v = self.run(o, f, at)?;
                 match &mut f[*i as usize] { V::List(l) => Rc::make_mut(l).push(v), v => return wrong("list", v) }
@@ -372,6 +402,15 @@ impl Live {
                 match maybe(self.run(o, f, at)?)? { Some(v) => f[*i as usize] = v, None => return self.run(other, f, at) }
                 V::Nothing
             }
+            Op::Many(g, a) => return g(self.all(a, f, at)?),
+            Op::NewTurn(g) => {
+                let g = function(self.run(g, f, at)?)?;
+                V::Turn(Turn::new(move |st, turn| { g.top(vec![V::Turn(turn)], &mut At::St(st)); }))
+            }
+            Op::Sorted(l, g) => {
+                let (l, g) = (list(self.run(l, f, at)?)?, function(self.run(g, f, at)?)?);
+                V::list(value::try_sorted(&l, |x, y| num(g.call(vec![x, y], at)?))?)
+            }
             Op::Now => V::Num(value::date_now()),
             Op::Never => return stop("recur dev: reached what cannot be reached"),
             Op::Count(n, i, body) => {
@@ -397,6 +436,13 @@ impl Live {
                 V::Nothing
             }
             Op::New(shape, v) => V::Object(Rc::new(Object { shape, values: self.all(v, f, at)? })),
+            Op::NewMixed(shape, places, v) => {
+                let mut values = vec![V::Nothing; v.len()];
+                for (p, v) in places.iter().zip(self.all(v, f, at)?) {
+                    values[*p] = v;
+                }
+                V::Object(Rc::new(Object { shape, values }))
+            }
             Op::List(v) => V::list(self.all(v, f, at)?),
             Op::Both(a, b) => V::Pair(Rc::new((self.run(a, f, at)?, self.run(b, f, at)?))),
             Op::Extend(i, o) => {
@@ -466,6 +512,7 @@ impl Live {
 
     fn field(&self, o: V, n: u32, name: &str) -> Done {
         Ok(match &o {
+            V::Object(_) if name == "0" => o.clone(),
             V::Object(o) => return o.get(n).cloned().ok_or(Out::Stop(format!("recur dev: no field {name}"))),
             V::Event(e) => match name {
                 "value" => V::Str(e.value.clone()),
@@ -599,6 +646,11 @@ impl Live {
                 l.then(st, Box::new(move |st, v| { good.top(vec![v], &mut At::St(st)); }), Rc::new(move |st, e| {
                     bad.top(vec![made(&["code", "message", "status"], vec![V::Str(e.code), V::Str(e.message), V::Num(e.status)])], &mut At::St(st));
                 }));
+                return Ok(V::Nothing);
+            }
+            Do::Turn => {
+                let V::Turn(t) = next() else { return stop("recur dev: expected a loop") };
+                t.go(st);
                 return Ok(V::Nothing);
             }
             Do::WaitFor => {
@@ -848,6 +900,24 @@ pub fn one(name: &str) -> Option<One> {
         "sqrt" => |v| Ok(V::Num(num(v)?.sqrt())),
         "trunc" => |v| Ok(V::Num(num(v)?.trunc())),
         "is_nan" => |v| Ok(V::Bool(num(v)?.is_nan())),
+        "is_finite" => |v| Ok(V::Bool(num(v)?.is_finite())),
+        "is_whole" => |v| Ok(V::Bool(value::is_whole(num(v)?))),
+        "sign" => |v| Ok(V::Num(value::sign(num(v)?))),
+        "sin" => |v| Ok(V::Num(num(v)?.sin())),
+        "cos" => |v| Ok(V::Num(num(v)?.cos())),
+        "tan" => |v| Ok(V::Num(num(v)?.tan())),
+        "asin" => |v| Ok(V::Num(num(v)?.asin())),
+        "acos" => |v| Ok(V::Num(num(v)?.acos())),
+        "atan" => |v| Ok(V::Num(num(v)?.atan())),
+        "exp" => |v| Ok(V::Num(num(v)?.exp())),
+        "ln" => |v| Ok(V::Num(num(v)?.ln())),
+        "log2" => |v| Ok(V::Num(num(v)?.log2())),
+        "log10" => |v| Ok(V::Num(num(v)?.log10())),
+        "cbrt" => |v| Ok(V::Num(num(v)?.cbrt())),
+        "parse_float" => |v| Ok(V::Num(value::parse_float(&text(v)?))),
+        "chars" => |v| Ok(V::list(value::chars(&text(v)?).iter().cloned().map(V::Str).collect())),
+        "reversed" => |v| Ok(V::List(value::reversed(&list(v)?))),
+        "known" => |v| maybe(v)?.ok_or_else(|| Out::Stop("ค่าที่บอกว่ามีแน่ (เช่นด้วย !) เป็น null หรือ undefined".into())),
         "array_len" => |v| {
             let n = num(v)?;
             if n >= 4294967296.0 { stop(format!("Array.from: length {n} is too large")) } else { Ok(V::Num(value::array_len(n) as f64)) }
@@ -864,6 +934,44 @@ pub fn two(name: &str) -> Option<Pair> {
         "min" => |a, b| Ok(V::Num(value::min(num(a)?, num(b)?))),
         "max" => |a, b| Ok(V::Num(value::max(num(a)?, num(b)?))),
         "powf" => |a, b| Ok(V::Num(num(a)?.powf(num(b)?))),
+        "atan2" => |a, b| Ok(V::Num(num(a)?.atan2(num(b)?))),
+        "hypot" => |a, b| Ok(V::Num(num(a)?.hypot(num(b)?))),
+        "item_at" => |a, b| Ok(option(value::item_at(&list(a)?, num(b)?))),
+        "item_from" => |a, b| Ok(option(value::item_from(&list(a)?, num(b)?))),
+        "text_order" => |a, b| Ok(V::Num(value::text_order(&text(a)?, &text(b)?))),
+        "text_index" => |a, b| Ok(V::Num(value::text_index(&text(a)?, &text(b)?))),
+        "text_last_index" => |a, b| Ok(V::Num(value::text_last_index(&text(a)?, &text(b)?))),
+        "parse_int" => |a, b| Ok(V::Num(value::parse_int(&text(a)?, num(b)?))),
+        "char_at" => |a, b| Ok(V::Str(value::char_at(&text(a)?, num(b)?))),
+        "split" => |a, b| Ok(V::list(value::split(&text(a)?, &text(b)?).iter().cloned().map(V::Str).collect())),
+        "repeat" => |a, b| {
+            let (s, n) = (text(a)?, num(b)?);
+            if n <= -1.0 || n * s.len() as f64 >= 536870888.0 { stop(format!("repeat: count {n} is out of range")) } else { Ok(V::Str(value::repeat(&s, n))) }
+        },
+        _ => return None,
+    })
+}
+fn option(v: Option<V>) -> V {
+    v.map_or(V::Maybe(None), V::some)
+}
+/// Those with another number of arguments.
+pub fn many(name: &str) -> Option<Many> {
+    fn args<const N: usize>(a: Vec<V>) -> Result<[V; N], Out> {
+        a.try_into().map_err(|_| Out::Stop("recur dev: another number of arguments".into()))
+    }
+    fn end(v: V) -> Result<Option<f64>, Out> {
+        maybe(v)?.map(num).transpose()
+    }
+    Some(match name {
+        "random" => |_| Ok(V::Num(value::random())),
+        "text_slice" => |a| { let [s, a, b] = args(a)?; Ok(V::Str(value::text_slice(&text(s)?, end(a)?, end(b)?))) },
+        "substring" => |a| { let [s, a, b] = args(a)?; Ok(V::Str(value::substring(&text(s)?, end(a)?, end(b)?))) },
+        "replace" => |a| { let [s, a, b, all] = args(a)?; Ok(V::Str(value::replace(&text(s)?, &text(a)?, &text(b)?, truth(all)?))) },
+        "pad" => |a| {
+            let [s, n, w, start] = args(a)?;
+            let n = num(n)?;
+            if n >= 536870888.0 { stop(format!("padStart: length {n} is too large")) } else { Ok(V::Str(value::pad(&text(s)?, n, &text(w)?, truth(start)?))) }
+        },
         _ => return None,
     })
 }
@@ -874,8 +982,15 @@ pub fn method(name: &str) -> Option<One> {
         "to_uppercase" => |v| Ok(V::Str(text(v)?.to_uppercase().into())),
         "to_lowercase" => |v| Ok(V::Str(text(v)?.to_lowercase().into())),
         "trim" => |v| Ok(V::Str(text(v)?.trim().to_string().into())),
+        "trim_start" => |v| Ok(V::Str(text(v)?.trim_start().to_string().into())),
+        "trim_end" => |v| Ok(V::Str(text(v)?.trim_end().to_string().into())),
         "number" => |v| Ok(V::Num(file(v)?.number())),
         "value" => |v| Ok(later(v)?.value()),
+        "is_some" => |v| Ok(V::Bool(maybe(v)?.is_some())),
+        "is_empty" => |v| Ok(V::Bool(text(v)?.is_empty())),
+        "is_none" => |v| Ok(V::Bool(maybe(v)?.is_none())),
+        "flatten" => |v| Ok(maybe(v)?.unwrap_or(V::Maybe(None))),
+        "fresh" => |v| match v { V::Ref(r) => Ok(V::Ref(Ref::new(r.get()))), v => wrong("a ref", &v) },
         "get" => |v| match v { V::Ref(r) => Ok(r.get()), v => wrong("a ref", &v) },
         "is_there" => |v| match v { V::Node(r) => Ok(V::Bool(r.is_there())), v => wrong("a ref", &v) },
         "stop_propagation" => |v| { if let V::Event(e) = &v { e.stop_propagation() } Ok(V::Nothing) },
