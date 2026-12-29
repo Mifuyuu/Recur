@@ -281,3 +281,9 @@ Recur does not have a license yet.
 - The Tauri side in `windows/compare` of v0.4 contains React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `tests/compare/LICENSE-WebView2Loader.txt`).
 
 The full license texts for the fonts and the Thai word list are in `crates/recur-runtime/assets/`.
+
+---
+
+<p align="center">
+  Built with ❤️ for people who want small, fast desktop apps
+</p>

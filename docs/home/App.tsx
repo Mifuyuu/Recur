@@ -223,6 +223,13 @@ export default function App({ thai }: { thai: boolean }) {
           </a>
         </section>
       </main>
+      <footer>
+        {t("Built with ", "สร้างด้วย ")}
+        <span role="img" aria-label={t("love", "ความรัก")}>
+          ❤️
+        </span>
+        {t(" for people who want small, fast desktop apps", " เพื่อคนที่อยากได้แอปเล็กและเร็ว")}
+      </footer>
     </div>
   );
 }

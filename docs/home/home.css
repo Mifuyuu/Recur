@@ -167,6 +167,7 @@ article p { max-width: 34em; margin-top: 10px; }
 /* Darker behind the words. */
 .end .beams { mask-image: linear-gradient(transparent, #000 50%), radial-gradient(ellipse 48% 70%, #0005 40%, #000); mask-composite: intersect; }
 .end p { max-width: 38em; color: #d5ddf5; }
+footer { padding: 28px var(--side); border-top: 1px solid var(--line); color: var(--quiet); font-size: 15px; text-align: center; }
 .commands { position: relative; width: min(100%, 640px); text-align: left; }
 .commands pre { padding: 24px 26px; font-size: clamp(13px, 1.2vw, 16px); line-height: 1.75; }
 .commands button { position: absolute; top: 12px; right: 12px; padding: 4px 14px; border: 1px solid #ffffff2e; border-radius: 6px; background: #111a35; font-size: 14px; }

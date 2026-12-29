@@ -279,3 +279,9 @@ Recur ยังไม่ได้กำหนดสัญญาอนุญา�
 - ฝั่ง Tauri ใน `windows/compare` ของ v0.4 มี React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `tests/compare/LICENSE-WebView2Loader.txt`)
 
 ข้อความเต็มของฟอนต์และคำไทยอยู่ใน `crates/recur-runtime/assets/`
+
+---
+
+<p align="center">
+  สร้างด้วย ❤️ เพื่อคนที่อยากได้แอปเล็กและเร็ว
+</p>
