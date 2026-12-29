@@ -148,7 +148,7 @@ macro_rules! choices {
     )* };
 }
 choices! {
-    Tag { Body Div Span P H1 H2 H3 H4 H5 H6 Button Section Header Footer Main Nav Article Aside Label Form Strong B Em I Small Code Br Img Svg Input Textarea Checkbox List Text }
+    Tag { Body Div Span P H1 H2 H3 H4 H5 H6 Button Section Header Footer Main Nav Article Aside Label Form Strong B Em I Small Code Br Img Svg Input Textarea Ul Ol Li Hr Pre Checkbox Radio Range List Text }
     Align { Normal Start End FlexStart FlexEnd Center Baseline Stretch SpaceBetween SpaceAround SpaceEvenly }
     Disp { Block Flex Grid None Inline InlineBlock InlineFlex InlineGrid }
     Cut { Never BreakWord Anywhere }

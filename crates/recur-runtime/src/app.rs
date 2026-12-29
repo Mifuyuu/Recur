@@ -75,6 +75,8 @@ enum Drag {
     Text(u32, std::ops::Range<usize>),
     /// Text on the page, and what the first click selected.
     Page(At, At),
+    /// `<input type="range">` slider being dragged.
+    Range(u32),
 }
 
 /// The caret blinks this often, and stops blinking (staying visible) when nothing happens for a while,
@@ -420,7 +422,18 @@ impl Session {
         if id != NONE && self.ui.node(id).tag.is_edit() {
             self.ui.unpick();
         }
-        let value = |ui: &Ui, id: u32| Event { value: ui.edit(id).map_or("".into(), |e| e.text.clone().into()), checked: ui.node(id).state & CHECKED != 0, ..Default::default() };
+        let value = |ui: &Ui, id: u32| {
+            let val: Str = if let Some(e) = ui.edit(id) {
+                e.text.clone().into()
+            } else if let Some(r) = ui.range(id) {
+                crate::value::num(r.current()).into()
+            } else if ui.node(id).tag == Tag::Radio {
+                ui.more_of(id).and_then(|m| m.radio_value.clone()).unwrap_or(Str::Static("on"))
+            } else {
+                "".into()
+            };
+            Event { value: val, checked: ui.node(id).state & CHECKED != 0, ..Default::default() }
+        };
         if old != NONE {
             let ev = value(&self.ui, old);
             self.ui.send(old, On::Blur, &ev, &mut self.store);
@@ -534,6 +547,9 @@ impl Session {
             Some(Drag::Page(a, b)) => {
                 self.stretch(a, b);
                 self.pull_at = self.pull_by().map(|_| self.store.now + 16.0);
+            }
+            Some(Drag::Range(id)) => {
+                self.set_range_at(id, x);
             }
             None => {
                 let h = self.ui.hit(x, y);
@@ -694,9 +710,9 @@ impl Session {
         let field = self.ui.nearest(target, |i| self.ui.node(i).tag.is_edit());
         let at = self.menu_place();
         if let Some(id) = field {
-            let on = self.ui.node(id).state & DISABLED == 0;
-            let can_paste = on && self.clipboard.get().is_some_and(|t| !t.is_empty());
             let e = self.ui.edit(id).unwrap();
+            let on = self.ui.node(id).state & DISABLED == 0 && !e.read_only;
+            let can_paste = on && self.clipboard.get().is_some_and(|t| !t.is_empty());
             let some = !e.selection().is_empty() && !e.password;
             let entries = vec![
                 entry(cut, "Ctrl+X", some && on, Act::Cut), entry(copy, "Ctrl+C", some, Act::Copy), entry(paste, "Ctrl+V", can_paste, Act::Paste),
@@ -821,6 +837,9 @@ impl Session {
             let first = if shift && n == 1 { e.anchor..e.anchor } else { first };
             self.drag = Some(Drag::Text(id, first));
             self.show_caret(id);
+        } else if let Some(id) = field.filter(|&i| self.ui.node(i).tag == Tag::Range) {
+            self.drag = Some(Drag::Range(id));
+            self.set_range_at(id, x);
         } else if self.ui.may_pick(target) && self.ui.nearest(target, |i| self.ui.node(i).tag == Tag::Button).is_none() {
             self.start_picking(target, x, y, n, shift);
         } else if !shift {
@@ -864,7 +883,8 @@ impl Session {
             return;
         }
         self.pull_at = None;
-        if let Some(Drag::Thumb(..)) = self.drag.take() {
+        if let Some(Drag::Thumb(..) | Drag::Range(..)) = self.drag.take() {
+            self.ui.press(NONE);
             return self.settle();
         }
         let pressed = self.ui.pressed;
@@ -885,10 +905,11 @@ impl Session {
             return;
         }
         // Then what the element itself does. Handlers may have asked for a render; that comes after.
-        let acts = |i: u32| matches!(self.ui.node(i).tag, Tag::Button | Tag::Checkbox | Tag::Label | Tag::Input | Tag::Textarea);
+        let acts = |i: u32| matches!(self.ui.node(i).tag, Tag::Button | Tag::Checkbox | Tag::Radio | Tag::Range | Tag::Label | Tag::Input | Tag::Textarea);
         let Some(on) = self.ui.nearest(id, acts) else { return };
         match self.ui.node(on).tag {
             Tag::Checkbox => self.toggle(on),
+            Tag::Radio => self.select_radio(on),
             Tag::Button if self.ui.more_of(on).is_some_and(|m| m.window_button != 0) => {
                 let which = self.ui.more_of(on).map_or(0, |m| m.window_button);
                 self.store.asks.extend(crate::bar::Ask::of(which));
@@ -899,14 +920,25 @@ impl Session {
                 }
             }
             Tag::Label => {
-                let inside = self.ui.first_inside(on, &|i| self.ui.can_focus(i));
-                if let Some(c) = inside {
+                let target = self.ui.more_of(on).and_then(|m| m.html_for.as_deref().map(str::to_string))
+                    .and_then(|f| self.ui.find_by_id(&f))
+                    .filter(|&c| self.ui.can_focus(c))
+                    .or_else(|| self.ui.first_inside(on, &|i| self.ui.can_focus(i)));
+                if let Some(c) = target {
                     self.focus(c, false);
-                    if matches!(self.ui.node(c).tag, Tag::Button | Tag::Checkbox) {
-                        self.ui.click(c, &mut self.store);
-                        if self.ui.node(c).tag == Tag::Checkbox {
+                    match self.ui.node(c).tag {
+                        Tag::Button => {
+                            self.ui.click(c, &mut self.store);
+                        }
+                        Tag::Checkbox => {
+                            self.ui.click(c, &mut self.store);
                             self.toggle(c);
                         }
+                        Tag::Radio => {
+                            self.ui.click(c, &mut self.store);
+                            self.select_radio(c);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -926,6 +958,72 @@ impl Session {
             self.ui.set_state(id, CHECKED, on);
         }
         self.ui.send(id, On::Change, &Event { checked: on, value: "on".into(), ..Default::default() }, &mut self.store);
+    }
+
+    fn select_radio(&mut self, id: u32) {
+        if self.ui.node(id).state & DISABLED != 0 || self.ui.node(id).state & CHECKED != 0 {
+            return;
+        }
+        if !self.ui.edit(id).map_or(false, |e| e.controlled) {
+            let group = self.ui.radio_group(id);
+            for other in group {
+                if other != id && !self.ui.edit(other).map_or(false, |e| e.controlled) {
+                    if !self.ui.touched_boxes.contains(&other) {
+                        self.ui.touched_boxes.push(other);
+                    }
+                    self.ui.set_state(other, CHECKED, false);
+                }
+            }
+            if !self.ui.touched_boxes.contains(&id) {
+                self.ui.touched_boxes.push(id);
+            }
+            self.ui.set_state(id, CHECKED, true);
+        }
+        let value = self.ui.more_of(id).and_then(|m| m.radio_value.clone()).unwrap_or(Str::Static("on"));
+        self.ui.send(id, On::Change, &Event { checked: true, value, ..Default::default() }, &mut self.store);
+    }
+
+    fn set_range_at(&mut self, id: u32, x: f32) {
+        if self.ui.node(id).state & DISABLED != 0 {
+            return;
+        }
+        let (ox, _, k) = self.ui.spot(id);
+        let r_rect = self.ui.node(id).rect;
+        let thumb_d = r_rect.h.min(14.0).max(8.0);
+        let thumb_r = thumb_d / 2.0;
+        let track_w = (r_rect.w - thumb_d).max(1.0);
+        let local_x = (x - ox) / k;
+        let frac = ((local_x - thumb_r) / track_w).clamp(0.0, 1.0) as f64;
+        let Some(r) = self.ui.range(id) else { return };
+        let target = r.min + frac * (r.max - r.min);
+        self.set_range(id, target);
+    }
+
+    fn set_range(&mut self, id: u32, raw: f64) {
+        if self.ui.node(id).state & DISABLED != 0 {
+            return;
+        }
+        let Some(r) = self.ui.range(id).copied() else { return };
+        let next = r.snap(raw);
+        if (next - r.current()).abs() < 1e-12 {
+            return;
+        }
+        if !r.controlled {
+            if let Some(rm) = self.ui.range_mut(id) {
+                rm.value = next;
+                rm.touched = true;
+            }
+            self.ui.needs_paint = true;
+        }
+        let value: Str = crate::value::num(next).into();
+        self.ui.send(id, On::Change, &Event { value, ..Default::default() }, &mut self.store);
+        self.flush();
+    }
+
+    fn step_range(&mut self, id: u32, steps: f64) {
+        let Some(r) = self.ui.range(id).copied() else { return };
+        let step = if r.step > 0.0 && r.step.is_finite() { r.step } else { (r.max - r.min) / 100.0 };
+        self.set_range(id, r.current() + step * steps);
     }
 
     /// Enter in a field. A form with a button behaves as if that button was clicked.
@@ -974,8 +1072,8 @@ impl Session {
                 return;
             }
             match tag {
-                Tag::Button | Tag::Checkbox => match p.key.as_str() {
-                    "Enter" if tag == Tag::Checkbox => {
+                Tag::Button | Tag::Checkbox | Tag::Radio => match p.key.as_str() {
+                    "Enter" if matches!(tag, Tag::Checkbox | Tag::Radio) => {
                         self.submit(at);
                         return self.flush();
                     }
@@ -989,8 +1087,40 @@ impl Session {
                         self.ui.set_state(at, ACTIVE, true);
                         return self.ui.layout();
                     }
+                    "ArrowDown" | "ArrowRight" | "ArrowUp" | "ArrowLeft" if tag == Tag::Radio => {
+                        let group: Vec<u32> = self.ui.radio_group(at).into_iter().filter(|&i| self.ui.can_focus(i)).collect();
+                        if let Some(pos) = group.iter().position(|&i| i == at).filter(|_| group.len() > 1) {
+                            let back = matches!(p.key.as_str(), "ArrowUp" | "ArrowLeft");
+                            let next = group[if back { (pos + group.len() - 1) % group.len() } else { (pos + 1) % group.len() }];
+                            self.focus(next, true);
+                            self.select_radio(next);
+                            return self.flush();
+                        }
+                        return;
+                    }
                     _ => {}
                 },
+                Tag::Range => {
+                    match p.key.as_str() {
+                        "ArrowRight" | "ArrowUp" => { self.step_range(at, 1.0); return; }
+                        "ArrowLeft" | "ArrowDown" => { self.step_range(at, -1.0); return; }
+                        "PageUp" => { self.step_range(at, 10.0); return; }
+                        "PageDown" => { self.step_range(at, -10.0); return; }
+                        "Home" => {
+                            if let Some(r) = self.ui.range(at) { let min = r.min; self.set_range(at, min); }
+                            return;
+                        }
+                        "End" => {
+                            if let Some(r) = self.ui.range(at) { let max = r.max; self.set_range(at, max); }
+                            return;
+                        }
+                        "Enter" => {
+                            self.submit(at);
+                            return self.flush();
+                        }
+                        _ => {}
+                    }
+                }
                 _ => {}
             }
         }
@@ -1021,7 +1151,7 @@ impl Session {
     pub fn key_up(&mut self, key: &str) {
         let at = self.ui.focused;
         // Like in browsers, the space bar clicks when it is let go.
-        if key == " " && at != NONE && self.ui.node(at).state & ACTIVE != 0 && matches!(self.ui.node(at).tag, Tag::Button | Tag::Checkbox) {
+        if key == " " && at != NONE && self.ui.node(at).state & ACTIVE != 0 && matches!(self.ui.node(at).tag, Tag::Button | Tag::Checkbox | Tag::Radio) {
             self.ui.set_state(at, ACTIVE, false);
             self.click_node(at);
             self.flush();
@@ -1127,6 +1257,9 @@ impl Session {
     /// the field goes back to what it was.
     fn change(&mut self, id: u32, f: impl FnOnce(&mut Edit) -> bool) {
         let Some(e) = self.ui.edit_mut(id) else { return };
+        if e.read_only {
+            return;
+        }
         let old = e.controlled.then(|| (e.text.clone(), e.anchor, e.caret));
         if f(e) {
             let value: crate::Str = e.text.clone().into();
@@ -1207,10 +1340,27 @@ impl Session {
         if !self.ui.can_focus(id) {
             return;
         }
+        if self.ui.node(id).tag == Tag::Range {
+            let n = crate::value::to_number(text);
+            if n.is_finite() {
+                self.set_range(id, n);
+            }
+            return;
+        }
         self.change(id, |e| {
             e.select(0, e.text.len());
             if text.is_empty() { e.delete(false) } else { e.insert(text, false) }
         });
+    }
+    pub(crate) fn act_range_step(&mut self, id: u32, steps: f64) {
+        if self.ui.can_focus(id) && self.ui.node(id).tag == Tag::Range {
+            self.step_range(id, steps);
+        }
+    }
+    pub(crate) fn act_range_value(&mut self, id: u32, v: f64) {
+        if self.ui.can_focus(id) && self.ui.node(id).tag == Tag::Range {
+            self.set_range(id, v);
+        }
     }
     pub(crate) fn act_insert(&mut self, id: u32, text: &str) {
         if !self.ui.can_focus(id) {

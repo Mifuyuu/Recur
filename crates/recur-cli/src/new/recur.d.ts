@@ -110,6 +110,7 @@ declare namespace JSX {
   type Handler<E> = (e: E) => void;
   interface Common<T> {
     key?: string | number;
+    id?: string;
     ref?: import("recur").RefObject<T>;
     className?: string;
     onClick?: Handler<import("recur").MouseEvent>;
@@ -127,6 +128,7 @@ declare namespace JSX {
     defaultValue?: string;
     placeholder?: string;
     maxLength?: number;
+    readOnly?: boolean;
     disabled?: boolean;
     autoFocus?: boolean;
     onChange?: Handler<import("recur").ChangeEvent>;
@@ -136,11 +138,23 @@ declare namespace JSX {
 
   interface IntrinsicElements {
     div: Box<HTMLDivElement>; p: Box; section: Box; header: Box; footer: Box; main: Box; nav: Box; article: Box; aside: Box;
+    ul: Box; ol: Box; li: Box; pre: Box; hr: Common<HTMLElement>;
     h1: Box; h2: Box; h3: Box; h4: Box; h5: Box; h6: Box;
-    span: Box; strong: Box; b: Box; em: Box; i: Box; small: Box; code: Box; label: Box; br: {};
+    span: Box; strong: Box; b: Box; em: Box; i: Box; small: Box; code: Box; br: {};
+    label: Box & { htmlFor?: string };
     form: Box<HTMLFormElement> & { onSubmit?: Handler<import("recur").FormEvent> };
     button: Box<HTMLButtonElement> & { type?: "submit" | "button"; disabled?: boolean; autoFocus?: boolean; windowButton?: "minimize" | "maximize" | "close" };
-    input: Field<HTMLInputElement> & { type?: "text" | "search" | "email" | "url" | "tel" | "password" | "checkbox"; checked?: boolean; defaultChecked?: boolean };
+    input: Omit<Field<HTMLInputElement>, "value" | "defaultValue"> & {
+      type?: "text" | "search" | "email" | "url" | "tel" | "password" | "checkbox" | "radio" | "range";
+      name?: string;
+      value?: string | number;
+      defaultValue?: string | number;
+      checked?: boolean;
+      defaultChecked?: boolean;
+      min?: number | string;
+      max?: number | string;
+      step?: number | string;
+    };
     textarea: Field<HTMLTextAreaElement> & { rows?: number };
     img: Common<HTMLImageElement> & Picture & { src: string; alt?: string; onLoad?: () => void; onError?: (e: import("recur").CommandError) => void };
     svg: Box & Picture & Paint;

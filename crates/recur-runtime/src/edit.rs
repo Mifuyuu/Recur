@@ -36,6 +36,7 @@ pub struct Edit {
     pub anchor: usize,
     pub multiline: bool,
     pub password: bool,
+    pub read_only: bool,
     /// The app decides the value (`value={...}`).
     pub controlled: bool,
     /// Somebody typed here.
@@ -70,7 +71,7 @@ impl Edit {
     /// Back to what a field is before its attributes are set. What was typed stays.
     #[cfg(feature = "live")]
     pub fn forget_attributes(&mut self) {
-        (self.password, self.controlled, self.placeholder, self.max, self.rows) = (false, false, Str::EMPTY, None, 2.0);
+        (self.password, self.read_only, self.controlled, self.placeholder, self.max, self.rows) = (false, false, false, Str::EMPTY, None, 2.0);
     }
     pub fn new(multiline: bool) -> Edit {
         Edit { multiline, rows: 2.0, ..Default::default() }

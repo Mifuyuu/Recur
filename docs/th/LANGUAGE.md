@@ -23,7 +23,7 @@
 
 ## แท็ก
 
-- กล่อง: `div p h1 h2 h3 h4 h5 h6 section header footer main nav article aside form`
+- กล่อง: `div p h1 h2 h3 h4 h5 h6 ul ol li hr pre section header footer main nav article aside form`
 - ในบรรทัดข้อความ: `span strong b em i small code label br`
 - ควบคุม: `button input textarea`
 - รูป: `img` และ `svg`
@@ -34,9 +34,12 @@
 
 | ใช้กับ | มีอะไร |
 |---|---|
-| ทุกแท็ก | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
-| `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
+| ทุกแท็ก | `id`, `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| `label` | `htmlFor` (เชื่อมไปยัง `id` ของช่องควบคุม) |
+| `input` | `type` (text, search, email, url, tel, password, checkbox, radio, range), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `autoFocus` |
 | กล่องติ๊ก | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| ปุ่มเลือก (radio) | `name`, `value`, `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| แถบเลื่อน (range) | `min`, `max`, `step`, `value`, `defaultValue`, `onChange`, `disabled`, `autoFocus` |
 | `textarea` | เหมือน `input` และมี `rows` |
 | `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` ดู [WINDOW.md](WINDOW.md) |
 | `form` | `onSubmit` |
@@ -115,4 +118,3 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน, cookie และการอ่านเนื้อหาของคำตอบที่เป็น error
 - **ไฟล์ของผู้ใช้** เปิดได้ทีละไฟล์ เฉพาะข้อความและรูป ยังเลือกหลายไฟล์ ทั้งโฟลเดอร์ หรือไฟล์ชนิดอื่นไม่ได้
 - **ช่องบรรทัดเดียว** เริ่มช้าเมื่อข้อความยาวเกินราว 10 KB ถ้าต้องการข้อความยาวให้ใช้ `textarea` ซึ่งลองถึง 1 MB แล้วยังเร็ว
-- **`<label>`** ต้องครอบช่องไว้ข้างใน ยังใช้ `htmlFor` ไม่ได้

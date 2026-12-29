@@ -10,6 +10,7 @@ pub const TAGS: &[(&str, &str)] = &[
     ("main", "Main"), ("nav", "Nav"), ("article", "Article"), ("aside", "Aside"), ("label", "Label"),
     ("form", "Form"), ("strong", "Strong"), ("b", "B"), ("em", "Em"), ("i", "I"), ("small", "Small"), ("code", "Code"), ("br", "Br"), ("img", "Img"), ("svg", "Svg"),
     ("input", "Input"), ("textarea", "Textarea"),
+    ("ul", "Ul"), ("ol", "Ol"), ("li", "Li"), ("hr", "Hr"), ("pre", "Pre"),
 ];
 
 const PROPERTIES: &[&str] = &[

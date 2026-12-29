@@ -23,7 +23,7 @@ Topics with their own page:
 
 ## Tags
 
-- Boxes: `div p h1 h2 h3 h4 h5 h6 section header footer main nav article aside form`
+- Boxes: `div p h1 h2 h3 h4 h5 h6 ul ol li hr pre section header footer main nav article aside form`
 - Within a line of text: `span strong b em i small code label br`
 - Controls: `button input textarea`
 - Images: `img` and `svg`
@@ -34,9 +34,12 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
 | Used on | What there is |
 |---|---|
-| All tags | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
-| `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
+| All tags | `id`, `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| `label` | `htmlFor` (links to a control's `id`) |
+| `input` | `type` (text, search, email, url, tel, password, checkbox, radio, range), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `autoFocus` |
 | Checkboxes | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| Radio buttons | `name`, `value`, `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
+| Range sliders | `min`, `max`, `step`, `value`, `defaultValue`, `onChange`, `disabled`, `autoFocus` |
 | `textarea` | The same as `input`, and `rows` |
 | `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` (see [custom title bars](WINDOW.md)) |
 | `form` | `onSubmit` |
@@ -115,4 +118,3 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **`localStorage` and `fetch`** do not exist. Use `saveData` and `fetchJson`. WebSocket, streaming, cookies and reading the contents of an error response are not available yet.
 - **The user's files** can be opened one at a time, and only text and images. Picking several files, whole folders or other kinds of files does not work yet.
 - **Single-line fields** get slow when the text is longer than about 10 KB. For long text use `textarea`, which was still fast with 1 MB in a test.
-- **`<label>`** has to contain its field. `htmlFor` does not work yet.
