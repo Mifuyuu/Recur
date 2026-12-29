@@ -29,7 +29,7 @@ export default function App() {
       onError: (e) => {
         setState("idle");
         setPercent(0);
-        setResult(e.message);
+        setResult(e.code === "cancelled" ? "ยกเลิกแล้ว" : e.message);
       },
     });
     setTask(started);

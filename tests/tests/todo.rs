@@ -193,7 +193,7 @@ fn when_nothing_can_be_read_nothing_is_overwritten() {
     std::fs::create_dir_all(file(&d, "")).unwrap();
     std::fs::write(file(&d, "todos.json"), "{\"todos\":[{\"id\":1,").unwrap();
     let mut s = open_in(&todo::APP, &d);
-    expect(&s, &["เปิดรายการที่บันทึกไว้ไม่ได้: ไฟล์เสีย เปิดไม่ได้"]);
+    expect(&s, &["เปิดรายการที่บันทึกไว้ไม่ได้: The file is damaged and cannot be opened"]);
     add(&mut s, "ห้ามเขียนทับ");
     s.wait_native(5000);
     assert_eq!(std::fs::read_to_string(file(&d, "todos.json")).unwrap(), "{\"todos\":[{\"id\":1,");
@@ -206,7 +206,7 @@ fn when_nothing_can_be_read_nothing_is_overwritten() {
     drop(s);
     // Data of another version of the app is not thrown away either.
     std::fs::write(file(&d, "todos.json"), "{\"todos\":[{\"id\":\"x\"}],\"nextId\":1}").unwrap();
-    expect(&open_in(&todo::APP, &d), &["เปิดรายการที่บันทึกไว้ไม่ได้: ข้อมูลในไฟล์ไม่ตรงกับแบบที่แอปรุ่นนี้รู้จัก"]);
+    expect(&open_in(&todo::APP, &d), &["เปิดรายการที่บันทึกไว้ไม่ได้: The data in the file does not match what this version of the app expects"]);
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn a_save_that_fails_is_said_and_can_be_tried_again() {
     add(&mut s, "ระหว่าง");
     s.wait_native(5000);
     // Windows calls it a lack of rights.
-    let words = if cfg!(windows) { "ยังไม่ได้บันทึก: ระบบไม่ให้แอปอ่านหรือเขียนตรงนี้" } else { "ยังไม่ได้บันทึก: อ่านหรือเขียนไฟล์ไม่ได้" };
+    let words = if cfg!(windows) { "ยังไม่ได้บันทึก: The system does not let the app read or write here" } else { "ยังไม่ได้บันทึก: The file could not be read or written" };
     expect(&s, &[words, "ระหว่าง"]);
     assert!(std::fs::read_to_string(file(&d, "todos.json")).unwrap().contains("ก่อน"), "the old file is whole");
     std::fs::remove_dir(file(&d, "todos.json.recur-tmp")).unwrap();
@@ -240,7 +240,7 @@ fn two_windows_do_not_undo_each_other() {
     expect(&b, &["แอปนี้เปิดอยู่อีกหน้าต่างหนึ่ง สิ่งที่แก้ในหน้าต่างนี้จะไม่ถูกบันทึก", "จากหน้าต่างแรก"]);
     add(&mut b, "จากหน้าต่างที่สอง");
     b.wait_native(5000);
-    expect(&b, &["ยังไม่ได้บันทึก: แอปนี้เปิดอยู่อีกหน้าต่างหนึ่ง หน้าต่างนี้จึงบันทึกไม่ได้"]);
+    expect(&b, &["ยังไม่ได้บันทึก: This app is open in another window, so this window cannot save"]);
     add(&mut a, "ต่อ");
     a.close();
     let t = std::fs::read_to_string(file(&d, "todos.json")).unwrap();
@@ -250,5 +250,5 @@ fn two_windows_do_not_undo_each_other() {
 #[test]
 fn a_todo_app_without_rights_says_so() {
     let bare = recur_runtime::App { permissions: &[], ..todo::APP };
-    expect(&open(&bare), &["เปิดรายการที่บันทึกไว้ไม่ได้: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้"]);
+    expect(&open(&bare), &["เปิดรายการที่บันทึกไว้ไม่ได้: This app does not have permission to do this"]);
 }

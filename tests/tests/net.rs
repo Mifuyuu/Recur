@@ -52,22 +52,22 @@ fn an_app_asks_and_shows() {
 fn what_goes_wrong_can_be_shown() {
     let server = server();
     let mut s = open_routed(&net::APP, &[(API, &server.at)]);
-    assert_eq!(after(&mut s, "one"), "http 404: เซิร์ฟเวอร์ตอบว่าทำให้ไม่ได้");
+    assert_eq!(after(&mut s, "one"), "http 404: The server could not do what was asked");
     at(&mut s, "bad");
-    assert_eq!(after(&mut s, "one"), "mismatch 0: ข้อมูลที่ได้มาไม่ตรงกับแบบที่แอปรุ่นนี้รู้จัก");
+    assert_eq!(after(&mut s, "one"), "mismatch 0: The data does not match what this version of the app expects");
     at(&mut s, "cut");
-    assert_eq!(after(&mut s, "one"), "bad_answer 0: อ่านคำตอบจากเซิร์ฟเวอร์ไม่ได้");
+    assert_eq!(after(&mut s, "one"), "bad_answer 0: The server's answer could not be read");
     at(&mut s, "ก");
-    assert_eq!(after(&mut s, "send"), "bad_header 0: หัวข้อมูลของคำขอใช้ไม่ได้");
-    assert_eq!(after(&mut s, "impatient"), "timeout 0: เซิร์ฟเวอร์ไม่ตอบในเวลาที่กำหนด");
+    assert_eq!(after(&mut s, "send"), "bad_header 0: The headers of the request cannot be used");
+    assert_eq!(after(&mut s, "impatient"), "timeout 0: The server did not answer in time");
     // Whatever somebody types, only declared places are asked.
-    let no = "denied 0: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้";
+    let no = "denied 0: This app does not have permission to do this";
     for to in ["https://example.com", "https://api.example.com.evil.example/", "http://api.example.com/", "https://api.example.com:444/"] {
         at(&mut s, to);
         assert_eq!(after(&mut s, "anywhere"), no, "{to}");
     }
     at(&mut s, "https://api.example.com@evil.example/");
-    assert_eq!(after(&mut s, "anywhere"), "bad_address 0: ที่อยู่เว็บนี้ใช้ไม่ได้");
+    assert_eq!(after(&mut s, "anywhere"), "bad_address 0: This web address cannot be used");
     at(&mut s, "https://api.example.com/");
     assert_eq!(after(&mut s, "anywhere"), "hello");
 }
@@ -88,7 +88,7 @@ fn a_slow_server_does_not_hold_the_window_and_can_be_cancelled() {
     let start = Instant::now();
     s.click("cancel");
     assert!(s.wait_native(1000));
-    assert_eq!(log(&s), "cancelled 0: ยกเลิกแล้ว");
+    assert_eq!(log(&s), "cancelled 0: Cancelled");
     assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
 }
 
@@ -100,7 +100,7 @@ fn without_the_right_nothing_leaves() {
     let mut s = open_routed(&bare, &[(API, &server.at)]);
     assert!(s.text().contains("first:denied"));
     for b in ["items", "one", "send", "put", "slow"] {
-        assert_eq!(after(&mut s, b), "denied 0: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้", "{b}");
+        assert_eq!(after(&mut s, b), "denied 0: This app does not have permission to do this", "{b}");
     }
     assert_eq!(server.count(), 0);
 }

@@ -59,7 +59,7 @@ A complete app that does this is `examples/journal`.
 | No overflow when maximized, and the top right corner closes the window | Yes | Yes |
 | Screens at 150%, and moving between screens with different scales | The checker passed in Wine, and a user ticked off dragging between screens. The checker on real Windows ran at 100% | Yes |
 | Window shadow and rounded corners | Yes, from the system itself | No. Draw your own border if you want one |
-| Button names for screen readers | Built in, but in Thai. Set your own with `aria-label` | The same |
+| Button names for screen readers | Built in: Minimize, Maximize, Restore, Close. Set your own with `aria-label` | The same |
 
 "Yes" for Windows comes from one real Windows 11 24H2 computer, with 18 automated checks and 8 checks by hand. Nobody has confirmed reading the button names with Narrator, or Alt+F4.
 

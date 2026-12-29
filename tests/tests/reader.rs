@@ -300,10 +300,10 @@ fn icons_are_read_only_when_they_have_a_name() {
 fn buttons_of_the_window_have_names() {
     let mut s = open(&topbar::APP);
     let names = |s: &mut Session| tree(s).nodes.iter().filter(|n| n.1.role() == Role::Button).filter_map(|n| n.1.label().map(String::from)).collect::<Vec<_>>();
-    assert_eq!(names(&mut s), ["over", "ย่อหน้าต่าง", "ขยายหน้าต่าง", "ปิดหน้าต่าง", "stay", "a", "b", "c", "leave", "ขยายหน้าต่าง"]);
+    assert_eq!(names(&mut s), ["over", "Minimize", "Maximize", "Close", "stay", "a", "b", "c", "leave", "Maximize"]);
     s.set_window(true, true);
-    assert_eq!(names(&mut s)[2], "คืนขนาดหน้าต่าง");
-    let id = by_name(&tree(&mut s), "ย่อหน้าต่าง");
+    assert_eq!(names(&mut s)[2], "Restore");
+    let id = by_name(&tree(&mut s), "Minimize");
     ask(&mut s, Action::Click, id, None);
     assert_eq!(s.take_asks(), [recur_runtime::bar::Ask::Minimize]);
 }

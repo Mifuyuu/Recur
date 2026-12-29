@@ -121,7 +121,7 @@ Add a few expenses, close the window, and open the app again with `recur dev exp
 - **`change`** updates the list and saves it in one place, so both adding and removing always save.
 - **`problem`** shows a message when saving fails, for example because the disk is full. Otherwise people would think their data was saved.
 
-[`e.code`](../reference/errors.md#error-codes) says what went wrong. There is also an `e.message` that is ready to show, but it is in Thai.
+[`e.code`](../reference/errors.md#error-codes) says what went wrong. There is also an `e.message` that is ready to show, in English.
 
 `recur dev` keeps its data apart from the built app, so you can experiment without touching real data.
 

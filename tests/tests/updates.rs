@@ -52,8 +52,8 @@ fn finds_what_the_maker_signed() {
 fn takes_nothing_from_anyone_else() {
     let (mut s, say, _server) = start();
     let put = |b: String| *say.lock().unwrap() = b.into_bytes();
-    let stranger = "bad_signature: ไฟล์อัปเดตนี้ไม่ได้มาจากผู้ทำแอป จึงไม่ติดตั้ง";
-    let bad = "bad_update: ไฟล์อัปเดตเสีย หรือไม่ใช่ของแอปนี้ จึงไม่ติดตั้ง";
+    let stranger = "bad_signature: This update is not from the maker of the app, so it was not installed";
+    let bad = "bad_update: The update is damaged or belongs to another app, so it was not installed";
     put(update::write(&offer("9.0"), &[[7; 32]]));
     assert_eq!(after(&mut s, "check"), stranger);
     put(update::write(&offer("1.10.0"), &[KEY]).replace("1.10.0", "9.10.0"));
@@ -63,17 +63,17 @@ fn takes_nothing_from_anyone_else() {
     put("<html>hello</html>".into());
     assert_eq!(after(&mut s, "check"), bad);
     put("x".repeat(100_000));
-    assert_eq!(after(&mut s, "check"), "too_large: ข้อมูลใหญ่เกินเพดานที่แอปตั้งไว้");
+    assert_eq!(after(&mut s, "check"), "too_large: The data is larger than this app allows");
     put("404".into());
-    assert_eq!(after(&mut s, "check"), "http: เซิร์ฟเวอร์ตอบว่าทำให้ไม่ได้");
+    assert_eq!(after(&mut s, "check"), "http: The server could not do what was asked");
     put("away".into());
-    assert_eq!(after(&mut s, "check"), "redirected: เซิร์ฟเวอร์ส่งต่อไปยังที่อยู่ที่แอปไม่ได้ประกาศไว้");
+    assert_eq!(after(&mut s, "check"), "redirected: The server redirected to an address that the app did not declare");
 }
 
 #[test]
 fn only_an_installed_app_replaces_itself() {
     let (mut s, say, server) = start();
     *say.lock().unwrap() = update::write(&offer("9.0"), &[KEY]).into_bytes();
-    assert_eq!(after(&mut s, "install"), "not_installed: แอปตัวนี้ไม่ได้ติดตั้งด้วยตัวติดตั้ง จึงอัปเดตเองไม่ได้");
+    assert_eq!(after(&mut s, "install"), "not_installed: This app was not installed with its installer, so it cannot update itself");
     assert_eq!(server.count(), 0);
 }

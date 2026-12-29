@@ -1115,7 +1115,7 @@ fn net_loop(shared: &Arc<Shared>) {
                     Some(p) => match p.run(&text) {
                         Ok(v) => Ok(Answer::Fetched(Ok(v), reply)),
                         Err(crate::Bad::Syntax) => Err(Failure::known("bad_answer").detail("not JSON")),
-                        Err(crate::Bad::Shape(at)) => Err(Failure { message: "ข้อมูลที่ได้มาไม่ตรงกับแบบที่แอปรุ่นนี้รู้จัก".into(), ..Failure::known("mismatch").detail(at) }),
+                        Err(crate::Bad::Shape(at)) => Err(Failure { message: "The data does not match what this version of the app expects".into(), ..Failure::known("mismatch").detail(at) }),
                     },
                 }),
                 #[cfg(feature = "pictures")]

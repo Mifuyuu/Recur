@@ -35,11 +35,11 @@ fn keeps_pictures_and_finds_a_new_version() {
     s.engine().set_chooser(Box::new(move |_| Some(q.clone())));
     s.click("เพิ่มรูปจากเครื่อง");
     assert!(s.wait_native(10_000));
-    assert!(s.text().contains("เปิดรูปไม่ได้: ไม่พบไฟล์นี้"), "{}", s.text());
+    assert!(s.text().contains("เปิดรูปไม่ได้: The file was not found"), "{}", s.text());
     // This maker's key is not the one that the example knows.
     s.click("ตรวจหารุ่นใหม่");
     assert!(s.wait_native(10_000));
-    assert!(s.text().contains("ตรวจไม่ได้: ไฟล์อัปเดตนี้ไม่ได้มาจากผู้ทำแอป"), "{}", s.text());
+    assert!(s.text().contains("ตรวจไม่ได้: This update is not from the maker of the app"), "{}", s.text());
     s.close();
     drop(s);
 

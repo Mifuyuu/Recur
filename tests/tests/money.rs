@@ -89,5 +89,5 @@ fn slow_and_wrong_answers() {
     slow.store(false, Ordering::SeqCst);
     s.click("อัปเดต");
     settle(&mut s);
-    assert!(has(&s, "ข้อมูลที่ได้มาไม่ตรงกับแบบที่แอปรุ่นนี้รู้จัก"), "{}", s.text());
+    assert!(has(&s, "The data does not match what this version of the app expects"), "{}", s.text());
 }

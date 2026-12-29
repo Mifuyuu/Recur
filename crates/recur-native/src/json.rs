@@ -136,14 +136,14 @@ impl<'a> Reader<'a> {
     pub fn shape<T>(&mut self, want: &str) -> Result<T, Bad> {
         match self.peek() {
             None => Err(Bad::Syntax),
-            _ => Err(Bad::Shape(format!("{} ต้องเป็น {want}", self.place()))),
+            _ => Err(Bad::Shape(format!("{} must be {want}", self.place()))),
         }
     }
     pub fn missing<T>(&mut self, field: &str) -> Result<T, Bad> {
-        Err(Bad::Shape(format!("{} ขาด {field}", self.place())))
+        Err(Bad::Shape(format!("{} is missing {field}", self.place())))
     }
     fn place(&self) -> String {
-        if self.path.is_empty() { "ข้อมูลทั้งก้อน".into() } else { self.path.concat().trim_start_matches('.').into() }
+        if self.path.is_empty() { "the whole data".into() } else { self.path.concat().trim_start_matches('.').into() }
     }
     fn down(&mut self) -> Result<(), Bad> {
         self.depth += 1;
@@ -188,7 +188,7 @@ impl<'a> Reader<'a> {
 
     pub fn list(&mut self, mut each: impl FnMut(&mut Self) -> Result<(), Bad>) -> Result<(), Bad> {
         if self.peek() != Some(b'[') {
-            return self.shape("รายการ [ ]");
+            return self.shape("a list [ ]");
         }
         self.at += 1;
         self.down()?;
@@ -425,7 +425,7 @@ mod tests {
         for other in ["{}", "\"a\"", "[true]", "[1,\"2\"]", "null"] {
             assert!(matches!(from_text::<Vec<f64>>(other), Err(Bad::Shape(_))), "{other}");
         }
-        assert_eq!(from_text::<Vec<f64>>("[1,2,\"x\"]"), Err(Bad::Shape("[2] ต้องเป็น number".into())));
+        assert_eq!(from_text::<Vec<f64>>("[1,2,\"x\"]"), Err(Bad::Shape("[2] must be number".into())));
         // Wrong at the start and cut off at the end.
         assert_eq!(from_text::<Vec<f64>>("[\"x\", 1"), Err(Bad::Syntax));
     }

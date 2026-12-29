@@ -107,17 +107,17 @@ fn every_kind_is_shown_at_its_size() {
 fn what_cannot_be_shown_is_told() {
     let server = server();
     let mut s = start(&server);
-    let no = "not_image: เปิดรูปนี้ไม่ได้ ใช้ได้เฉพาะรูป JPEG, PNG และ WebP;";
+    let no = "not_image: This image cannot be opened. Only JPEG, PNG and WebP images work;";
     for (f, want) in [
-        ("a.gif", no), ("text", no), ("nothing", "http: เซิร์ฟเวอร์ตอบว่าทำให้ไม่ได้;"), ("huge", "too_large: ข้อมูลใหญ่เกินเพดานที่แอปตั้งไว้;"), ("bomb.png", "too_large: ข้อมูลใหญ่เกินเพดานที่แอปตั้งไว้;"),
-        ("away", "redirected: เซิร์ฟเวอร์ส่งต่อไปยังที่อยู่ที่แอปไม่ได้ประกาศไว้;"), ("moved", "loaded;"),
+        ("a.gif", no), ("text", no), ("nothing", "http: The server could not do what was asked;"), ("huge", "too_large: The data is larger than this app allows;"), ("bomb.png", "too_large: The data is larger than this app allows;"),
+        ("away", "redirected: The server redirected to an address that the app did not declare;"), ("moved", "loaded;"),
     ] {
         assert_eq!(show(&mut s, &format!("{IMG}/{f}")), want, "{f}");
     }
     for (src, want) in [
-        ("https://evil.example/a.png", "denied: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้;"), ("http://img.example.com/a.png", "denied: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้;"), ("https://img.example.com@evil.example/a.png", "bad_address: ที่อยู่เว็บนี้ใช้ไม่ได้;"),
-        ("picked:1", "no_file: ยังไม่ได้เลือกไฟล์;"), ("app:../../secret.png", "bad_name: ใช้ชื่อไฟล์นี้ไม่ได้;"), ("app:none.png", "not_found: ไม่พบไฟล์นี้;"), ("file:///etc/passwd", "not_found: ไม่พบไฟล์นี้;"),
-        ("/etc/passwd", "not_found: ไม่พบไฟล์นี้;"),
+        ("https://evil.example/a.png", "denied: This app does not have permission to do this;"), ("http://img.example.com/a.png", "denied: This app does not have permission to do this;"), ("https://img.example.com@evil.example/a.png", "bad_address: This web address cannot be used;"),
+        ("picked:1", "no_file: No file has been chosen yet;"), ("app:../../secret.png", "bad_name: This file name cannot be used;"), ("app:none.png", "not_found: The file was not found;"), ("file:///etc/passwd", "not_found: The file was not found;"),
+        ("/etc/passwd", "not_found: The file was not found;"),
     ] {
         assert_eq!(show(&mut s, src), want, "{src}");
     }
@@ -176,7 +176,7 @@ fn a_chosen_picture_can_be_kept() {
     s.click("clear");
     s.click("delete");
     ready(&mut s);
-    assert_eq!(log(&s), "deleted;not_found: ไม่พบไฟล์นี้;");
+    assert_eq!(log(&s), "deleted;not_found: The file was not found;");
     s.click("clear");
     show(&mut s, &format!("{IMG}/text"));
     s.click("clear");
@@ -284,14 +284,14 @@ fn a_chosen_file_is_the_one_that_was_chosen() {
         std::os::unix::fs::symlink(&other, &p).unwrap();
         let _ = colour(&mut s, (0.5, 0.5));
         s.tick(1.0);
-        assert!(log(&s).ends_with("not_image: เปิดรูปนี้ไม่ได้ ใช้ได้เฉพาะรูป JPEG, PNG และ WebP;"), "{}", log(&s));
+        assert!(log(&s).ends_with("not_image: This image cannot be opened. Only JPEG, PNG and WebP images work;"), "{}", log(&s));
     }
     // Closing the window for choosing is told apart.
     s.engine().set_chooser(Box::new(|_| None));
     s.click("clear");
     s.click("open");
     ready(&mut s);
-    assert_eq!(log(&s), "cancelled: ยกเลิกแล้ว;");
+    assert_eq!(log(&s), "cancelled: Cancelled;");
 }
 
 #[test]

@@ -59,7 +59,7 @@ fn files_can_be_waited_for() {
     let mut now = 0.0;
     assert!(s.text().contains("still หนึ่ง"), "{}", s.text());
     assert_eq!(log(&s), "loaded|");
-    assert_eq!(after(&mut s, "files", &mut now), "คำ|a.txt,items.json|not_found ไม่พบไฟล์นี้ 0|");
+    assert_eq!(after(&mut s, "files", &mut now), "คำ|a.txt,items.json|not_found The file was not found 0|");
 }
 
 #[test]

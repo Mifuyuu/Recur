@@ -2,7 +2,7 @@
 
 ## Error codes
 
-`onError` gets a `CommandError` with a `code` for your code to check, and a `message` you can show. **The `message` is in Thai**, so in an app in another language, write your own text for each `code`.
+`onError` gets a `CommandError` with a `code` for your code to check, and a `message` you can show. The `message` is in English, so in an app in another language, write your own text for each `code`.
 
 | `code` | Meaning |
 |---|---|
@@ -71,6 +71,6 @@ There is no limit yet on the number of files or the total space an app uses.
 - It is in the app's `logs` folder, takes up to about 512 KB, and exists only for apps with an `id`.
 - It records refused permissions, failed reads and writes, and `console.log`, `warn` and `error`.
 - It does not record file names, contents or folder locations.
-- In `console.log`, words written in your code appear as they are. Other text becomes `[ซ่อน 10 ตัวอักษร]` ("10 characters hidden"), and numbers of a million or more are hidden, because they may be phone or card numbers.
+- In `console.log`, words written in your code appear as they are. Other text becomes `[10 characters hidden]`, and numbers of a million or more are hidden, because they may be phone or card numbers.
 - In the terminal during development, you see the full text.
 - Recur does not filter what Rust code in `native/` logs by itself.

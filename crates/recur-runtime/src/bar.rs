@@ -33,7 +33,7 @@ impl Ask {
 /// What screen readers call these buttons if the app gives them no `aria-label`.
 #[cfg_attr(not(feature = "reader-tree"), allow(dead_code))]
 pub(crate) fn name(n: u8, maximized: bool) -> Option<&'static str> {
-    Some(match n { MINIMIZE => "ย่อหน้าต่าง", MAXIMIZE if maximized => "คืนขนาดหน้าต่าง", MAXIMIZE => "ขยายหน้าต่าง", CLOSE => "ปิดหน้าต่าง", _ => return None })
+    Some(match n { MINIMIZE => "Minimize", MAXIMIZE if maximized => "Restore", MAXIMIZE => "Maximize", CLOSE => "Close", _ => return None })
 }
 
 impl Ui {

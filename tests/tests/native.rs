@@ -22,20 +22,20 @@ fn name(s: &mut Session, n: &str) {
 #[test]
 fn text_files() {
     let mut s = open(&native::APP);
-    assert_eq!(after(&mut s, "read"), "not_found: ไม่พบไฟล์นี้");
+    assert_eq!(after(&mut s, "read"), "not_found: The file was not found");
     assert_eq!(after(&mut s, "write"), "written");
     assert_eq!(after(&mut s, "read"), "read words for a.txt false");
     name(&mut s, "โฟลเดอร์/ข.txt");
     assert_eq!(after(&mut s, "write"), "written");
     assert_eq!(after(&mut s, "list"), "files a.txt,โฟลเดอร์/ข.txt");
     assert_eq!(after(&mut s, "delete"), "deleted");
-    assert_eq!(after(&mut s, "delete"), "not_found: ไม่พบไฟล์นี้");
+    assert_eq!(after(&mut s, "delete"), "not_found: The file was not found");
     assert_eq!(after(&mut s, "list"), "files a.txt");
     // Names typed by whoever uses the app get no further than the app's folder.
     for n in ["../../secret", "/etc/passwd", "C:\\x", "NUL", "a:b"] {
         name(&mut s, n);
         for b in ["read", "write", "delete"] {
-            assert_eq!(after(&mut s, b), "bad_name: ใช้ชื่อไฟล์นี้ไม่ได้", "{b} {n}");
+            assert_eq!(after(&mut s, b), "bad_name: This file name cannot be used", "{b} {n}");
         }
     }
 }
@@ -72,7 +72,7 @@ fn native_commands_take_and_give_typed_values() {
     assert_eq!(after(&mut s, "echo"), format!("{t} and {t}"));
     assert_eq!(after(&mut s, "nothing"), "nothing done");
     assert_eq!(after(&mut s, "error"), "no_luck: ไม่สำเร็จ: ปกติ");
-    assert_eq!(after(&mut s, "panic"), "crashed: งานนี้หยุดกลางคัน เพราะโค้ดของงานผิดพลาด");
+    assert_eq!(after(&mut s, "panic"), "crashed: This task stopped because of an error in its code");
     assert_eq!(after(&mut s, "count"), "sent 1000");
     assert!(s.text().contains("events 1000 sum 500500"), "{}", s.text());
 }
@@ -88,12 +88,12 @@ fn after_cancelling_there_is_one_answer_and_no_more_events() {
     let before = s.text().lines().skip_while(|l| !l.starts_with("events")).take(4).collect::<Vec<_>>().join(" ");
     assert!(s.wait_native(5000));
     assert_eq!(s.text().lines().skip_while(|l| !l.starts_with("events")).take(4).collect::<Vec<_>>().join(" "), before);
-    assert!(s.text().contains("cancelled: ยกเลิกแล้ว |"), "{}", s.text());
+    assert!(s.text().contains("cancelled: Cancelled |"), "{}", s.text());
     s.click("clear");
     // A command that does not listen runs on, but its result is not taken for an answer.
     s.click("deaf");
     std::thread::sleep(std::time::Duration::from_millis(30));
-    assert_eq!(after(&mut s, "cancel"), "cancelled: ยกเลิกแล้ว");
+    assert_eq!(after(&mut s, "cancel"), "cancelled: Cancelled");
     assert_eq!(after(&mut s, "cancel"), "", "cancelling something finished does nothing");
 }
 
@@ -104,7 +104,7 @@ fn without_the_right_every_call_is_refused() {
     let d = folder();
     let bare = App { permissions: &[], ..native::APP };
     let mut s = open_in(&bare, &d);
-    let no = "denied: แอปนี้ไม่ได้รับสิทธิ์ให้ทำสิ่งนี้";
+    let no = "denied: This app does not have permission to do this";
     for b in ["read", "write", "delete", "list", "save tree", "load tree", "echo", "count", "nothing"] {
         assert_eq!(after(&mut s, b), no, "{b}");
     }
@@ -115,7 +115,7 @@ fn without_the_right_every_call_is_refused() {
     assert_eq!(after(&mut s, "write"), no);
     assert_eq!(after(&mut s, "delete"), no);
     assert_eq!(after(&mut s, "echo"), no);
-    assert_eq!(after(&mut s, "read"), "not_found: ไม่พบไฟล์นี้");
+    assert_eq!(after(&mut s, "read"), "not_found: The file was not found");
     assert_eq!(after(&mut s, "nothing"), "nothing done");
 }
 
@@ -143,7 +143,7 @@ fn the_log_file_hides_what_was_typed() {
     after(&mut s, "error");
     s.close();
     let log = std::fs::read_to_string(d.join("recur-test/logs/app.log")).unwrap();
-    assert!(log.contains("info ชื่อ [ซ่อน 10 ตัวอักษร] 42 [ซ่อน 13 ตัวอักษร] true จบ"), "{log}");
+    assert!(log.contains("info ชื่อ [10 characters hidden] 42 [13 characters hidden] true จบ"), "{log}");
     assert!(log.contains("boom failed: no_luck") && !log.contains("ปกติ") && !log.contains("สมชาย"), "{log}");
 }
 

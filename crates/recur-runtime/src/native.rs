@@ -124,7 +124,7 @@ pub enum LogPart {
 }
 
 fn hidden(t: &str) -> String {
-    format!("[ซ่อน {} ตัวอักษร]", t.chars().count())
+    format!("[{} characters hidden]", t.chars().count())
 }
 
 impl Store {
@@ -301,7 +301,7 @@ impl Store {
                     }
                     Note::End(r) => {
                         let Some(w) = self.natives().waiting.remove(&id) else { continue };
-                        let r = if w.cancelled { Err(r.err().filter(|f| f.code == "cancelled").unwrap_or(Failure::new("cancelled", "ยกเลิกแล้ว"))) } else { r };
+                        let r = if w.cancelled { Err(r.err().filter(|f| f.code == "cancelled").unwrap_or(Failure::new("cancelled", "Cancelled"))) } else { r };
                         match (r, w.done, w.fail) {
                             (Ok(a), Some(d), _) => d(self, a),
                             (Ok(_), None, _) => {}
