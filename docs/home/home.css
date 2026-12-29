@@ -38,7 +38,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .brand span { color: var(--quiet); font-size: 14px; }
 header nav { position: static; display: flex; gap: clamp(14px, 2.2vw, 32px); margin: 0; padding: 0; border: 0; background: none; color: inherit; }
 header a { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; }
-header a svg { color: var(--light); }
 .burger { display: none; }
 header a:hover { color: var(--light); }
 section { position: relative; border-top: 1px solid var(--line); }
