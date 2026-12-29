@@ -266,7 +266,9 @@ To run every check, you also need the built example apps in `tests/windows/`, an
 
 ## License
 
-Recur does not have a license yet.
+Recur is available under the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer. You can use it in commercial and closed-source apps.
+
+Every app you build has parts of Recur in it, so include the text of the license you chose when you distribute the app.
 
 ### Third-party components
 

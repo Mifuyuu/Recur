@@ -136,7 +136,7 @@ This was tried on Linux with `osslsigncode` and a certificate made for testing, 
 
 - Installing for all accounts on the computer, or choosing the folder
 - Desktop shortcuts, and opening files with the app by double-clicking them
-- A file with the licenses of the fonts and libraries in the app. Add one yourself before you share the app (they are listed in `README.md`)
+- A file with the licenses of Recur, the fonts and the libraries in the app. Add one yourself before you share the app (they are listed in `README.md`)
 - MSI, MSIX and ARM64 installers
 - Installers for macOS and Linux
 
