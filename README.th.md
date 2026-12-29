@@ -40,7 +40,7 @@ Recur เป็น framework สำหรับสร้างแอปเดส
 
 ## เริ่มใช้งาน
 
-ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป (v0.9 ทดสอบด้วย 1.100.1)
+ต้องมี [Rust](https://rustup.rs) รุ่น 1.97 ขึ้นไป (ทดสอบถึงรุ่น 1.101.0)
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -52,6 +52,8 @@ recur dev my-app
 ```
 
 เปิด `my-app/src/app.css` แก้สี แล้วบันทึก หน้าต่างแอปจะเปลี่ยนตามทันที เมื่อพร้อมแล้วใช้ `recur build my-app` เพื่อสร้างโปรแกรมใน `my-app/dist/`
+
+`recur new` สร้าง `tsconfig.json` และ `recur.d.ts` ให้ด้วย VS Code และ editor อื่นจึงเติมชื่อและขีดเส้นใต้ชนิดที่ผิดได้ โดยไม่ต้องลงแพ็กเกจ npm
 
 - **Linux:** ต้องมี `libxkbcommon-x11` และต้องมี `zenity` หรือ `kdialog` ถ้าแอปเปิดไฟล์ของผู้ใช้
 - **สร้างตัวติดตั้ง Windows จาก Linux:** ต้องมี `gcc-mingw-w64-x86-64` และ `rustup target add x86_64-pc-windows-gnu`
@@ -178,9 +180,13 @@ export default function App() {
 
 ## เอกสาร
 
+**เว็บ: <https://mifuyuu.github.io/Recur/>** มีบทเรียน 5 ตอน พาทำแอปตั้งแต่หน้าต่างว่าง ๆ จนได้ตัวติดตั้ง
+
+เนื้อหาชุดเดียวกันอยู่ใน `docs/` ถ้าจะเปิดเว็บในเครื่อง ให้รัน `npm install` และ `npm run dev` ในโฟลเดอร์นั้น
+
 | เอกสาร | เนื้อหา |
 |---|---|
-| [LANGUAGE.md](docs/LANGUAGE.md) | TSX และ CSS ที่ใช้ได้และยังใช้ไม่ได้ |
+| [LANGUAGE.md](docs/LANGUAGE.md) | TSX ที่ใช้ได้และยังใช้ไม่ได้ พร้อมลิงก์ไปทุกเรื่อง |
 | [WINDOW.md](docs/WINDOW.md) | แถบหัวหน้าต่างที่วาดเอง |
 | [INSTALLER.md](docs/INSTALLER.md) | ตัวติดตั้งและการเซ็นโปรแกรม |
 | [UPDATE.md](docs/UPDATE.md) | การอัปเดตตัวเองและกุญแจ |
@@ -209,6 +215,7 @@ export default function App() {
 ```sh
 cargo test                      # ทั้งหมดที่ไม่ต้องใช้หน้าจอ
 cargo test -p recur-tests --features live   # แอปทดสอบชุดเดียวกัน แต่ทำงานแบบ recur dev
+tests/types.sh                  # ตรวจชนิดสำหรับ editor กับแอปทุกตัว (ต้องมี Node.js)
 tests/dev.sh RECUR              # recur dev กับหน้าต่างจริง (Linux)
 tests/webkit/run.sh             # เทียบตำแหน่งกล่องและภาพกับ WebKit (Linux)
 tests/memory.sh                 # วัดแรมซ้ำ (Linux)
@@ -221,6 +228,8 @@ tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # สร้างชุดลองอัปเดตด้วยมือ กุญแจทำใหม่และทิ้งทุกครั้ง
 tests/screen-reader/memory.sh   # วัดแรมตอนมีโปรแกรมขอข้อมูลอ่านหน้าจอ (Linux)
 ```
+
+ตั้ง GitHub Actions ไว้ให้รัน `cargo test` ทั้งสองบรรทัดและตรวจชนิดบน Windows และ Ubuntu แล้ว (`.github/workflows/test.yml`)
 
 <details>
 <summary>แต่ละส่วนทดสอบอย่างไร</summary>

@@ -1,0 +1,47 @@
+# งานหนักด้วย Rust
+
+งานที่คำนวณนานจนจอค้าง ให้เขียนเป็นคำสั่ง Rust แล้วเรียกจาก TypeScript
+
+เขียนตัวงานด้วย Rust ในไฟล์ `native/mod.rs` ข้าง ๆ `src` แล้วประกาศชนิดใน TypeScript
+
+```ts
+import { command } from "recur";
+
+// ข้อมูลเข้า, ผล, event (ไม่มีก็ได้)
+export const countWords = command<{ text: string }, { words: number }, number>("words.count");
+```
+
+```rust
+use super::commands::*;
+
+pub fn words_count(input: WordsCountInput, job: &Job<WordsCountEvent>) -> Result<WordsCountOutput, Failure> {
+    let mut words = 0;
+    for (i, _) in input.text.split_whitespace().enumerate() {
+        job.check()?;             // หยุดถ้าถูกยกเลิก
+        job.latest(i as f64)?;    // บอกความคืบหน้า
+        words += 1;
+    }
+    Ok(WordsCountOutput { words: words as f64 })
+}
+```
+
+```tsx
+const task = startTask(countWords, { text }, {
+  onEvent: (n) => setProgress(n),
+  onDone: (r) => setWords(r.words),
+  onError: (e) => setProblem(e.message),
+});
+task.cancel();
+```
+
+- สิทธิ์ใน `recur.json` คือ `"command:words.count"` ต้องเขียนชื่อเต็ม ไม่มี `*`
+- Recur สร้างชนิดฝั่ง Rust จากชนิดใน TypeScript ถ้าสองฝั่งไม่ตรงกัน build ไม่ผ่าน
+- เก็บงานไว้ใน state ได้ด้วย `useState<Task>(noTask)`
+- ทุกงานจบด้วย `onDone` หรือ `onError` อย่างใดอย่างหนึ่ง ครั้งเดียว
+- หลัง `cancel()` จะไม่มี event หรือ `onDone` อีก และ `onError` ได้ `cancelled` เมื่องานหยุดจริง
+- งานหยุดได้เมื่อเรียก `job.check()`, `job.send()` หรือ `job.latest()` งานที่ไม่เรียกเลยจะทำต่อจนจบ แต่ผลถูกทิ้ง
+- `job.send(x)` ส่งครบทุกตัวตามลำดับ `job.latest(x)` ส่งเฉพาะตัวล่าสุด เหมาะกับแถบความคืบหน้า
+- ถ้าโค้ด Rust panic งานนั้นได้ `crashed` แอปไม่ปิด
+- `native/mod.rs` ใช้ได้เฉพาะไลบรารีมาตรฐานของ Rust ยังเพิ่ม crate อื่นไม่ได้
+
+**สิทธิ์คุมว่าหน้าจอเรียกคำสั่งไหนได้ ไม่ได้คุมว่าโค้ด Rust ของคุณทำอะไร** โค้ดใน `native/` ทำได้ทุกอย่างที่โปรแกรมทั่วไปทำได้ จึงควรตรวจข้อมูลเข้าเองเสมอ

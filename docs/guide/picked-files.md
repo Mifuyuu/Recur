@@ -1,0 +1,39 @@
+# เปิดและบันทึกไฟล์ที่ผู้ใช้เลือก
+
+แอปไม่เห็นไฟล์ในเครื่อง ผู้ใช้เลือกในหน้าต่างของระบบเอง แล้วแอปได้**เฉพาะไฟล์นั้น**
+
+```json
+{ "permissions": ["dialog:open", "dialog:save"] }
+```
+
+```tsx
+import { noFile, openFile, saveFile, saveFileAs, type PickedFile } from "recur";
+
+const [file, setFile] = useState<PickedFile>(noFile);
+
+openFile({
+  types: [".txt", ".md"],
+  onDone: (file, text) => { setFile(file); setText(text); },
+  onError: (e) => setProblem(e.message),
+});
+
+saveFile(file, text, { onDone: () => setSaved(true), onError: (e) => setProblem(e.message) });
+
+saveFileAs("บันทึก.txt", text, { onDone: (file) => setFile(file), onError: (e) => setProblem(e.message) });
+```
+
+| ฟังก์ชัน | สิทธิ์ | ทำอะไร |
+|---|---|---|
+| `openFile({ types })` | `dialog:open` | ให้เลือกไฟล์ แล้วอ่านข้อความ |
+| `saveFileAs(ชื่อที่แนะนำ, ข้อความ, { types })` | `dialog:save` | ให้เลือกที่เก็บ แล้วเขียน |
+| `saveFile(file, ข้อความ, { overwrite })` | `dialog:save` | เขียนลงไฟล์ที่เลือกไว้แล้ว ไม่ถามซ้ำ |
+
+- `PickedFile` มีแค่ `name` แอปไม่รู้ว่าไฟล์อยู่โฟลเดอร์ไหน และเก็บไว้ใช้หลังปิดแอปไม่ได้
+- แอปที่มีทั้งสองสิทธิ์ เขียนทับไฟล์ที่ผู้ใช้เปิดได้โดยไม่ถามอีก
+- ถ้าผู้ใช้กดยกเลิก `onError` ได้ `cancelled`
+- ถ้าโปรแกรมอื่นแก้ไฟล์หลังจากเปิด `saveFile` ได้ `changed` และยังไม่เขียน จะเขียนทับต้องใส่ `overwrite: true`
+- เปิดได้เฉพาะไฟล์ข้อความ UTF-8 หรือ UTF-16 ไฟล์ไทยเก่าแบบ TIS-620 หรือ Windows-874 ได้ `not_text`
+- บันทึกแล้วรูปแบบเดิมของไฟล์คงอยู่ ทั้งวิธีขึ้นบรรทัดของ Windows และรหัสตัวอักษร
+- เขียนไฟล์ใหม่ให้เสร็จก่อนแล้วสลับเข้าแทน จึงไม่เหลือไฟล์ครึ่ง ๆ แต่**ไม่มีชุดสำรอง** เหมือนไฟล์ในโฟลเดอร์ของแอป
+- หน้าต่างเลือกไฟล์ทำงานเป็นโปรแกรมแยก แรมที่มันใช้จึงคืนทันทีเมื่อปิด
+- บน Linux ต้องมี `zenity` หรือ `kdialog`

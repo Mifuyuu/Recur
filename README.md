@@ -42,7 +42,7 @@ Recur is a framework for building desktop apps. You write the interface in React
 
 ## Getting started
 
-You need [Rust](https://rustup.rs) 1.97 or later (v0.9 was tested with 1.100.1).
+You need [Rust](https://rustup.rs) 1.97 or later (tested up to 1.101.0).
 
 ```sh
 git clone https://github.com/Mifuyuu/Recur.git
@@ -54,6 +54,8 @@ recur dev my-app
 ```
 
 Open `my-app/src/app.css`, change a color and save. The app window updates right away. When you are ready, run `recur build my-app` to create the program in `my-app/dist/`.
+
+`recur new` also writes `tsconfig.json` and `recur.d.ts`, so VS Code and other editors complete names and underline wrong types without any npm package.
 
 - **Linux:** you need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
 - **Building Windows installers on Linux:** you need `gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`.
@@ -180,11 +182,13 @@ Data is stored as plain text and is not encrypted. Other programs running under 
 
 ## Documentation
 
-These documents are in Thai.
+**Website: <https://mifuyuu.github.io/Recur/>** (in Thai) has a five-part tutorial that builds an app from an empty window to an installer.
+
+The same pages are in `docs/`. To see them on your computer, run `npm install` and `npm run dev` in that folder.
 
 | Document | Contents |
 |---|---|
-| [LANGUAGE.md](docs/LANGUAGE.md) | Which TSX and CSS features work and which do not yet |
+| [LANGUAGE.md](docs/LANGUAGE.md) | Which TSX features work and which do not yet, with links to every topic |
 | [WINDOW.md](docs/WINDOW.md) | Custom title bars |
 | [INSTALLER.md](docs/INSTALLER.md) | Installers and code signing |
 | [UPDATE.md](docs/UPDATE.md) | Self-updating and keys |
@@ -213,6 +217,7 @@ These documents are in Thai.
 ```sh
 cargo test                      # everything that does not need a display
 cargo test -p recur-tests --features live   # the same test apps, run the way recur dev runs them
+tests/types.sh                  # checks the editor types against every app (needs Node.js)
 tests/dev.sh RECUR              # recur dev with a real window (Linux)
 tests/webkit/run.sh             # compares box positions and pictures with WebKit (Linux)
 tests/memory.sh                 # measures memory again (Linux)
@@ -225,6 +230,8 @@ tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # builds a set for trying updates by hand, with a new throwaway key each time
 tests/screen-reader/memory.sh   # measures memory while a program requests screen reader data (Linux)
 ```
+
+GitHub Actions is set up to run both `cargo test` lines and the type check on Windows and Ubuntu (`.github/workflows/test.yml`).
 
 <details>
 <summary>How each part is tested</summary>

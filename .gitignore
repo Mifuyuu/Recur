@@ -11,3 +11,7 @@ windows/*
 *.exe
 
 .codegraph/
+
+# เว็บ docs
+docs/node_modules/
+docs/.vitepress/cache/
