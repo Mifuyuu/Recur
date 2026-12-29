@@ -54,6 +54,11 @@ pre { overflow-x: auto; scrollbar-width: thin; }
 /* Bright at the far corner, dark behind the words. */
 .hero .beams { mask-image: radial-gradient(ellipse 75% 95% at 82% 42%, #000 10%, #0009 45%, transparent 78%); }
 .hero > :not(.beams) { position: relative; }
+/* React in the colour everyone knows it by, and the promise in the light of the background. */
+.react { color: #61dafb; text-shadow: 0 0 36px #61dafb66; }
+/* The room around it is for letters that reach outside of their line, such as ไ. */
+.native { display: inline-block; margin: -0.12em; padding: 0.12em; background: linear-gradient(121deg, #4d79ff 0 20%, #b9a5ff 38%, #fff 50%, #7fd4ff 62%, #4d79ff 80%) 100% 0 / 300% 100%; background-clip: text; -webkit-text-fill-color: transparent; animation: shine 9s ease-in-out infinite alternate; }
+@keyframes shine { to { background-position: 0 0; } }
 .says { padding: 56px var(--side) 0; }
 .says p { max-width: 30em; margin-top: 20px; color: #c3cdea; font-size: clamp(18px, 1.5vw, 21px); }
 .go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
@@ -171,6 +176,9 @@ article p { max-width: 34em; margin-top: 10px; }
   .hero { grid-template-columns: 1.08fr 1fr; }
   .says { padding: 48px 0 48px var(--side); }
 }
+@media (forced-colors: active) {
+  .native { background: none; -webkit-text-fill-color: currentcolor; }
+}
 @media (max-width: 1099px) {
   .known { grid-template-columns: 1fr; }
   .known ul { grid-template-columns: repeat(4, 1fr); }
@@ -193,6 +201,7 @@ article p { max-width: 34em; margin-top: 10px; }
 /* Everything stands still, showing how it works: the first line as written, the second as compiled. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; }
+  .native { background-position: 50% 0; }
   .line { margin-bottom: 8px; }
   .line code { grid-area: auto; clip-path: none; }
   .bytes, .swap span + span { display: none; }

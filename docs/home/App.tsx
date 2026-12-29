@@ -73,9 +73,12 @@ export default function App({ thai }: { thai: boolean }) {
           <Beams />
           <div className="says">
             <h1>
-              {t("Write it like React.", "เขียนแบบ React")}
+              {t("Write it like ", "เขียนแบบ ")}
+              <span className="react">React</span>
+              {t(".", "")}
               <br />
-              {t("Ship it without a\u00a0browser.", "ส่งมอบแบบไม่มีเบราว์เซอร์")}
+              {t("Ship it ", "ส่งมอบแบบ")}
+              <span className="native">{t("without a browser.", "ไม่มีเบราว์เซอร์")}</span>
             </h1>
             <p>{t("Recur compiles .tsx and .css into one native desktop program. It opens fast and stays small.", "Recur แปลง .tsx และ .css เป็นโปรแกรมที่เครื่องรันได้เองไฟล์เดียว เปิดเร็วและกินแรมน้อย")}</p>
             <div className="go">
