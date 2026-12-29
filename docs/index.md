@@ -6,97 +6,239 @@ titleTemplate: Write it like React, ship a single desktop program
 ---
 
 <div class="home vp-doc">
-<div class="top"><div class="wide">
+<div class="top blue"><div class="wide">
+<div class="words">
+
+# Write it like React, <br>ship a single desktop program {#top}
+
 <div>
+<div class="lead">
 
-# Write it like React, ship a single desktop program {#top}
+Recur compiles `.tsx` and `.css` into a program that runs on its own. There is no browser inside, so it opens fast and stays small.
 
-Recur compiles `.tsx` and `.css` to a program that runs on its own. There is no browser inside, so apps open fast and use only a few MB of memory.
-
+</div>
 <div class="go">
 
 [Make your first app](start.md) [Coming from React](from-react.md)
 
 </div>
 </div>
-<div class="shot">
+</div>
+<div class="stage">
 
-![A weather app written with Recur, open on Windows 11](./weather.png)
+![A task board made with Recur, in a window on Windows 11](./home/en/board.webp)
+
+![A weather app made with Recur](./home/en/weather.webp)
+
+![A journal made with Recur, in dark mode with its own title bar](./home/en/journal.webp)
 
 </div>
 </div></div>
 
 <div class="part wide">
 
-## Familiar code, a real window
+## From a file to a program
 
-This is a Windows window, made by the code in part 3 of the tutorial. Edit and save, and the window updates while keeping what you typed.
+<div class="steps">
+<div class="step">
+<div>
 
-<div class="pair">
+### Write the screen
+
+Components, props and JSX, the way you already write them. This is the whole form.
 
 ```tsx
-<h1>Spent today: ${total}</h1>
-<form className="add" onSubmit={(e) => { e.preventDefault(); add(); }}>
-  <input placeholder="What did you buy?" value={name}
-    onChange={(e) => setName(e.target.value)} autoFocus />
-  <input placeholder="How much?" value={price}
-    onChange={(e) => setPrice(e.target.value)} />
-  <button disabled={!ready}>Add</button>
+<h1>Spent today</h1>
+<form className="add">
+  <input placeholder="What did you buy?" />
+  <input placeholder="How much?" />
+  <button>Add</button>
 </form>
+```
+
+</div>
+
+![A window with a heading, two fields and an Add button](./home/en/s1.webp)
+
+</div>
+<div class="step">
+<div>
+
+### Give it a memory
+
+`useState`, `useEffect` and `useRef` work as they do in React. The compiler checks every type before the app runs.
+
+```tsx
+const [items, setItems] = useState<Item[]>([]);
+const [name, setName] = useState("");
+
+<input value={name}
+  onChange={(e) => setName(e.target.value)} />
+
 {items.map((item) => (
   <Row key={item.id} item={item}
-    onRemove={() => setItems(items.filter((x) => x.id !== item.id))} />
+    onRemove={() => remove(item.id)} />
 ))}
 ```
 
-![The expense tracker with three expenses and a total of $16](./tutorial/3.png)
+</div>
+
+![The same window with two expenses, a total of $12, and Coffee typed in](./home/en/s2.webp)
+
+</div>
+<div class="step">
+<div>
+
+### Save, and look up
+
+`recur dev` shows an edit about 40 ms after you save it. What was typed stays typed.
+
+```css
+body {
+  background: #f3f6fd; /* [!code --] */
+  color: #101a33; /* [!code --] */
+  background: #10312b; /* [!code ++] */
+  color: #eafaf3; /* [!code ++] */
+}
+.add button {
+  background: #1f4bd8; /* [!code --] */
+  background: #12a37a; /* [!code ++] */
+}
+```
+
+</div>
+
+![The same window in dark green, with the list and the typed text unchanged](./home/en/s3.webp)
+
+</div>
+<div class="step">
+<div>
+
+### Build one file
+
+Send it to someone and it opens. They do not need a browser, a runtime or an installer, though Recur can [make an installer](INSTALLER.md) too.
+
+```sh
+recur build expenses
+```
+
+</div>
+<div class="file">
+<p class="size">2.8 MB</p>
+<p class="name">expenses.exe</p>
+</div>
+</div>
+</div>
+</div>
+
+<div class="part wide">
+
+## The same app, at the same scale
+
+<div class="lead">
+
+Each square is the memory one app uses while idle. Both programs were built from the same `.tsx` and `.css` files. Open them together to see the measured opening times.
+
+</div>
+
+<Compare />
+
+<div class="fine">
+
+Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds. Clicks are nearly even: 28&nbsp;ms against 33&nbsp;ms. See [all the numbers](MEMORY.md#compared-with-tauri-v0-4), or [how it was measured and what Tauri does better](https://github.com/Mifuyuu/Recur/blob/main/compare/README.md) (in Thai).
 
 </div>
 </div>
 
 <div class="part wide">
 
-## How small it is
+## Made for real desktop apps
 
-The same apps, built from the same `.tsx` and `.css` files, compared with Tauri
-
-| | Recur | Tauri |
-|---|---|---|
-| Memory, counter | **3.1 MB** | 71.2 MB |
-| Memory, list of 1,000 rows | **7.6 MB** | 94.4 MB |
-| First picture, counter | **115 ms** | 666 ms |
-| Click to screen change | **28 ms** | 33 ms |
-
-Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds. [The method, the limits and what Tauri does better](https://github.com/Mifuyuu/Recur/blob/main/compare/README.md) (in Thai)
-
-</div>
-
-<div class="part wide">
-
-## Where to start
-
-<div class="ways">
+<div class="list">
 <div>
 
-### You want to try it
+### Your own title bar
 
-The [five-part tutorial](tutorial/1-screen.md) builds an expense tracker, from the first screen to an installer you can send to a friend.
+[Draw it in TSX](WINDOW.md) and keep what Windows does: snapping, resizing and the layout menu.
 
 </div>
 <div>
 
-### You know React
+### 100,000 rows
 
-See [what is the same and what is different](from-react.md) and the [supported language](LANGUAGE.md) before you move code over.
+[`VirtualList`](guide/long-lists.md) creates only the rows near the screen. That list uses 22.2 MB on Windows.
 
 </div>
 <div>
 
-### You plan to rely on it
+### Permissions in one file
 
-Recur has not reached 1.0. Read about [platform support](SUPPORT.md) and [signing the installer](INSTALLER.md#signing-your-program) before you decide.
+An app reaches only the [files](guide/files.md) and [servers](guide/network.md) listed in its `recur.json`. Everything else is refused.
+
+</div>
+<div>
+
+### Saves that hold
+
+Every file is [written whole, then swapped in](guide/files.md#data-is-hard-to-lose), with the version before it kept.
+
+</div>
+<div>
+
+### Dark mode
+
+[Follow the system](guide/dark-mode.md), or let people choose. Fields, scrollbars and menus change too.
+
+</div>
+<div>
+
+### Rust where it counts
+
+Move heavy work to a [Rust command](guide/native.md) and call it from TypeScript, with progress and cancelling.
+
+</div>
+<div>
+
+### Installers
+
+[One setup file](INSTALLER.md) that installs without administrator rights and uninstalls cleanly.
+
+</div>
+<div>
+
+### Signed updates
+
+Apps can [update themselves](UPDATE.md), and refuse anything not signed with your key.
 
 </div>
 </div>
 </div>
+
+<div class="end blue"><div class="wide">
+<div>
+
+## Open your first window
+
+<div class="lead">
+
+You need Rust 1.97 or later. Recur has not reached 1.0: it is tested on [Windows 11 and Ubuntu](SUPPORT.md), does not run on macOS yet, and supports [part of React and CSS](LANGUAGE.md).
+
+</div>
+<div class="go">
+
+[Read the installation guide](start.md) [Follow the tutorial](tutorial/1-screen.md)
+
+</div>
+</div>
+
+```sh
+git clone https://github.com/Mifuyuu/Recur.git
+cd Recur
+cargo install --path crates/recur-cli
+
+recur new my-app
+recur dev my-app
+```
+
+</div></div>
 </div>
