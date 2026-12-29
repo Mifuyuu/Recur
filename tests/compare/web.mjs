@@ -31,7 +31,7 @@ createRoot(document.getElementById('root')).render(<App />);`,
 
 // The same two fonts that Recur has inside.
 for (const f of ['Sarabun-Regular.ttf', 'Sarabun-Bold.ttf']) {
-  fs.copyFileSync(path.join(here, '../crates/recur-runtime/assets', f), path.join(out, f));
+  fs.copyFileSync(path.join(here, '../../crates/recur-runtime/assets', f), path.join(out, f));
 }
 fs.writeFileSync(
   path.join(out, 'index.html'),

@@ -92,7 +92,7 @@ On Linux it has never been tried with a real website, because the computer used 
 |---|---|---|
 | Linux | `cargo test` and the scripts in `tests/` | Everything except what exists only on Windows |
 | Wine | `tests/installer/wine.py` | The installer and the title bar, about 2 minutes |
-| Real Windows | Double-click `windows/recur-check.exe` | Title bar and dark mode (18 checks), images (12), self-updating (20), network (9), live editing (4), installer (22), the memory and CPU of every app, and the CPU of the weather app in v0.8 and v0.9 in turns. About 5 minutes |
+| Real Windows | Double-click `tests/windows/recur-check.exe` | Title bar and dark mode (18 checks), images (12), self-updating (20), network (9), live editing (4), installer (22), the memory and CPU of every app, and the CPU of the weather app in v0.8 and v0.9 in turns. About 5 minutes |
 
 Our rule is to call a system supported only when there is a test suite for it that runs by itself. Someone has to start the Windows checker, but then it runs to the end by itself. The one for v0.9 passed on Windows 11 24H2, with results received on December 26, 2026. For other versions of Windows it has to be run on a computer with that version.
 

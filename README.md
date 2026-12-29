@@ -122,7 +122,7 @@ The same apps, built from the same `.tsx` and `.css` files. Measured with Recur 
 | Processes | **1** / 7 | **1** / 7 | **1** / 7 |
 | Program size (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
 
-Click response is nearly the same, about 5 ms apart. The Tauri programs were built with mingw rather than MSVC, and Tauri's CPU time may include WebView2 starting up. The method, the limits and what Tauri does better are in [compare/README.md](compare/README.md).
+Click response is nearly the same, about 5 ms apart. The Tauri programs were built with mingw rather than MSVC, and Tauri's CPU time may include WebView2 starting up. The method, the limits and what Tauri does better are in [tests/compare/README.md](tests/compare/README.md).
 
 ### Results for v0.9
 
@@ -145,7 +145,7 @@ The full tables, the raw results and what is still inferred rather than measured
 | Other Linux distributions, x64 (X11 or XWayland) | Expected to work, not tested |
 | macOS | Not supported yet |
 
-On Windows, nobody has yet confirmed these by hand: opening and saving text files, scrolling the list of 100,000 people, emoji and Narrator. They are listed in section ค of [windows/README.txt](windows/README.txt). The evidence for each platform is in [docs/SUPPORT.md](docs/SUPPORT.md).
+On Windows, nobody has yet confirmed these by hand: opening and saving text files, scrolling the list of 100,000 people, emoji and Narrator. They are listed in section ค of [tests/windows/README.txt](tests/windows/README.txt). The evidence for each platform is in [docs/SUPPORT.md](docs/SUPPORT.md).
 
 ## Security
 
@@ -208,9 +208,9 @@ The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them 
 | `crates/recur-installer` | The installer and uninstaller that users open |
 | `crates/recur-measure` | The memory meter, the Windows checker and the Tauri comparison |
 | `examples/` | The 12 example apps |
-| `compare/` | The same apps in Tauri, and how they are compared |
 | `tests/` | The test suite |
-| `windows/` | The Windows test checklist, and the place for programs you build yourself (not kept in git) |
+| `tests/compare/` | The same apps in Tauri, and how they are compared |
+| `tests/windows/` | The Windows test checklist, and the place for programs you build yourself (not kept in git) |
 
 ## Testing
 
@@ -254,15 +254,15 @@ GitHub Actions is set up to run both `cargo test` lines and the type check on Wi
 
 ### Checking and measuring memory on Windows
 
-This repository contains no `.exe` files, so you build them yourself. Create the checker and the memory meter with `tests/installer/build.sh windows` on Linux with mingw-w64.
+This repository contains no `.exe` files, so you build them yourself. Create the checker and the memory meter with `tests/installer/build.sh tests/windows` on Linux with mingw-w64.
 
-1. Open the `windows/` folder on Windows.
+1. Open the `tests/windows/` folder on Windows.
 2. Double-click `recur-check.exe` and press Enter.
 3. Wait about 5 minutes. The results are in `results-check.txt`.
 
 To measure memory after using the apps as well, open `recur-measure.exe` instead.
 
-To run every check, you also need the built example apps in `windows/`, and `recur.exe` with a `my-app` folder in `windows/live/`.
+To run every check, you also need the built example apps in `tests/windows/`, and `recur.exe` with a `my-app` folder in `tests/windows/live/`.
 
 ## License
 
@@ -278,6 +278,6 @@ Recur does not have a license yet.
 - The sample web images in the album app come from Lorem Picsum (picsum.photos) and are downloaded only when you click. None of them are included here.
 - Exchange rates in the example app come from Frankfurter, which needs no account and no key.
 - Rust libraries from crates.io use open source licenses (such as MIT, Apache 2.0, MPL 2.0 and Zlib). They are listed in `Cargo.lock`.
-- The Tauri side in `windows/compare` of v0.4 contains React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `compare/LICENSE-WebView2Loader.txt`).
+- The Tauri side in `windows/compare` of v0.4 contains React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `tests/compare/LICENSE-WebView2Loader.txt`).
 
 The full license texts for the fonts and the Thai word list are in `crates/recur-runtime/assets/`.

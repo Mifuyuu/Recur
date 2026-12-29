@@ -120,7 +120,7 @@ export default function App() {
 | จำนวนโปรเซส | **1** / 7 | **1** / 7 | **1** / 7 |
 | ขนาดโปรแกรม (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
 
-เวลาตอบเมื่อกดเกือบเท่ากัน ต่างราว 5 ms โปรแกรม Tauri ในชุดนี้ build ด้วย mingw ไม่ใช่ MSVC และเวลา CPU ของ Tauri อาจรวมช่วงเริ่มต้นของ WebView2 วิธีวัด ข้อจำกัด และเรื่องที่ Tauri ทำได้ดีกว่า อยู่ใน [compare/README.md](compare/README.md)
+เวลาตอบเมื่อกดเกือบเท่ากัน ต่างราว 5 ms โปรแกรม Tauri ในชุดนี้ build ด้วย mingw ไม่ใช่ MSVC และเวลา CPU ของ Tauri อาจรวมช่วงเริ่มต้นของ WebView2 วิธีวัด ข้อจำกัด และเรื่องที่ Tauri ทำได้ดีกว่า อยู่ใน [tests/compare/README.md](tests/compare/README.md)
 
 ### ผลของ v0.9
 
@@ -143,7 +143,7 @@ export default function App() {
 | Linux รุ่นอื่น x64 (X11 หรือ XWayland) | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
 | macOS | ยังไม่รองรับ |
 
-บน Windows ยังไม่มีคนยืนยันด้วยมือเรื่องการเปิดและบันทึกไฟล์ข้อความ การเลื่อนรายชื่อ 100,000 แถว emoji และ Narrator รายการอยู่ใน [windows/README.txt](windows/README.txt) ข้อ ค ส่วนหลักฐานของแต่ละระบบอยู่ใน [docs/th/SUPPORT.md](docs/th/SUPPORT.md)
+บน Windows ยังไม่มีคนยืนยันด้วยมือเรื่องการเปิดและบันทึกไฟล์ข้อความ การเลื่อนรายชื่อ 100,000 แถว emoji และ Narrator รายการอยู่ใน [tests/windows/README.txt](tests/windows/README.txt) ข้อ ค ส่วนหลักฐานของแต่ละระบบอยู่ใน [docs/th/SUPPORT.md](docs/th/SUPPORT.md)
 
 ## ความปลอดภัย
 
@@ -206,9 +206,9 @@ export default function App() {
 | `crates/recur-installer` | ตัวติดตั้งและตัวถอนที่ผู้ใช้เปิด |
 | `crates/recur-measure` | ตัววัดแรม ตัวตรวจบน Windows และตัวเทียบกับ Tauri |
 | `examples/` | บันทึกประจำวัน, อัลบั้มรูป, แลกเงิน, อากาศ, สมุดบันทึก, รายชื่อ 100,000 แถว, กระดานงาน, จดรายการ, นับจำนวนเฉพาะ, ดูรูป, ตัวนับเลข และรายการ 1,000 แถว |
-| `compare/` | แอปเดียวกันใน Tauri และวิธีเทียบ |
 | `tests/` | ชุดทดสอบ |
-| `windows/` | รายการทดสอบบน Windows และที่วางโปรแกรมที่ build เอง (ไม่เก็บใน git) |
+| `tests/compare/` | แอปเดียวกันใน Tauri และวิธีเทียบ |
+| `tests/windows/` | รายการทดสอบบน Windows และที่วางโปรแกรมที่ build เอง (ไม่เก็บใน git) |
 
 ## ทดสอบ
 
@@ -252,15 +252,15 @@ tests/screen-reader/memory.sh   # วัดแรมตอนมีโปรแ�
 
 ### ตรวจและวัดแรมบน Windows
 
-ใน repo นี้ไม่มีไฟล์ `.exe` ต้อง build เอง ตัวตรวจและตัววัดสร้างด้วย `tests/installer/build.sh windows` บน Linux ที่มี mingw-w64
+ใน repo นี้ไม่มีไฟล์ `.exe` ต้อง build เอง ตัวตรวจและตัววัดสร้างด้วย `tests/installer/build.sh tests/windows` บน Linux ที่มี mingw-w64
 
-1. เปิดโฟลเดอร์ `windows/` บน Windows
+1. เปิดโฟลเดอร์ `tests/windows/` บน Windows
 2. ดับเบิลคลิก `recur-check.exe` แล้วกด Enter
 3. รอราว 5 นาที ผลอยู่ใน `results-check.txt`
 
 ถ้าอยากวัดแรมหลังลองใช้ด้วย ให้เปิด `recur-measure.exe` แทน
 
-ตัวตรวจครบทุกข้อต้องมีแอปตัวอย่างที่ build แล้วใน `windows/` และ `recur.exe` กับโฟลเดอร์ `my-app` ใน `windows/live/` ด้วย
+ตัวตรวจครบทุกข้อต้องมีแอปตัวอย่างที่ build แล้วใน `tests/windows/` และ `recur.exe` กับโฟลเดอร์ `my-app` ใน `tests/windows/live/` ด้วย
 
 ## สัญญาอนุญาต
 
@@ -276,6 +276,6 @@ Recur ยังไม่ได้กำหนดสัญญาอนุญา�
 - รูปตัวอย่างจากเว็บในแอปอัลบั้มมาจาก Lorem Picsum (picsum.photos) โหลดตอนกดเท่านั้น ไม่มีรูปของเขาติดมาในชุดนี้
 - อัตราแลกเปลี่ยนในแอปตัวอย่างมาจาก Frankfurter ซึ่งไม่ต้องสมัครและไม่ต้องมีรหัส
 - ไลบรารี Rust จาก crates.io ใช้สัญญาอนุญาตแบบเปิด (เช่น MIT, Apache 2.0, MPL 2.0, Zlib) รายชื่ออยู่ใน `Cargo.lock`
-- ฝั่ง Tauri ใน `windows/compare` ของ v0.4 มี React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `compare/LICENSE-WebView2Loader.txt`)
+- ฝั่ง Tauri ใน `windows/compare` ของ v0.4 มี React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `tests/compare/LICENSE-WebView2Loader.txt`)
 
 ข้อความเต็มของฟอนต์และคำไทยอยู่ใน `crates/recur-runtime/assets/`

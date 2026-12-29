@@ -74,7 +74,7 @@ The same apps from the same `.tsx` and `.css` files, on one real Windows compute
 - **CPU time during use** may include WebView2 starting up on the Tauri side.
 - **Idle memory** was read about 5 seconds after the first picture, not after a long time.
 - **First picture** leaves out the very first start of each app, so it is not the time right after turning on the computer.
-- The Tauri programs were built with mingw rather than MSVC. The method is in [compare/README.md](https://github.com/Mifuyuu/Recur/blob/main/compare/README.md) (in Thai).
+- The Tauri programs were built with mingw rather than MSVC. The method is in [tests/compare/README.md](https://github.com/Mifuyuu/Recur/blob/main/tests/compare/README.md) (in Thai).
 
 ## Do not read more into it than this
 

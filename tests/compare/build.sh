@@ -12,8 +12,8 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/out/target}"
 mkdir -p "$out/bin"
 for a in "counter 420 460" "list 720 640" "board 960 660"; do
   set -- $a
-  node web.mjs "../examples/$1" "$out/web-$1"
-  title=$(node -p "JSON.parse(require('fs').readFileSync('../examples/$1/recur.json','utf8')).title")
+  node web.mjs "../../examples/$1" "$out/web-$1"
+  title=$(node -p "JSON.parse(require('fs').readFileSync('../../examples/$1/recur.json','utf8')).title")
   # Each program has its own folder for WebView2, like programs of different makers.
   export TAURI_CONFIG="{\"productName\":\"tauri-$1\",\"identifier\":\"dev.recur.compare.$1\",\"build\":{\"frontendDist\":\"$out/web-$1\"},\"app\":{\"windows\":[{\"title\":\"$title\",\"width\":$2,\"height\":$3}]}}"
   cargo build --locked --release --manifest-path tauri/Cargo.toml --features tauri/custom-protocol ${target:+--target "$target"}

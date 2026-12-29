@@ -79,9 +79,9 @@ Windows 10.0.26100 (รุ่น Windows และ CPU ตรงกับเค�
 ต้องมี Rust และ Node
 
 ```sh
-compare/build.sh                          # สำหรับเครื่องนี้ (Linux ต้องมี libwebkit2gtk-4.1-dev)
-compare/build.sh x86_64-pc-windows-gnu    # สำหรับ Windows จาก Linux ที่มี mingw-w64
+tests/compare/build.sh                          # สำหรับเครื่องนี้ (Linux ต้องมี libwebkit2gtk-4.1-dev)
+tests/compare/build.sh x86_64-pc-windows-gnu    # สำหรับ Windows จาก Linux ที่มี mingw-w64
 ```
 
-ผลอยู่ใน `compare/out/bin` ให้คัดลอกไปที่ `windows/compare`
+ผลอยู่ใน `tests/compare/out/bin` ให้คัดลอกไปที่ `tests/windows/compare`
 ถ้า build บน Windows ด้วย MSVC จะได้ไฟล์ `.exe` ที่ไม่ต้องมี `WebView2Loader.dll`

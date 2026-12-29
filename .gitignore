@@ -6,8 +6,8 @@ dist/
 *.key
 
 # โปรแกรมที่ build แล้ว เก็บไว้แค่รายการทดสอบ
-windows/*
-!windows/README.txt
+tests/windows/*
+!tests/windows/README.txt
 *.exe
 
 .codegraph/
