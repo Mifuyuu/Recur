@@ -68,14 +68,17 @@ fn content(ui: &Ui, id: u32, own: bool, out: &mut String) {
         return;
     }
     if n.tag == Tag::Text {
-        return out.push_str(&n.text);
+        if ui.style_of(id).visible {
+            out.push_str(&n.text);
+        }
+        return;
     }
     let block = !ui.in_line(id);
     if block || n.tag == Tag::Br {
         out.push(' ');
     }
     match ui.more_of(id).and_then(|m| m.label.as_ref()) {
-        Some(l) if !own => out.push_str(l),
+        Some(l) if !own && ui.style_of(id).visible => out.push_str(l),
         _ => n.children.iter().for_each(|&c| content(ui, c, false, out)),
     }
     if block {
@@ -242,6 +245,13 @@ impl Tree<'_> {
     fn walk(&mut self, id: u32, kids: &mut Vec<NodeId>) {
         let ui = &*self.ui;
         if ui.is_hidden(id) {
+            return;
+        }
+        if !ui.style_of(id).visible {
+            let children = ui.node(id).children.clone();
+            for c in children {
+                self.walk(c, kids);
+            }
             return;
         }
         let n = ui.node(id);

@@ -21,9 +21,9 @@ const PROPERTIES: &[&str] = &[
     "border-right-color", "border-bottom-color", "border-left-color", "border-top-style", "border-right-style", "border-bottom-style",
     "border-left-style", "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
     "border-bottom-left-radius", "background", "background-color", "background-image", "color", "font-size", "font-weight", "font-family", "line-height",
-    "letter-spacing", "text-align", "white-space", "overflow", "overflow-x", "overflow-y", "box-sizing", "cursor",
+    "letter-spacing", "text-align", "text-transform", "text-overflow", "text-shadow", "white-space", "overflow", "overflow-x", "overflow-y", "box-sizing", "cursor",
     "outline", "outline-width", "outline-style", "outline-color", "outline-offset", "object-fit", "accent-color", "font-style", "text-decoration", "text-decoration-line",
-    "overflow-wrap", "word-wrap", "resize",
+    "overflow-wrap", "word-wrap", "resize", "aspect-ratio", "visibility",
     "position", "top", "right", "bottom", "left", "inset", "z-index", "opacity", "transform", "box-shadow",
     "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-columns", "grid-auto-rows", "grid-auto-flow",
     "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start", "grid-row-end", "grid-area",
@@ -36,11 +36,11 @@ const PROPERTIES: &[&str] = &[
 
 /// Real CSS that Recur does not have yet. Listed so that the message can say so instead of "unknown".
 const LATER: &[&str] = &[
-    "text-shadow", "transform-origin", "rotate", "scale", "translate", "transition-behavior",
-    "grid", "grid-template", "order", "float", "clear", "visibility", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
+    "transform-origin", "rotate", "scale", "translate", "transition-behavior",
+    "grid", "grid-template", "order", "float", "clear", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
     "animation-timeline", "animation-composition", "fill", "stroke", "stroke-width",
-    "font", "text-transform", "text-overflow", "text-indent", "word-break", "vertical-align", "list-style",
-    "content", "filter", "backdrop-filter", "aspect-ratio", "margin-inline", "margin-block",
+    "font", "text-indent", "word-break", "vertical-align", "list-style",
+    "content", "filter", "backdrop-filter", "margin-inline", "margin-block",
     "padding-inline", "padding-block", "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
 ];
 
@@ -667,8 +667,15 @@ impl Css {
 
     /// Whether a rule asks for something that only the usual painter can draw.
     pub fn needs_cpu(&self) -> bool {
-        self.rules.iter().flat_map(|r| &r.decls).any(|d| d.starts_with("Decl::Opacity(0") || d.starts_with("Decl::BoxShadow(&[S") || d.starts_with("Decl::Gradients(&[G"))
-            || self.keys.iter().any(|k| k.contains("Decl::Opacity(0") || k.contains("Decl::BoxShadow(&[S"))
+        let cpu = |d: &str| {
+            d.starts_with("Decl::Opacity(0")
+                || d.starts_with("Decl::BoxShadow(&[S")
+                || d.starts_with("Decl::Gradients(&[G")
+                || d.contains("BorderStyle::Dashed")
+                || d.contains("BorderStyle::Dotted")
+        };
+        self.rules.iter().flat_map(|r| &r.decls).any(|d| cpu(d))
+            || self.keys.iter().any(|k| k.contains("Decl::Opacity(0") || k.contains("Decl::BoxShadow(&[S") || k.contains("BorderStyle::Dashed") || k.contains("BorderStyle::Dotted"))
     }
 
     /// Family names in the order of their numbers; 0 is the built-in font.
@@ -1047,28 +1054,37 @@ const OVERFLOW: &[(&str, &str)] = &[("visible", "Over::Visible"), ("hidden", "Ov
 
 fn border_side(v: &[(V, Pos)], sides: &[usize]) -> Res<Vec<String>> {
     // Leaving a part out resets it, as in CSS.
-    let (mut width, mut solid, mut paint) = (3.0, false, "BorderPaint::Current".to_string());
+    let (mut width, mut style, mut paint) = (3.0, "BorderStyle::None".to_string(), "BorderPaint::Current".to_string());
     for x in v {
         match &x.0 {
-            V::Ident(s) if s == "none" => solid = false,
-            V::Ident(s) if s == "solid" => solid = true,
-            V::Ident(s) if matches!(s.as_str(), "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset" | "hidden") => {
-                return err_hint(x.1, format!("The border style {s} is not supported yet"), "Only solid and none work")
+            V::Ident(s) if matches!(s.as_str(), "none" | "solid" | "dashed" | "dotted") => style = border_style(x)?,
+            V::Ident(s) if matches!(s.as_str(), "double" | "groove" | "ridge" | "inset" | "outset" | "hidden") => {
+                return err_hint(x.1, format!("The border style {s} is not supported yet"), "Available: solid, dashed, dotted and none")
             }
             V::Num(_) | V::Dim(..) => width = pixels(x, false)?,
             _ => paint = border_paint(x)?,
         }
     }
-    Ok(sides.iter().flat_map(|i| [format!("Decl::BorderWidth({i}, {})", f(width)), format!("Decl::BorderSolid({i}, {solid})"), format!("Decl::BorderColor({i}, {paint})")]).collect())
+    Ok(sides.iter().flat_map(|i| [format!("Decl::BorderWidth({i}, {})", f(width)), format!("Decl::BorderStyle({i}, {style})"), format!("Decl::BorderColor({i}, {paint})")]).collect())
 }
 fn border_style(v: &(V, Pos)) -> Res<String> {
-    keyword(v, &[("solid", "true"), ("none", "false")])
+    if let V::Ident(s) = &v.0 {
+        if matches!(s.to_ascii_lowercase().as_str(), "double" | "groove" | "ridge" | "inset" | "outset" | "hidden") {
+            return err_hint(v.1, format!("The border style {s} is not supported yet"), "Available: solid, dashed, dotted and none");
+        }
+    }
+    keyword(v, &[("solid", "BorderStyle::Solid"), ("dashed", "BorderStyle::Dashed"), ("dotted", "BorderStyle::Dotted"), ("none", "BorderStyle::None")])
 }
-fn outline_style(v: &(V, Pos)) -> Res<bool> {
+fn outline_style(v: &(V, Pos)) -> Res<String> {
     match &v.0 {
-        V::Ident(s) if s == "none" => Ok(false),
-        V::Ident(s) if s == "solid" || s == "auto" => Ok(true),
-        x => err_hint(v.1, format!("The line style {} is not supported yet", show(x)), "Only solid and none work"),
+        V::Ident(s) => match s.to_ascii_lowercase().as_str() {
+            "none" => Ok("BorderStyle::None".into()),
+            "solid" | "auto" => Ok("BorderStyle::Solid".into()),
+            "dashed" => Ok("BorderStyle::Dashed".into()),
+            "dotted" => Ok("BorderStyle::Dotted".into()),
+            _ => err_hint(v.1, format!("The line style {s} is not supported yet"), "Available: solid, dashed, dotted and none"),
+        },
+        x => err_hint(v.1, format!("The line style {} is not supported yet", show(x)), "Available: solid, dashed, dotted and none"),
     }
 }
 fn border_width(v: &(V, Pos)) -> Res<String> {
@@ -1234,6 +1250,26 @@ fn shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
     Ok(format!("Shadow {{ inset: {inset}, x: {}, y: {}, blur: {}, spread: {}, color: {paint} }}", g(0), g(1), g(2), g(3)))
 }
 
+fn text_shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
+    let (mut paint, mut n) = ("BorderPaint::Current".to_string(), Vec::new());
+    for x in v {
+        match &x.0 {
+            V::Num(_) | V::Dim(..) | V::Pct(_) => {
+                if n.len() == 2 && pixels(x, true)? < 0.0 {
+                    return err(x.1, "The blur of a shadow cannot be negative");
+                }
+                n.push(pixels(x, true)?);
+            }
+            _ => paint = border_paint(x)?,
+        }
+    }
+    if n.len() < 2 || n.len() > 3 {
+        return err_hint(v.first().map_or(at, |x| x.1), "text-shadow needs 2 or 3 lengths", "Such as 0 2px 4px rgba(0, 0, 0, 0.3)");
+    }
+    let g = |i: usize| f(n.get(i).copied().unwrap_or(0.0));
+    Ok(format!("TextShadow {{ x: {}, y: {}, blur: {}, color: {paint} }}", g(0), g(1), g(2)))
+}
+
 fn transform(v: &[(V, Pos)], at: Pos) -> Res<String> {
     if let [(V::Ident(s), _)] = v {
         if s == "none" {
@@ -1289,7 +1325,7 @@ fn turns(d: &str) -> bool {
 }
 /// The longhand a finished declaration stands for, with its side.
 fn longhand(d: &str) -> String {
-    let sided = ["Margin", "Padding", "Inset", "BorderWidth", "BorderSolid", "BorderColor", "Radius"].iter().any(|s| d.strip_prefix("Decl::").and_then(|d| d.strip_prefix(s)).is_some_and(|d| d.starts_with('(')));
+    let sided = ["Margin", "Padding", "Inset", "BorderWidth", "BorderStyle", "BorderColor", "Radius"].iter().any(|s| d.strip_prefix("Decl::").and_then(|d| d.strip_prefix(s)).is_some_and(|d| d.starts_with('(')));
     d.split(if sided { ',' } else { '(' }).next().unwrap_or(d).to_string()
 }
 
@@ -1880,7 +1916,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "padding" => Ok(four(v, at, |x| length(x, false, false))?.iter().enumerate().map(|(i, l)| format!("Decl::Padding({i}, {l})")).collect()),
         "border" => border_side(v, &[0, 1, 2, 3]),
         "border-width" => Ok(four(v, at, border_width)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderWidth({i}, {l})")).collect()),
-        "border-style" => Ok(four(v, at, border_style)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderSolid({i}, {l})")).collect()),
+        "border-style" => Ok(four(v, at, border_style)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderStyle({i}, {l})")).collect()),
         "border-color" => Ok(four(v, at, border_paint)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderColor({i}, {l})")).collect()),
         "border-radius" => {
             if let Some(x) = v.iter().find(|x| x.0 == V::Slash) {
@@ -1978,23 +2014,38 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         }
         "outline" => {
             // Leaving a part out resets it, as in CSS.
-            let (mut width, mut solid, mut paint) = (3.0, false, "BorderPaint::Current".to_string());
+            let (mut width, mut style, mut paint) = (3.0, "BorderStyle::None".to_string(), "BorderPaint::Current".to_string());
             for x in v {
                 match &x.0 {
                     V::Num(_) | V::Dim(..) => width = pixels(x, false)?,
-                    V::Ident(s) if matches!(s.as_str(), "none" | "solid" | "auto" | "dashed" | "dotted" | "double") => solid = outline_style(x)?,
+                    V::Ident(s) if matches!(s.as_str(), "none" | "solid" | "auto" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset") => style = outline_style(x)?,
                     _ => paint = border_paint(x)?,
                 }
             }
-            Ok(vec![format!("Decl::OutlineWidth({})", f(width)), format!("Decl::OutlineSolid({solid})"), format!("Decl::OutlineColor({paint})")])
+            Ok(vec![format!("Decl::OutlineWidth({})", f(width)), format!("Decl::OutlineStyle({style})"), format!("Decl::OutlineColor({paint})")])
         }
         "outline-width" => single(format!("Decl::OutlineWidth({})", border_width(one(v, at)?)?)),
-        "outline-style" => single(format!("Decl::OutlineSolid({})", outline_style(one(v, at)?)?)),
+        "outline-style" => single(format!("Decl::OutlineStyle({})", outline_style(one(v, at)?)?)),
         "outline-color" => single(format!("Decl::OutlineColor({})", border_paint(one(v, at)?)?)),
         "outline-offset" => single(format!("Decl::OutlineOffset({})", f(pixels(one(v, at)?, true)?))),
         "object-fit" => single(format!("Decl::ObjectFit({})", keyword(one(v, at)?, &[
             ("fill", "Fit::Fill"), ("contain", "Fit::Contain"), ("cover", "Fit::Cover"), ("none", "Fit::None"), ("scale-down", "Fit::ScaleDown"),
         ])?)),
+        "aspect-ratio" => {
+            let positive = |x: &(V, Pos)| match &x.0 {
+                V::Num(n) if *n > 0.0 => Ok(*n),
+                V::Num(_) => err(x.1, "aspect-ratio must be greater than 0"),
+                _ => bad(x, "a ratio, such as 16 / 9, 1.5 or auto"),
+            };
+            match v {
+                [(V::Ident(s), _)] if s.eq_ignore_ascii_case("auto") => single("Decl::AspectRatio(None)".into()),
+                [a] => single(format!("Decl::AspectRatio(Some({}))", f(positive(a)?))),
+                [a, (V::Slash, _), b] => single(format!("Decl::AspectRatio(Some({}))", f(positive(a)? / positive(b)?))),
+                [] => err(at, "There is no value"),
+                [x, ..] => bad(x, "a ratio, such as 16 / 9, 1.5 or auto"),
+            }
+        }
+        "visibility" => single(format!("Decl::Visible({})", keyword(one(v, at)?, &[("visible", "true"), ("hidden", "false")])?)),
         "font-style" => single(format!("Decl::Italic({})", keyword(one(v, at)?, &[("normal", "false"), ("italic", "true"), ("oblique", "true")])?)),
         "text-decoration" | "text-decoration-line" => {
             let mut bits = 0;
@@ -2021,7 +2072,22 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "text-align" => single(format!("Decl::TextAlign({})", keyword(one(v, at)?, &[
             ("left", "TextAlign::Left"), ("center", "TextAlign::Center"), ("right", "TextAlign::Right"), ("start", "TextAlign::Left"), ("end", "TextAlign::Right"),
         ])?)),
-        "white-space" => single(format!("Decl::NoWrap({})", keyword(one(v, at)?, &[("normal", "false"), ("nowrap", "true")])?)),
+        "text-transform" => single(format!("Decl::TextTransform({})", keyword(one(v, at)?, &[
+            ("none", "TextTransform::None"), ("uppercase", "TextTransform::Uppercase"), ("lowercase", "TextTransform::Lowercase"), ("capitalize", "TextTransform::Capitalize"),
+        ])?)),
+        "text-overflow" => single(format!("Decl::Ellipsis({})", keyword(one(v, at)?, &[("clip", "false"), ("ellipsis", "true")])?)),
+        "text-shadow" => {
+            if let [(V::Ident(s), _)] = v {
+                if s.eq_ignore_ascii_case("none") {
+                    return single("Decl::TextShadow(&[])".into());
+                }
+            }
+            let list = v.split(|x| x.0 == V::Comma).map(|p| text_shadow(p, at)).collect::<Res<Vec<_>>>()?;
+            single(format!("Decl::TextShadow(&[{}])", list.join(", ")))
+        }
+        "white-space" => single(format!("Decl::WhiteSpace({})", keyword(one(v, at)?, &[
+            ("normal", "WhiteSpace::Normal"), ("nowrap", "WhiteSpace::NoWrap"), ("pre", "WhiteSpace::Pre"), ("pre-wrap", "WhiteSpace::PreWrap"), ("pre-line", "WhiteSpace::PreLine"),
+        ])?)),
         "overflow" => {
             let (x, y) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, "overflow takes 1 or 2 values") };
             Ok(vec![format!("Decl::OverflowX({})", keyword(x, OVERFLOW)?), format!("Decl::OverflowY({})", keyword(y, OVERFLOW)?)])
@@ -2050,7 +2116,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 return single(format!("Decl::BorderColor({i}, {})", border_paint(one(v, at)?)?));
             }
             if let Some(i) = side_of("border-", "-style") {
-                return single(format!("Decl::BorderSolid({i}, {})", border_style(one(v, at)?)?));
+                return single(format!("Decl::BorderStyle({i}, {})", border_style(one(v, at)?)?));
             }
             if LATER.contains(&name) || name.starts_with('-') {
                 return err(at, format!("{name} is not supported yet"));

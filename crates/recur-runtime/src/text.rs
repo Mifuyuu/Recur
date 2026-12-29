@@ -468,6 +468,53 @@ pub fn collapse(s: &crate::Str) -> crate::Str {
     out.into()
 }
 
+/// Normalises whitespace according to CSS `white-space`.
+pub fn collapse_ws(s: &crate::Str, mode: crate::style::WhiteSpace) -> crate::Str {
+    use crate::style::WhiteSpace;
+    match mode {
+        WhiteSpace::Normal | WhiteSpace::NoWrap => collapse(s),
+        WhiteSpace::Pre | WhiteSpace::PreWrap => {
+            if !s.contains('\r') {
+                return s.clone();
+            }
+            s.replace("\r\n", "\n").replace('\r', "\n").into()
+        }
+        WhiteSpace::PreLine => {
+            let mut out = String::with_capacity(s.len());
+            let mut chars = s.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\r' {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    while out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push('\n');
+                } else if c == '\n' {
+                    while out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push('\n');
+                } else if c == ' ' || c == '\t' {
+                    if !out.ends_with(' ') && !out.ends_with('\n') {
+                        out.push(' ');
+                    }
+                } else {
+                    out.push(c);
+                }
+            }
+            out.into()
+        }
+    }
+}
+
+/// Text ready for shaping: trimmed when whitespace is collapsed, and case-transformed.
+pub fn display_text<'a>(text: &'a str, ts: &TextStyle) -> std::borrow::Cow<'a, str> {
+    let t = if ts.white_space.preserves_spaces() { text } else { text.trim_matches(' ') };
+    crate::style::apply_text_transform(t, ts.transform)
+}
+
 /// Coverage mask of one glyph.
 pub struct Mask {
     pub left: i32,

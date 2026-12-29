@@ -7,7 +7,7 @@ use crate::store::{Dep, EffectFn, Event, Handler, Setter, Store, Task};
 use crate::layers::Layers;
 use crate::moves::{Alive, Move};
 use crate::style::{self, Computed, Sheet, Tag, ACTIVE, CHECKED, DISABLED, FOCUS, FOCUS_VISIBLE, FOCUS_WITHIN, HOVER};
-use crate::text::{collapse, FontFile, Fonts};
+use crate::text::{FontFile, Fonts};
 use crate::vector::Drawing;
 use crate::Str;
 use std::collections::HashMap;
@@ -571,8 +571,19 @@ impl Ui {
     pub(crate) fn measure_text(&mut self, id: u32) {
         let text = self.node(id).text.clone();
         let ts = self.style_of(id).text;
-        let s = self.fonts.shape(text.trim_matches(' '), &ts);
-        self.node_mut(id).text_width = [s.width, s.min_width];
+        let shown = crate::text::display_text(&text, &ts);
+        if ts.white_space.preserves_newlines() && shown.contains('\n') {
+            let (mut w, mut min) = (0.0f32, 0.0f32);
+            for p in shown.split('\n') {
+                let s = self.fonts.shape(p, &ts);
+                w = w.max(s.width);
+                min = min.max(s.min_width);
+            }
+            self.node_mut(id).text_width = [w, min];
+        } else {
+            let s = self.fonts.shape(&shown, &ts);
+            self.node_mut(id).text_width = [s.width, s.min_width];
+        }
     }
 
     pub(crate) fn set_state(&mut self, id: u32, bit: u8, on: bool) {
@@ -697,7 +708,7 @@ impl Ui {
 
     pub(crate) fn can_focus(&self, id: u32) -> bool {
         let n = self.node(id);
-        n.state & DISABLED == 0 && (matches!(n.tag, Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox) || self.more_of(id).map_or(false, |m| m.tab_index.is_some()))
+        self.style_of(id).visible && n.state & DISABLED == 0 && (matches!(n.tag, Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox) || self.more_of(id).map_or(false, |m| m.tab_index.is_some()))
     }
 
     /// Moves the focus without telling the app. `visible` asks for the ring around it.
@@ -1067,7 +1078,8 @@ impl<'a> Cx<'a> {
     }
 
     pub fn text(&mut self, site: u32, text: Str) {
-        let text = collapse(&text);
+        let ws = self.ui.style_of(self.here()).text.white_space;
+        let text = crate::text::collapse_ws(&text, ws);
         if text.is_empty() {
             return;
         }

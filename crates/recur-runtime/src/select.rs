@@ -39,7 +39,8 @@ struct Rows {
 impl Ui {
     /// Whether text here may be selected.
     pub(crate) fn may_pick(&self, id: u32) -> bool {
-        self.style_of(id).select != Select::None
+        let s = self.style_of(id);
+        s.visible && s.select != Select::None
     }
 
     /// The box that the lines around a text belong to.
@@ -66,13 +67,15 @@ impl Ui {
             }
         }
         if !list.is_empty() {
-            return Rows { list, k, lead: 0, shaped: self.fonts.shape(&text, &ts) };
+            let shown = crate::style::apply_text_transform(&text, ts.transform);
+            return Rows { list, k, lead: 0, shaped: self.fonts.shape(&shown, &ts) };
         }
-        let lead = text.len() - text.trim_start_matches(' ').len();
-        let shaped = self.fonts.shape(text.trim_matches(' '), &ts);
+        let lead = if ts.white_space.preserves_spaces() { 0 } else { text.len() - text.trim_start_matches(' ').len() };
+        let shown = crate::text::display_text(&text, &ts);
+        let shaped = self.fonts.shape(&shown, &ts);
         let r = self.node(id).rect;
         let line = self.fonts.line_metrics(&ts).1;
-        for (i, l) in shaped.lines(r.w, ts.nowrap, ts.cut).into_iter().enumerate() {
+        for (i, l) in shaped.lines(r.w, !ts.white_space.wraps(), ts.cut).into_iter().enumerate() {
             let left = match ts.align { TextAlign::Left => 0.0, TextAlign::Center => ((r.w - l.width) / 2.0).max(0.0), TextAlign::Right => (r.w - l.width).max(0.0) };
             list.push(Row { rect: place(Rect { x: r.x + left, y: r.y + line * i as f32, w: l.width, h: line }), from: l.start, to: l.end });
         }

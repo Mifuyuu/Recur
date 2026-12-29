@@ -14,19 +14,19 @@
 | จัดหน้า | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `justify-*`, `align-*`, `place-*`, `gap` |
 | ตาราง | `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-auto-*`, `grid-column`, `grid-row`, `grid-area` กับ `fr`, `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `fit-content()` |
 | ตำแหน่ง | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `z-index` |
-| เงาและความโปร่ง | `box-shadow` (หลายชั้นและ `inset` ได้), `opacity` |
+| เงาและความโปร่ง | `box-shadow` (หลายชั้นและ `inset` ได้), `text-shadow`, `opacity` |
 | ขยับ | `transform` เฉพาะ `translate`, `translateX`, `translateY`, `scale` และ `rotate` กับ `<svg>` |
 | เปลี่ยนอย่างนุ่มนวล | `transition*` กับสี ขนาด ระยะ มุม เงา `opacity` และ `transform` จังหวะ `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | ภาพเคลื่อนไหว | `animation` และแบบแยก: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| ขนาด | `width`, `height`, `min-*`, `max-*`, `box-sizing` |
+| ขนาด | `width`, `height`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
 | ระยะห่าง | `margin*`, `padding*` |
-| ขอบ | `border*` (เส้นทึบ), `border-radius`, `outline*` |
+| ขอบ | `border*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี), `border-radius`, `outline*` |
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
-| ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `white-space`, `overflow-wrap` |
+| ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | รูป | `object-fit` |
-| อื่น ๆ | `overflow*`, `cursor`, `pointer-events`, `user-select`, `app-region` |
+| อื่น ๆ | `overflow*`, `visibility`, `cursor`, `pointer-events`, `user-select`, `app-region` |
 
-ยังไม่มี: `conic-gradient`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `text-shadow`, `order`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
+ยังไม่มี: `conic-gradient`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `order`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
 
 - `transition` ทำงานเมื่อค่าทั้งสองฝั่งเป็นหน่วยเดียวกัน เช่น `0%` ไป `50%` ส่วนจาก `auto` เปลี่ยนทันที
 - ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows `transition` จะเปลี่ยนทันที

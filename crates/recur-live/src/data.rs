@@ -173,12 +173,15 @@ choices! {
     Cond { ; Width(0 1) Height(0 1) Landscape(0) Calm(0) Dark(0) }
     Ease { Linear EASE; Bezier(0 1 2 3) Steps(0 1) }
     Ink { None; Current(0) Rgba(0) }
+    BorderStyle { None Solid Dashed Dotted }
+    TextTransform { None Uppercase Lowercase Capitalize }
+    WhiteSpace { Normal NoWrap Pre PreWrap PreLine }
     Decl { Ticked;
         Display(0) FlexDirection(0) FlexWrap(0) JustifyContent(0) AlignItems(0) AlignContent(0) AlignSelf(0) FlexGrow(0) FlexShrink(0) FlexBasis(0)
         RowGap(0) ColumnGap(0) Width(0) Height(0) MinWidth(0) MinHeight(0) MaxWidth(0) MaxHeight(0) Margin(0 1) Padding(0 1)
-        BorderWidth(0 1) BorderSolid(0 1) BorderColor(0 1) Radius(0 1) Background(0) Color(0) FontSize(0) FontWeight(0) FontFamily(0) LineHeight(0) LetterSpacing(0)
-        TextAlign(0) NoWrap(0) OverflowX(0) OverflowY(0) BorderBox(0) Cursor(0) OutlineWidth(0) OutlineSolid(0) OutlineColor(0) OutlineOffset(0)
-        ObjectFit(0) Italic(0) Decoration(0) BreakWord(0) Accent(0) Position(0) Inset(0 1) ZIndex(0) Opacity(0) Transform(0) BoxShadow(0)
+        BorderWidth(0 1) BorderStyle(0 1) BorderColor(0 1) Radius(0 1) Background(0) Color(0) FontSize(0) FontWeight(0) FontFamily(0) LineHeight(0) LetterSpacing(0)
+        TextAlign(0) WhiteSpace(0) TextTransform(0) TextShadow(0) Ellipsis(0) OverflowX(0) OverflowY(0) BorderBox(0) Cursor(0) OutlineWidth(0) OutlineStyle(0) OutlineColor(0) OutlineOffset(0)
+        ObjectFit(0) Italic(0) Decoration(0) BreakWord(0) Accent(0) AspectRatio(0) Visible(0) Position(0) Inset(0 1) ZIndex(0) Opacity(0) Transform(0) BoxShadow(0)
         GridColumns(0) GridRows(0) GridAutoColumns(0) GridAutoRows(0) GridFlow(0) GridAreas(0 1 2) GridColumn(0 1) GridRow(0 1) JustifyItems(0) JustifySelf(0)
         TransitionProperty(0) TransitionTime(0) TransitionDelay(0) TransitionEase(0)
         AnimName(0) AnimTime(0) AnimDelay(0) AnimEase(0) AnimTimes(0) AnimTurn(0) AnimFill(0) AnimPaused(0)
@@ -214,6 +217,7 @@ macro_rules! structs {
 }
 structs! {
     Shadow { inset x y blur spread color }
+    TextShadow { x y blur color }
     Shift { x y scale turn }
     Gradient { shape stops repeat }
     Frame { at decls props ease }

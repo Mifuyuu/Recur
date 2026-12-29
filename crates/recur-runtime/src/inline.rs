@@ -404,9 +404,14 @@ impl Ui {
         for p in parts {
             match *p {
                 Part::Text(id) => {
-                    let t = self.node(id).text.clone();
+                    let raw = self.node(id).text.clone();
+                    let ts = self.style_of(id).text;
+                    let t: crate::Str = match crate::style::apply_text_transform(&raw, ts.transform) {
+                        std::borrow::Cow::Borrowed(_) => raw,
+                        std::borrow::Cow::Owned(s) => s.into(),
+                    };
                     // Two spaces meeting across a tag count once, and none start a line.
-                    let skip = (after_space && t.starts_with(' ')) as usize;
+                    let skip = (!ts.white_space.preserves_spaces() && after_space && t.starts_with(' ')) as usize;
                     if t.len() > skip {
                         after_space = t.ends_with(' ');
                     }
@@ -486,11 +491,11 @@ impl Ui {
                             from = to;
                         }
                     };
-                    if end > begin && can_break(at) && !ts.nowrap {
+                    if end > begin && can_break(at) && ts.white_space.wraps() {
                         cut(&mut units);
                     }
                     let first = breaks.partition_point(|&b| b <= begin);
-                    if !ts.nowrap {
+                    if ts.white_space.wraps() {
                         for &b in breaks[first..].iter().take_while(|&&b| b < end) {
                             push(&mut units, s.glyph_at(b - begin + skip));
                             cut(&mut units);
@@ -523,7 +528,8 @@ impl Ui {
                         out.last_mut().unwrap().bits.push(b);
                         continue;
                     };
-                    let (t, ts) = (self.node(node).text.clone(), self.style_of(node).text);
+                    let (raw, ts) = (self.node(node).text.clone(), self.style_of(node).text);
+                    let t = crate::style::apply_text_transform(&raw, ts.transform);
                     let s = self.fonts.shape(&t, &ts);
                     let mut g = from;
                     while g < to {

@@ -14,19 +14,19 @@ If you write something that is not supported, the compiler reports an error with
 | Layout | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `justify-*`, `align-*`, `place-*`, `gap` |
 | Grid | `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-auto-*`, `grid-column`, `grid-row`, `grid-area`, with `fr`, `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `fit-content()` |
 | Position | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `z-index` |
-| Shadow and opacity | `box-shadow` (several layers and `inset` work), `opacity` |
+| Shadow and opacity | `box-shadow` (several layers and `inset` work), `text-shadow`, `opacity` |
 | Moving | `transform`, only `translate`, `translateX`, `translateY`, `scale`, and `rotate` on `<svg>` |
 | Smooth changes | `transition*` for colors, sizes, distances, corners, shadows, `opacity` and `transform`, with `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | Animation | `animation` and its parts: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| Size | `width`, `height`, `min-*`, `max-*`, `box-sizing` |
+| Size | `width`, `height`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
 | Spacing | `margin*`, `padding*` |
-| Border | `border*` (solid lines), `border-radius`, `outline*` |
+| Border | `border*` (solid, dashed, dotted, none), `border-radius`, `outline*` |
 | Color | `color`, `background`, `background-color`, `background-image` (one color or a gradient), `accent-color` |
-| Text | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `white-space`, `overflow-wrap` |
+| Text | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | Images | `object-fit` |
-| Other | `overflow*`, `cursor`, `pointer-events`, `user-select`, `app-region` |
+| Other | `overflow*`, `visibility`, `cursor`, `pointer-events`, `user-select`, `app-region` |
 
-Not available yet: `conic-gradient`, `rotate()` on boxes other than `<svg>`, `transform-origin`, `background-size`, images in `background`, `filter`, `text-shadow`, `order`, `subgrid`, named grid lines, `vertical-align`, `::before`
+Not available yet: `conic-gradient`, `rotate()` on boxes other than `<svg>`, `transform-origin`, `background-size`, images in `background`, `filter`, `order`, `subgrid`, named grid lines, `vertical-align`, `::before`
 
 - `transition` works when both values have the same unit, such as `0%` to `50%`. A change from `auto` happens at once.
 - If the user has turned off animations in Windows, `transition` changes happen at once.

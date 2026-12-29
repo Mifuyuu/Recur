@@ -1,0 +1,134 @@
+body {
+  margin: 0;
+  padding: 16px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 16px;
+}
+
+.ratio-wide {
+  width: 160px;
+  aspect-ratio: 16 / 9;
+  background: #0ea5e9;
+}
+
+.ratio-num {
+  height: 40px;
+  aspect-ratio: 2;
+  background: #22c55e;
+}
+
+.vis-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.vis-hidden {
+  visibility: hidden;
+  width: 120px;
+  height: 40px;
+  background: #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vis-child {
+  visibility: visible;
+  background: #2563eb;
+  color: #ffffff;
+  padding: 4px 8px;
+  border: none;
+}
+
+.vis-after {
+  width: 80px;
+  height: 40px;
+  background: #e2e8f0;
+}
+
+.up {
+  text-transform: uppercase;
+}
+
+.low {
+  text-transform: lowercase;
+}
+
+.cap {
+  text-transform: capitalize;
+}
+
+.trunc-ellipsis {
+  width: 90px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.trunc-clip {
+  width: 90px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.ws-pre {
+  white-space: pre;
+  display: inline-block;
+}
+
+.ws-pre-wrap {
+  white-space: pre-wrap;
+  width: 100px;
+}
+
+.ws-pre-line {
+  white-space: pre-line;
+  display: inline-block;
+}
+
+.ws-normal {
+  white-space: normal;
+  width: 200px;
+}
+
+.border-dashed {
+  width: 120px;
+  height: 36px;
+  border: 3px dashed #ff0000;
+  background: #ffffff;
+  margin-top: 8px;
+}
+
+.border-dotted {
+  width: 120px;
+  height: 36px;
+  border: 3px dotted #0000ff;
+  background: #ffffff;
+  margin-top: 8px;
+}
+
+.outline-dashed {
+  width: 100px;
+  height: 28px;
+  outline: 3px dashed #16a34a;
+  outline-offset: 2px;
+  background: #ffffff;
+  margin-top: 10px;
+}
+
+.shadowed {
+  font-size: 24px;
+  color: #000000;
+  text-shadow: 8px 6px 0px #ff0000;
+  margin-top: 8px;
+}
+
+.unshadowed {
+  font-size: 24px;
+  color: #000000;
+  text-shadow: none;
+  margin-top: 8px;
+}

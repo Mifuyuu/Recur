@@ -54,6 +54,56 @@ pub enum BorderPaint {
     Rgba(Color),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BorderStyle { None, Solid, Dashed, Dotted }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextTransform { None, Uppercase, Lowercase, Capitalize }
+
+/// Applies CSS `text-transform`. Returns `Cow::Borrowed` with zero allocation for `None`.
+pub fn apply_text_transform(text: &str, mode: TextTransform) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    match mode {
+        TextTransform::None => Cow::Borrowed(text),
+        TextTransform::Uppercase => Cow::Owned(text.to_uppercase()),
+        TextTransform::Lowercase => Cow::Owned(text.to_lowercase()),
+        TextTransform::Capitalize => {
+            let mut out = String::with_capacity(text.len());
+            let mut start = true;
+            for ch in text.chars() {
+                if ch.is_alphanumeric() {
+                    if start {
+                        for u in ch.to_uppercase() {
+                            out.push(u);
+                        }
+                        start = false;
+                    } else {
+                        out.push(ch);
+                    }
+                } else {
+                    start = true;
+                    out.push(ch);
+                }
+            }
+            Cow::Owned(out)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WhiteSpace { Normal, NoWrap, Pre, PreWrap, PreLine }
+impl WhiteSpace {
+    pub fn wraps(self) -> bool {
+        matches!(self, WhiteSpace::Normal | WhiteSpace::PreWrap | WhiteSpace::PreLine)
+    }
+    pub fn preserves_newlines(self) -> bool {
+        matches!(self, WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine)
+    }
+    pub fn preserves_spaces(self) -> bool {
+        matches!(self, WhiteSpace::Pre | WhiteSpace::PreWrap)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Align { Normal, Start, End, FlexStart, FlexEnd, Center, Baseline, Stretch, SpaceBetween, SpaceAround, SpaceEvenly }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -105,6 +155,10 @@ pub struct Area(pub &'static str, pub u16, pub u16, pub u16, pub u16);
 /// One shadow of `box-shadow`, in CSS pixels.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Shadow { pub inset: bool, pub x: f32, pub y: f32, pub blur: f32, pub spread: f32, pub color: BorderPaint }
+
+/// One shadow of `text-shadow`, in CSS pixels.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TextShadow { pub x: f32, pub y: f32, pub blur: f32, pub color: BorderPaint }
 
 /// `transform`: pixels and parts of the own size sideways, the same downwards, scale, and degrees to the
 /// right. Only `<svg>` can turn.
@@ -232,13 +286,14 @@ pub enum Decl {
     RowGap(Len), ColumnGap(Len),
     Width(Len), Height(Len), MinWidth(Len), MinHeight(Len), MaxWidth(Len), MaxHeight(Len),
     Margin(u8, Len), Padding(u8, Len),
-    BorderWidth(u8, f32), BorderSolid(u8, bool), BorderColor(u8, BorderPaint), Radius(u8, f32),
+    BorderWidth(u8, f32), BorderStyle(u8, BorderStyle), BorderColor(u8, BorderPaint), Radius(u8, f32),
     Background(Color), Color(Color),
     FontSize(f32), FontWeight(u16), FontFamily(u8), LineHeight(LineHeight), LetterSpacing(f32),
-    TextAlign(TextAlign), NoWrap(bool),
+    TextAlign(TextAlign), WhiteSpace(WhiteSpace), TextTransform(TextTransform), TextShadow(&'static [TextShadow]), Ellipsis(bool),
     OverflowX(Over), OverflowY(Over), BorderBox(bool), Cursor(Cursor),
-    OutlineWidth(f32), OutlineSolid(bool), OutlineColor(BorderPaint), OutlineOffset(f32),
+    OutlineWidth(f32), OutlineStyle(BorderStyle), OutlineColor(BorderPaint), OutlineOffset(f32),
     ObjectFit(Fit), Italic(bool), Decoration(u8), BreakWord(Cut), Accent(Color),
+    AspectRatio(Option<f32>), Visible(bool),
     Position(Place), Inset(u8, Len), ZIndex(Option<i32>), Opacity(f32), Transform(&'static Shift), BoxShadow(&'static [Shadow]),
     GridColumns(&'static [Tracks]), GridRows(&'static [Tracks]), GridAutoColumns(&'static [Track]), GridAutoRows(&'static [Track]),
     /// Bit 0: columns first. Bit 1: dense.
@@ -317,7 +372,7 @@ pub struct TextStyle {
     pub size: f32,
     pub weight: u16,
     pub family: u8,
-    pub nowrap: bool,
+    pub white_space: WhiteSpace,
     pub align: TextAlign,
     pub line_height: LineHeight,
     pub letter_spacing: f32,
@@ -325,11 +380,13 @@ pub struct TextStyle {
     pub italic: bool,
     pub decoration: u8,
     pub cut: Cut,
+    pub transform: TextTransform,
+    pub text_shadows: &'static [TextShadow],
 }
 
 impl TextStyle {
     pub fn same_metrics(&self, o: &TextStyle) -> bool {
-        TextStyle { color: o.color, align: o.align, decoration: o.decoration, italic: o.italic, ..*self } == *o
+        TextStyle { color: o.color, align: o.align, decoration: o.decoration, italic: o.italic, text_shadows: o.text_shadows, ..*self } == *o
     }
 }
 
@@ -339,6 +396,7 @@ pub struct Computed {
     pub text: TextStyle,
     pub background: Color,
     pub border_width: [f32; 4],
+    pub border_style: [BorderStyle; 4],
     pub border_color: [Color; 4],
     pub radius: [f32; 4],
     pub scroll: [bool; 2],
@@ -348,9 +406,14 @@ pub struct Computed {
     pub outer: Outer,
     /// Width, distance from the box, colour. No width means no outline.
     pub outline: (f32, f32, Color),
+    pub outline_style: BorderStyle,
     pub fit: Fit,
     /// `accent-color`: what a ticked box is filled with.
     pub accent: Color,
+    /// `visibility`: inherited; hidden boxes keep their layout space but are not painted or hit.
+    pub visible: bool,
+    /// `text-overflow: ellipsis`
+    pub ellipsis: bool,
     pub place: Place,
     pub z: Option<i32>,
     pub opacity: f32,
@@ -379,12 +442,13 @@ impl Computed {
     }
     /// Whether children could look different under `o`.
     pub fn same_for_children(&self, o: &Computed) -> bool {
-        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.layout.display == o.layout.display
+        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.layout.display == o.layout.display
     }
     /// How far shadows and the ring around it reach out of the box.
     pub fn reach(&self) -> f32 {
         let ring = if self.outline.0 > 0.0 { self.outline.0 + self.outline.1.max(0.0) + 1.0 } else { 0.0 };
-        self.shadows.iter().filter(|s| !s.inset).map(|s| s.blur * 1.5 + s.spread.max(0.0) + s.x.abs().max(s.y.abs())).fold(ring, f32::max)
+        let text = self.text.text_shadows.iter().map(|s| s.blur * 1.5 + s.x.abs().max(s.y.abs())).fold(ring, f32::max);
+        self.shadows.iter().filter(|s| !s.inset).map(|s| s.blur * 1.5 + s.spread.max(0.0) + s.x.abs().max(s.y.abs())).fold(text, f32::max)
     }
 }
 
@@ -575,7 +639,7 @@ const CONTROL: [Decl; 7] = [
 const GRAY: BorderPaint = BorderPaint::Rgba(0xff767676);
 const FRAME: [Decl; 12] = [
     Decl::BorderWidth(0, 1.0), Decl::BorderWidth(1, 1.0), Decl::BorderWidth(2, 1.0), Decl::BorderWidth(3, 1.0),
-    Decl::BorderSolid(0, true), Decl::BorderSolid(1, true), Decl::BorderSolid(2, true), Decl::BorderSolid(3, true),
+    Decl::BorderStyle(0, BorderStyle::Solid), Decl::BorderStyle(1, BorderStyle::Solid), Decl::BorderStyle(2, BorderStyle::Solid), Decl::BorderStyle(3, BorderStyle::Solid),
     Decl::BorderColor(0, GRAY), Decl::BorderColor(1, GRAY), Decl::BorderColor(2, GRAY), Decl::BorderColor(3, GRAY),
 ];
 
@@ -606,13 +670,13 @@ const DEFAULTS: &[Rule] = &[
         Decl::Radius(0, 3.0), Decl::Radius(1, 3.0), Decl::Radius(2, 3.0), Decl::Radius(3, 3.0),
     ]),
     ua!(Input, &[
-        CONTROL[0], CONTROL[1], CONTROL[2], CONTROL[3], CONTROL[4], CONTROL[5], Decl::TextAlign(TextAlign::Left), Decl::NoWrap(true),
+        CONTROL[0], CONTROL[1], CONTROL[2], CONTROL[3], CONTROL[4], CONTROL[5], Decl::TextAlign(TextAlign::Left), Decl::WhiteSpace(WhiteSpace::NoWrap),
         Decl::Background(0xffffffff), Decl::Cursor(Cursor::Text),
         Decl::Padding(0, Len::Px(1.0)), Decl::Padding(1, Len::Px(2.0)), Decl::Padding(2, Len::Px(1.0)), Decl::Padding(3, Len::Px(2.0)),
         FRAME[0], FRAME[1], FRAME[2], FRAME[3], FRAME[4], FRAME[5], FRAME[6], FRAME[7], FRAME[8], FRAME[9], FRAME[10], FRAME[11],
     ]),
     ua!(Textarea, &[
-        CONTROL[0], CONTROL[1], CONTROL[2], CONTROL[3], CONTROL[4], CONTROL[5], Decl::TextAlign(TextAlign::Left), Decl::NoWrap(false), Decl::BreakWord(Cut::BreakWord),
+        CONTROL[0], CONTROL[1], CONTROL[2], CONTROL[3], CONTROL[4], CONTROL[5], Decl::TextAlign(TextAlign::Left), Decl::WhiteSpace(WhiteSpace::Normal), Decl::BreakWord(Cut::BreakWord),
         Decl::Background(0xffffffff), Decl::Cursor(Cursor::Text), Decl::OverflowX(Over::Auto), Decl::OverflowY(Over::Auto),
         Decl::Padding(0, Len::Px(2.0)), Decl::Padding(1, Len::Px(2.0)), Decl::Padding(2, Len::Px(2.0)), Decl::Padding(3, Len::Px(2.0)),
         FRAME[0], FRAME[1], FRAME[2], FRAME[3], FRAME[4], FRAME[5], FRAME[6], FRAME[7], FRAME[8], FRAME[9], FRAME[10], FRAME[11],
@@ -627,7 +691,7 @@ const DEFAULTS: &[Rule] = &[
     ]),
     ua!(List, &[Decl::OverflowX(Over::Auto), Decl::OverflowY(Over::Auto)]),
     state!(None, FOCUS_VISIBLE, &[
-        Decl::OutlineWidth(2.0), Decl::OutlineSolid(true), Decl::OutlineColor(BorderPaint::Rgba(0xff2563eb)), Decl::OutlineOffset(0.0),
+        Decl::OutlineWidth(2.0), Decl::OutlineStyle(BorderStyle::Solid), Decl::OutlineColor(BorderPaint::Rgba(0xff2563eb)), Decl::OutlineOffset(0.0),
     ]),
     state!(Some(Tag::Checkbox), CHECKED, &[Decl::Color(0xffffffff), Decl::Ticked]),
     state!(Some(Tag::Input), DISABLED, &[Decl::Color(0xff808080), Decl::Background(0xfff4f4f4), Decl::Cursor(Cursor::Default)]),
@@ -662,18 +726,19 @@ pub fn defaults() -> &'static [Rule] {
 }
 
 pub const ROOT_TEXT: TextStyle = TextStyle {
-    size: 16.0, weight: 400, family: 0, nowrap: false, align: TextAlign::Left,
+    size: 16.0, weight: 400, family: 0, white_space: WhiteSpace::Normal, align: TextAlign::Left,
     line_height: LineHeight::Normal, letter_spacing: 0.0, color: 0xff000000,
     italic: false, decoration: 0, cut: Cut::Never,
+    transform: TextTransform::None, text_shadows: &[],
 };
 
 struct Build {
     c: Computed,
     ticked: bool,
     width: [f32; 4],
-    solid: [bool; 4],
+    border_style: [BorderStyle; 4],
     paint: [BorderPaint; 4],
-    outline: (f32, bool, BorderPaint),
+    outline: (f32, BorderStyle, BorderPaint),
     vp: (f32, f32),
     em: [Option<f32>; 4],
     trans: (&'static [Prop], &'static [f32], &'static [f32], &'static [Ease]),
@@ -798,7 +863,7 @@ impl Build {
             Decl::Margin(i, v) => { self.em[i as usize] = None; let v = self.lpa(v); *side(&mut self.c.layout.margin, i) = v }
             Decl::Padding(i, v) => { let v = self.lp(v); *side(&mut self.c.layout.padding, i) = v }
             Decl::BorderWidth(i, v) => self.width[i as usize] = v,
-            Decl::BorderSolid(i, v) => self.solid[i as usize] = v,
+            Decl::BorderStyle(i, v) => self.border_style[i as usize] = v,
             Decl::BorderColor(i, v) => self.paint[i as usize] = v,
             Decl::Radius(i, v) => self.c.radius[i as usize] = v,
             Decl::Background(v) => self.c.background = v,
@@ -811,13 +876,16 @@ impl Build {
             Decl::LineHeight(v) => self.c.text.line_height = v,
             Decl::LetterSpacing(v) => self.c.text.letter_spacing = v,
             Decl::TextAlign(v) => self.c.text.align = v,
-            Decl::NoWrap(v) => self.c.text.nowrap = v,
+            Decl::WhiteSpace(v) => self.c.text.white_space = v,
+            Decl::TextTransform(v) => self.c.text.transform = v,
+            Decl::TextShadow(v) => self.c.text.text_shadows = v,
+            Decl::Ellipsis(v) => self.c.ellipsis = v,
             Decl::OverflowX(v) => { self.c.layout.overflow.x = over(v); self.c.scroll[0] = v == Over::Auto || v == Over::Scroll; self.c.clip[0] = v != Over::Visible }
             Decl::OverflowY(v) => { self.c.layout.overflow.y = over(v); self.c.scroll[1] = v == Over::Auto || v == Over::Scroll; self.c.clip[1] = v != Over::Visible }
             Decl::BorderBox(v) => self.c.layout.box_sizing = if v { BoxSizing::BorderBox } else { BoxSizing::ContentBox },
             Decl::Cursor(v) => self.c.cursor = v,
             Decl::OutlineWidth(v) => self.outline.0 = v,
-            Decl::OutlineSolid(v) => self.outline.1 = v,
+            Decl::OutlineStyle(v) => self.outline.1 = v,
             Decl::OutlineColor(v) => self.outline.2 = v,
             Decl::OutlineOffset(v) => self.c.outline.1 = v,
             Decl::ObjectFit(v) => self.c.fit = v,
@@ -828,6 +896,8 @@ impl Build {
                 self.c.accent = v;
                 self.tick();
             }
+            Decl::AspectRatio(v) => self.c.layout.aspect_ratio = v,
+            Decl::Visible(v) => self.c.visible = v,
             Decl::Position(v) => self.c.place = v,
             Decl::Inset(i, v) => { let v = self.lpa(v); *side(&mut self.c.layout.inset, i) = v }
             Decl::ZIndex(v) => self.c.z = v,
@@ -914,6 +984,7 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             },
             background: 0,
             border_width: [0.0; 4],
+            border_style: [BorderStyle::None; 4],
             border_color: [0; 4],
             radius: [0.0; 4],
             scroll: [false; 2],
@@ -922,8 +993,11 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             uses_viewport: false,
             outer: if tag.flows() { Outer::Inline } else if tag.is_piece() { Outer::Piece } else { Outer::Block },
             outline: (0.0, 0.0, 0),
+            outline_style: BorderStyle::None,
             fit: Fit::Fill,
             accent: parent.map_or(0xff2563eb, |p| p.accent),
+            visible: parent.map_or(true, |p| p.visible),
+            ellipsis: false,
             place: Place::Static,
             z: None,
             opacity: 1.0,
@@ -941,9 +1015,9 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         },
         ticked: false,
         width: [3.0; 4],
-        solid: [false; 4],
+        border_style: [BorderStyle::None; 4],
         paint: [BorderPaint::Current; 4],
-        outline: (3.0, false, BorderPaint::Current),
+        outline: (3.0, BorderStyle::None, BorderPaint::Current),
         vp,
         em: [None; 4],
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
@@ -962,7 +1036,8 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         }
     }
     for i in 0..4 {
-        c.border_width[i] = if b.solid[i] { b.width[i] } else { 0.0 };
+        c.border_style[i] = b.border_style[i];
+        c.border_width[i] = if b.border_style[i] != BorderStyle::None { b.width[i] } else { 0.0 };
         c.border_color[i] = match b.paint[i] { BorderPaint::Current => c.text.color, BorderPaint::Rgba(v) => v };
     }
     let w = c.border_width.map(LengthPercentage::length);
@@ -975,9 +1050,10 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             if a == 0 { c.layout.overflow.x = Overflow::Scroll } else { c.layout.overflow.y = Overflow::Scroll }
         }
     }
-    if b.outline.1 {
+    if b.outline.1 != BorderStyle::None {
         c.outline.0 = b.outline.0;
         c.outline.2 = match b.outline.2 { BorderPaint::Current => c.text.color, BorderPaint::Rgba(v) => v };
+        c.outline_style = b.outline.1;
     } else {
         c.outline = (0.0, 0.0, 0);
     }
