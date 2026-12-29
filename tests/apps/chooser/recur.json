@@ -1,0 +1,1 @@
+{ "title": "chooser", "width": 600, "height": 400, "permissions": ["dialog:open", "dialog:save"], "fileLimit": 0.01 }

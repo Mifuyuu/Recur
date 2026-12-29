@@ -1,0 +1,7 @@
+{
+  "title": "outside",
+  "id": "recur-test-outside",
+  "width": 400,
+  "height": 400,
+  "permissions": ["files:read", "files:write", "dialog:open", "network:https://img.example.com"]
+}

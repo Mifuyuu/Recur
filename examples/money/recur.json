@@ -1,0 +1,10 @@
+{
+  "title": "แลกเงิน",
+  "width": 460,
+  "height": 680,
+  "id": "recur-money",
+  "version": "1.0.0",
+  "publisher": "Recur",
+  "networkLimit": 0.25,
+  "permissions": ["files:read", "files:write", "network:https://api.frankfurter.dev"]
+}

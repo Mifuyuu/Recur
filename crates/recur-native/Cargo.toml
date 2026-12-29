@@ -1,0 +1,38 @@
+[package]
+name = "recur-native"
+version.workspace = true
+edition.workspace = true
+description = "Files, permissions, queues, network and logs of the Recur framework. Knows nothing about the screen."
+
+[features]
+# Only apps that use `fetchJson` or `fetchText` are built with this.
+network = ["dep:ureq", "dep:rustls", "dep:flate2"]
+# Only apps that show pictures from the web, from people's own files, or from the app's folder.
+pictures = []
+# Only apps that use `checkUpdate` or `installUpdate`.
+update = ["network", "dep:ed25519-dalek", "dep:sha2"]
+# Signs updates. For the `recur` command only.
+sign = ["update"]
+# Sends requests for declared addresses to a server on this computer instead. For tests only.
+reroute = ["network"]
+
+[dependencies]
+# Unpacks answers. Pictures use the same code already.
+flate2 = { version = "1", optional = true }
+# Tells whether an update comes from the one who made the app.
+ed25519-dalek = { version = "2.2", default-features = false, optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Windows has a client of its own, with the system's certificates and proxy settings.
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[dev-dependencies]
+# A server for the tests, with certificates that are made anew every time.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+flate2 = "1"

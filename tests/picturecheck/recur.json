@@ -1,0 +1,7 @@
+{
+  "title": "ทดสอบรูปของ Recur",
+  "width": 420,
+  "height": 420,
+  "id": "recur-picture-check",
+  "permissions": ["files:read", "files:write", "network:http://127.0.0.1:47834"]
+}

@@ -1,0 +1,25 @@
+[package]
+name = "recur-compiler"
+version.workspace = true
+edition.workspace = true
+description = "Turns Recur components (.tsx) and CSS into Rust"
+
+[dependencies]
+# Only to read picture files, with the same code that opens them in the app.
+recur-runtime = { path = "../recur-runtime", default-features = false }
+# Names and permissions follow the same rules here as in the app.
+recur-native = { path = "../recur-native", features = ["network", "pictures", "update"] }
+# What counts as a version.
+recur-installer = { path = "../recur-installer" }
+# These only run at build time; nothing here ends up in the finished app.
+oxc_allocator = "=0.158.0"
+oxc_ast = "=0.158.0"
+oxc_parser = "=0.158.0"
+oxc_span = "=0.158.0"
+oxc_syntax = "=0.158.0"
+cssparser = "0.38"
+ttf-parser = "0.25"
+# Reads `.svg` files.
+roxmltree = "0.21"
+serde_json = "1"
+

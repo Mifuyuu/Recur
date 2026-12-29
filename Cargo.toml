@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/recur-native", "crates/recur-runtime", "crates/recur-compiler", "crates/recur-cli", "crates/recur-live", "crates/recur-installer", "crates/recur-measure", "tests"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2021"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Tests lay out thousands of boxes many times, which is slow without optimisation.
+[profile.dev.package.recur-runtime]
+opt-level = 2
+[profile.dev.package.taffy]
+opt-level = 2
+[profile.dev.package.rustybuzz]
+opt-level = 2
+[profile.dev.package.ttf-parser]
+opt-level = 2
+[profile.dev.package.recur-native]
+opt-level = 2

@@ -1,0 +1,158 @@
+:root {
+  --ink: #1e1b4b;
+  --main: #4f46e5;
+  --line: #e0e7ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #eef2ff;
+  color: var(--ink);
+}
+
+button {
+  border: none;
+  background: transparent;
+  color: var(--main);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100vh;
+  padding: 24px;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  font-size: 26px;
+}
+
+.count {
+  margin: 2px 0 0;
+  color: #6366a0;
+}
+
+.add {
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--main);
+  color: white;
+}
+
+.add:hover {
+  background: #4338ca;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+}
+
+.filter {
+  padding: 6px 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  background: white;
+}
+
+.filter:hover {
+  background: var(--line);
+}
+
+.filter.selected {
+  border-color: var(--main);
+  background: var(--main);
+  color: white;
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid #c7d2fe;
+  border-radius: 14px;
+  background: white;
+}
+
+.empty {
+  text-align: center;
+  color: #6366a0;
+}
+
+.task {
+  border-bottom: 1px solid var(--line);
+}
+
+.task:hover {
+  background: #f5f7ff;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px 10px 16px;
+  cursor: pointer;
+}
+
+.check {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #a5b4fc;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: bold;
+  color: white;
+}
+
+.check:hover {
+  border-color: var(--main);
+}
+
+.done .check {
+  border-color: var(--main);
+  background: var(--main);
+}
+
+.name {
+  flex: 1;
+}
+
+.done .name {
+  color: #9ca3c7;
+}
+
+.remove {
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: #b4b9d9;
+}
+
+.task:hover .remove {
+  color: #be123c;
+}
+
+.remove:hover {
+  background: #ffe4e6;
+}
+
+.detail {
+  margin: 0;
+  padding: 0 20px 14px 52px;
+  color: #6366a0;
+  line-height: 1.6;
+}

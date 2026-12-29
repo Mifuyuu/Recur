@@ -1,0 +1,21 @@
+[package]
+name = "recur-tests"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+# The same tests, but every app runs from its source as `recur dev` does it.
+live = ["dep:recur-live"]
+
+[dependencies]
+recur-live = { path = "../crates/recur-live", optional = true }
+recur-native = { path = "../crates/recur-native", features = ["pictures", "sign"] }
+recur-runtime = { path = "../crates/recur-runtime", default-features = false, features = ["reader-tree", "reroute", "pictures", "update"] }
+
+[build-dependencies]
+recur-compiler = { path = "../crates/recur-compiler" }
+
+[dev-dependencies]
+accesskit = "0.25.2"
+png = "0.18.1"

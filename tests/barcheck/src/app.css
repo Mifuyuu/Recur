@@ -1,0 +1,9 @@
+:root { --paper: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --paper: #202020; } }
+body { margin: 0; font-size: 14px; }
+.page { height: 100vh; background: var(--paper); }
+.bar { display: flex; height: 40px; background: #3366cc; color: #ffffff; app-region: drag; }
+.rest { flex: 1; padding: 10px; }
+.inside { width: 60px; }
+.b { width: 50px; }
+.dark, .light { display: block; width: 100px; height: 40px; margin: 20px; }

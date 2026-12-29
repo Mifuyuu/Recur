@@ -1,0 +1,42 @@
+[package]
+name = "recur-runtime"
+version.workspace = true
+edition.workspace = true
+description = "Runtime of the Recur desktop framework: no browser, no JS engine"
+
+[features]
+default = ["window", "painter-cpu", "screen-reader"]
+window = ["dep:winit", "dep:arboard"]
+screen-reader = ["reader-tree", "dep:accesskit_winit"]
+# The tree alone, without a window. The tests use this.
+reader-tree = ["dep:accesskit"]
+# `fetchJson` and `fetchText`. Only apps that use them are built with this.
+network = ["recur-native/network"]
+# Pictures from the web, from people's own files and from the app's folder.
+pictures = ["recur-native/pictures", "dep:image-webp"]
+# `checkUpdate` and `installUpdate`.
+update = ["network", "recur-native/update"]
+# Tests answer requests from this computer.
+reroute = ["network", "recur-native/reroute"]
+# `recur dev`: the parts of a running app can be exchanged. Apps that are built never have this.
+live = []
+painter-cpu = ["dep:softbuffer"]
+painter-gpu = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+recur-native = { path = "../recur-native" }
+png = "0.18.1"
+image-webp = { version = "0.2.5", optional = true }
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["std", "x86", "neon", "scaled"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "alloc", "flexbox", "block_layout", "content_size", "grid"] }
+rustybuzz = "0.20"
+ab_glyph_rasterizer = "0.1.10"
+memmap2 = "0.9.12"
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11"], optional = true }
+arboard = { version = "3.7.0", default-features = false, optional = true }
+accesskit = { version = "0.25.2", optional = true }
+accesskit_winit = { version = "0.34.3", default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"], optional = true }
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen"], optional = true }
+wgpu = { version = "31", default-features = false, features = ["std", "dx12", "vulkan", "gles", "metal", "wgsl"], optional = true }
+pollster = { version = "0.4", optional = true }

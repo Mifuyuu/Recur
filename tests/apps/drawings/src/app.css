@@ -1,0 +1,14 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #ffffff; color: #0f172a; }
+.page { padding: 16px; }
+.row { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.heart { color: #e11d48; }
+.line { color: #475569; }
+svg.turned { transform: rotate(30deg); }
+.cover { width: 80px; height: 80px; object-fit: cover; border-radius: 40px; }
+.half { width: 90px; }
+.wide { display: block; }
+.tall { height: 70px; padding: 5px; background: #fee2e2; border-radius: 8px; }
+.more { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid #94a3b8; background: white; }
+.arrow { transition: transform 200ms linear; }
+svg.arrow.open { transform: rotate(180deg); }

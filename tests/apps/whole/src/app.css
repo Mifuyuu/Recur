@@ -1,0 +1,18 @@
+@keyframes slide { to { transform: translateX(40px); } }
+@keyframes fade { to { opacity: 0.4; } }
+@keyframes colour { to { background: #fde68a; } }
+@keyframes turn { to { transform: rotate(1turn); } }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.page { min-height: 100vh; padding: 16px; background: linear-gradient(135deg, #dbeafe, #fae8ff 50%, #fef3c7); }
+.row { display: flex; gap: 8px; margin-bottom: 12px; }
+button { width: 72px; padding: 6px 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.7); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+p { margin: 0; }
+.spot { position: absolute; right: 24px; top: 8px; }
+.plain { background: #ffffff; animation: colour 1s infinite alternate; }
+.slide { animation: slide 1s infinite alternate; }
+.fade { animation: fade 1s infinite alternate; }
+.run .card { animation: slide 1s infinite alternate; }
+.corner svg.spot { animation: turn 1s linear infinite; }

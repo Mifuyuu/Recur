@@ -1,0 +1,234 @@
+//! Values of an app that runs from its source. Their types are only known while it runs.
+use crate::run::Live;
+use recur_native::{json, Bad, Json};
+use recur_runtime::store::{Event, Setter};
+use recur_runtime::{Dep, Gate, JobRef, Later, NodeRef, PickedFile, Ref, Str};
+use std::any::Any;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
+
+/// What the fields of an object are called, and what they are in JSON.
+pub struct Shape {
+    pub fields: Vec<u32>,
+    pub names: Vec<&'static str>,
+    pub types: OnceLock<Vec<JsonType>>,
+}
+#[derive(Clone)]
+pub enum JsonType {
+    Num,
+    Bool,
+    Str,
+    List(Box<JsonType>),
+    Object(&'static Shape),
+    /// Something that is never read, like a function.
+    Other,
+}
+
+#[derive(Clone)]
+pub struct Object {
+    pub shape: &'static Shape,
+    pub values: Vec<V>,
+}
+impl Object {
+    pub fn get(&self, field: u32) -> Option<&V> {
+        self.shape.fields.iter().position(|f| *f == field).map(|i| &self.values[i])
+    }
+}
+
+pub struct Function {
+    pub live: Rc<Live>,
+    pub code: u32,
+    pub kept: Vec<V>,
+}
+
+#[derive(Clone)]
+pub enum V {
+    Nothing,
+    Num(f64),
+    Bool(bool),
+    Str(Str),
+    /// Text that is still being put together.
+    Text(String),
+    List(Rc<Vec<V>>),
+    Object(Rc<Object>),
+    Maybe(Option<Rc<V>>),
+    Fn(Rc<Function>),
+    Setter(Setter<V>),
+    Job(JobRef),
+    File(PickedFile),
+    Event(Rc<Event>),
+    /// What an `async` function gives back, and what `Promise.all` waits with.
+    Later(Later<V>),
+    Gate(Rc<Gate>),
+    /// `useRef`, for a value and for an element.
+    Ref(Ref<V>),
+    Node(NodeRef),
+    Pair(Rc<(V, V)>),
+    /// From and to, for `slice`.
+    Span(usize, usize),
+    /// A piece of a `console.log`: 0 from the source, 1 text, 2 number, 3 yes or no.
+    Part(u8, Rc<V>),
+    /// An object in the list of an effect, compared by what is in it.
+    Fields(Rc<Vec<V>>),
+}
+
+impl V {
+    pub fn some(v: V) -> V {
+        V::Maybe(Some(Rc::new(v)))
+    }
+    pub fn list(v: Vec<V>) -> V {
+        V::List(Rc::new(v))
+    }
+    pub fn kind(&self) -> &'static str {
+        match self {
+            V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Object(_) => "object",
+            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
+            V::Span(..) => "span", V::Part(..) => "part", V::Fields(_) => "fields",
+        }
+    }
+    /// For the list of an effect.
+    pub fn dep(self) -> Dep {
+        match self {
+            V::Num(n) => Dep::num(n),
+            V::Bool(b) => Dep::bool(b),
+            V::Str(s) => Dep::text(s),
+            V::Setter(s) => Dep::setter(s),
+            V::List(l) => Dep::held(l),
+            V::Fn(f) => Dep::held(f),
+            V::Object(o) => Dep::held(o),
+            V::Fields(f) => Dep::Fields(f.iter().cloned().map(V::dep).collect()),
+            _ => Dep::Fields(Vec::new()),
+        }
+    }
+}
+impl PartialEq for V {
+    fn eq(&self, o: &V) -> bool {
+        match (self, o) {
+            (V::Num(a), V::Num(b)) => a == b,
+            (V::Bool(a), V::Bool(b)) => a == b,
+            (V::Str(a), V::Str(b)) => a == b,
+            (V::Job(a), V::Job(b)) => a == b,
+            (V::File(a), V::File(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Json for V {
+    fn write(&self, w: &mut json::Writer) {
+        match self {
+            V::Num(n) => n.write(w),
+            V::Bool(b) => b.write(w),
+            V::Str(s) => s.write(w),
+            V::List(l) => l.write(w),
+            V::Object(o) => {
+                let mut first = true;
+                w.open('{');
+                if !w.too_deep() {
+                    for (n, v) in o.shape.names.iter().zip(&o.values) {
+                        w.field(&mut first, n, v);
+                    }
+                }
+                w.close('}');
+            }
+            _ => 0.0f64.write(w),
+        }
+    }
+    fn read(r: &mut json::Reader) -> Result<V, Bad> {
+        r.shape("a type")
+    }
+}
+
+/// Data on its way from the thread that read it to the window.
+pub enum Raw {
+    Num(f64),
+    Bool(bool),
+    Str(String),
+    List(Vec<Raw>),
+    Object(&'static Shape, Vec<Raw>),
+}
+impl Raw {
+    fn read(r: &mut json::Reader, t: &JsonType) -> Result<Raw, Bad> {
+        Ok(match t {
+            JsonType::Num => Raw::Num(r.number()?),
+            JsonType::Bool => Raw::Bool(r.boolean()?),
+            JsonType::Str => Raw::Str(r.string()?),
+            JsonType::List(t) => {
+                let mut v = Vec::new();
+                r.list(|r| {
+                    v.push(Raw::read(r, t)?);
+                    Ok(())
+                })?;
+                Raw::List(v)
+            }
+            JsonType::Object(s) => {
+                let types = s.types.get().map_or(&[][..], |t| t);
+                let mut v: Vec<Option<Raw>> = types.iter().map(|_| None).collect();
+                r.object(|r, name| match s.names.iter().position(|n| *n == name) {
+                    Some(i) => {
+                        v[i] = Some(Raw::read(r, &types[i])?);
+                        Ok(true)
+                    }
+                    None => Ok(false),
+                })?;
+                let mut out = Vec::with_capacity(v.len());
+                for (v, n) in v.into_iter().zip(&s.names) {
+                    match v { Some(v) => out.push(v), None => return r.missing(n) }
+                }
+                Raw::Object(s, out)
+            }
+            JsonType::Other => return r.shape("a type"),
+        })
+    }
+    pub fn value(self) -> V {
+        match self {
+            Raw::Num(n) => V::Num(n),
+            Raw::Bool(b) => V::Bool(b),
+            Raw::Str(s) => V::Str(s.into()),
+            Raw::List(l) => V::list(l.into_iter().map(Raw::value).collect()),
+            Raw::Object(shape, v) => V::Object(Rc::new(Object { shape, values: v.into_iter().map(Raw::value).collect() })),
+        }
+    }
+}
+
+/// Types that something was asked to be read as. A number stands for them on other threads.
+static ASKED: Mutex<Vec<&'static JsonType>> = Mutex::new(Vec::new());
+
+pub fn ask(t: JsonType) -> usize {
+    let mut a = ASKED.lock().unwrap();
+    a.push(Box::leak(Box::new(t)));
+    a.len() - 1
+}
+pub fn parse(text: &str, n: usize) -> Result<Box<dyn Any + Send>, Bad> {
+    let t = ASKED.lock().unwrap()[n];
+    let mut r = json::Reader::new(text);
+    let v = Raw::read(&mut r, t);
+    match v {
+        Ok(v) => r.end().map(|_| Box::new(v) as Box<dyn Any + Send>),
+        // Cut off or damaged matters more than being something else.
+        Err(e) => Err(json::check(text).err().unwrap_or(e)),
+    }
+}
+
+/// Text that stays for as long as the program runs, once.
+pub fn intern(s: &str) -> &'static str {
+    static ALL: Mutex<Option<HashMap<&'static str, ()>>> = Mutex::new(None);
+    let mut all = ALL.lock().unwrap();
+    let all = all.get_or_insert_with(HashMap::new);
+    if let Some((k, _)) = all.get_key_value(s) {
+        return k;
+    }
+    let k: &'static str = Box::leak(s.into());
+    all.insert(k, ());
+    k
+}
+/// A number for the name of a field.
+pub fn symbol(s: &str) -> u32 {
+    static ALL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap();
+    all.iter().position(|x| x == s).unwrap_or_else(|| {
+        all.push(s.into());
+        all.len() - 1
+    }) as u32
+}

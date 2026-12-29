@@ -1,0 +1,9 @@
+{
+  "title": "ทดสอบตัวติดตั้ง Recur",
+  "width": 420,
+  "height": 240,
+  "id": "recur-install-check",
+  "version": "1.0.0",
+  "publisher": "Recur",
+  "permissions": ["files:read", "files:write"]
+}

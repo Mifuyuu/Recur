@@ -1,0 +1,20 @@
+{
+  "title": "อัลบั้มรูป",
+  "width": 820,
+  "height": 680,
+  "id": "recur-album",
+  "version": "1.0.0",
+  "publisher": "Recur",
+  "icon": "icon.png",
+  "permissions": [
+    "dialog:open",
+    "files:read",
+    "files:write",
+    "network:https://picsum.photos",
+    "network:https://fastly.picsum.photos"
+  ],
+  "update": {
+    "address": "http://127.0.0.1:47850/update.txt",
+    "key": "20fa67ae858acf19a0aeda81a1c249d09f10b1feec3700a170e1e243a310ea89"
+  }
+}

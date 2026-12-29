@@ -1,0 +1,148 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #f5f3ff;
+  color: #1e1b4b;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 28px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 8px rgba(30, 27, 75, 0.12);
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.track {
+  height: 10px;
+  border-radius: 999px;
+  background: #ddd6fe;
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #7c3aed;
+  transition: width 400ms ease-out;
+}
+
+.w1 { width: 10%; }
+.w2 { width: 20%; }
+.w3 { width: 30%; }
+.w4 { width: 40%; }
+.w5 { width: 50%; }
+.w6 { width: 60%; }
+.w7 { width: 70%; }
+.w8 { width: 80%; }
+.w9 { width: 90%; }
+.w10 { width: 100%; }
+
+main {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: start;
+  gap: 20px;
+  padding: 24px 28px 80px;
+}
+
+section {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #ede9fe;
+}
+
+h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.badge {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: white;
+  color: #6d28d9;
+  font-size: 13px;
+}
+
+.card {
+  position: relative;
+  padding: 14px 16px 14px 22px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 1px 3px rgba(30, 27, 75, 0.2);
+  cursor: pointer;
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out, border-color 160ms;
+  border-left: 5px solid #a78bfa;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px rgba(30, 27, 75, 0.22);
+}
+
+.card:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.sky { border-left-color: #0ea5e9; }
+.rose { border-left-color: #f43f5e; }
+.amber { border-left-color: #f59e0b; }
+
+.card p {
+  margin: 8px 0 0;
+  color: #57537a;
+}
+
+.card button {
+  display: block;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 8px;
+  background: #ede9fe;
+  color: #5b21b6;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 150ms, color 150ms;
+}
+
+.card button:hover {
+  background: #7c3aed;
+  color: white;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 5;
+  padding: 11px 20px;
+  border-radius: 999px;
+  background: #1e1b4b;
+  color: white;
+  box-shadow: 0 10px 30px rgba(30, 27, 75, 0.35);
+  opacity: 0;
+  transform: translate(-50%, 16px);
+  transition: opacity 200ms, transform 200ms;
+  pointer-events: none;
+}
+
+.shown {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

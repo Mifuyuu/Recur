@@ -1,0 +1,31 @@
+tests/cpu.py, 2026-12-26, Linux, 4 processors, Xvfb. 3 s each, both versions at the same time on two displays.
+CPU time per second, RAM (PSS), frames per second, time per frame (median / p95), drawn part of the window
+
+== v0.7 ==
+weather  sun turns, cloud drifts    880x620    40.0 ms/s    8.7 MB    62 frames/s    0.40 /   0.56 ms    7.0% of window
+weather  sun turns, cloud drifts    1920x1080    43.3 ms/s   12.5 MB    62 frames/s    0.55 /   0.72 ms    1.8% of window
+weather  sun turns, cloud drifts    3840x2160    40.0 ms/s   25.5 MB    62 frames/s    0.46 /   0.64 ms    0.5% of window
+weather  rain                       880x620    26.7 ms/s    9.0 MB    62 frames/s    0.22 /   0.29 ms    2.5% of window
+weather  rain                       1920x1080    30.0 ms/s   12.2 MB    62 frames/s    0.27 /   0.37 ms    0.7% of window
+weather  rain                       3840x2160    30.0 ms/s   25.8 MB    62 frames/s    0.28 /   0.40 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    8.6 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   12.3 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   25.5 MB     0 frames/s
+board    nothing moves              960x660     0.0 ms/s    7.3 MB     0 frames/s
+todo     nothing moves              520x680     0.0 ms/s    7.4 MB     0 frames/s
+counter  nothing moves              420x460     0.0 ms/s    6.7 MB     0 frames/s
+
+== v0.8 ==
+weather  sun turns, cloud drifts    880x620    40.0 ms/s    7.9 MB    62 frames/s    0.41 /   0.64 ms    7.0% of window
+weather  sun turns, cloud drifts    1920x1080    43.3 ms/s   11.5 MB    62 frames/s    0.48 /   0.63 ms    1.8% of window
+weather  sun turns, cloud drifts    3840x2160    40.0 ms/s   25.2 MB    62 frames/s    0.45 /   0.66 ms    0.5% of window
+weather  rain                       880x620    26.7 ms/s    8.2 MB    62 frames/s    0.21 /   0.28 ms    2.5% of window
+weather  rain                       1920x1080    30.0 ms/s   11.8 MB    62 frames/s    0.26 /   0.31 ms    0.7% of window
+weather  rain                       3840x2160    33.3 ms/s   25.2 MB    62 frames/s    0.29 /   0.46 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    8.1 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.4 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   24.8 MB     0 frames/s
+board    nothing moves              960x660     0.0 ms/s    7.6 MB     0 frames/s
+album    nothing moves              820x680     0.0 ms/s    8.5 MB     0 frames/s
+todo     nothing moves              520x680     0.0 ms/s    7.8 MB     0 frames/s
+counter  nothing moves              420x460     0.0 ms/s    6.6 MB     0 frames/s

@@ -1,0 +1,20 @@
+[package]
+name = "recur-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "recur"
+path = "src/main.rs"
+
+[dependencies]
+recur-compiler = { path = "../recur-compiler" }
+# `recur dev`
+recur-live = { path = "../recur-live", features = ["window"] }
+# With `sign`: makes keys and signs updates. Apps only ever check them.
+recur-native = { path = "../recur-native", features = ["sign"] }
+recur-installer = { path = "../recur-installer" }
+# Packs the app into its installer. The setup program holds only the half that unpacks.
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
+# Reads the app's icon, and writes its largest size.
+png = "0.18.1"

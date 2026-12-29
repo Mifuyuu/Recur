@@ -1,0 +1,22 @@
+# A workspace of its own: nothing here is part of Recur.
+[workspace]
+
+[package]
+name = "recur-compare-tauri"
+version = "0.4.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "=2.8.1"
+
+[dependencies]
+tauri = "=2.13.1"
+
+# What Tauri recommends for small programs. Recur's own profile is the same.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

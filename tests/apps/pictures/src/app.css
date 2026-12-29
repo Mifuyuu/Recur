@@ -1,0 +1,9 @@
+.page { width: 500px; }
+.fit { max-width: 100px; }
+.row { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.cover { width: 80px; height: 80px; object-fit: cover; }
+.contain { width: 80px; height: 80px; object-fit: contain; background: silver; }
+.round { width: 80px; height: 80px; border-radius: 999px; border: 2px solid black; box-sizing: border-box; }
+.block { display: block; height: 90px; }
+.thumb { width: 60px; }
+.wide { width: 160px; }

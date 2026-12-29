@@ -1,0 +1,10 @@
+{
+  "title": "ทดสอบอัปเดตตัวเอง Recur",
+  "width": 460,
+  "height": 300,
+  "id": "recur-update-check",
+  "version": "1.0.0",
+  "publisher": "Recur",
+  "permissions": ["files:read", "files:write"],
+  "update": { "address": "http://127.0.0.1:47836/update.txt", "key": "KEY" }
+}

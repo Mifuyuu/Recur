@@ -1,0 +1,7 @@
+@font-face {
+  font-family: "Heavy";
+  src: url("./Heavy.ttf") format("truetype");
+}
+
+.heavy { display: flex; font-family: "Heavy", sans-serif; }
+.big { font-size: 1.5rem; line-height: 2; letter-spacing: 2px; }

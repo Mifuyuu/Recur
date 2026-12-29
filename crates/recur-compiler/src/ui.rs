@@ -1,0 +1,1384 @@
+//! Files, names, functions and statements.
+use crate::css::Css;
+use crate::diag::{closest, Diag, Level};
+use crate::types::{ident, key_name, ObjTy, Ty};
+use oxc_allocator::Allocator;
+use oxc_ast::ast::*;
+use oxc_parser::Parser;
+use oxc_span::{GetSpan, SourceType, Span};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+/// The error itself is already in `diags`.
+pub type R<T> = Result<T, ()>;
+
+/// A function, whichever way it was written.
+#[derive(Clone, Copy)]
+pub struct FnLike<'a> {
+    pub params: &'a FormalParameters<'a>,
+    pub ret: Option<&'a TSTypeAnnotation<'a>>,
+    pub body: Body<'a>,
+    pub span: Span,
+    pub is_async: bool,
+}
+#[derive(Clone, Copy)]
+pub enum Body<'a> {
+    Block(&'a [Statement<'a>]),
+    Expr(&'a Expression<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum Item<'a> {
+    Func(FnLike<'a>),
+    Const(&'a Expression<'a>, Option<&'a TSTypeAnnotation<'a>>),
+    /// An imported picture, by its number.
+    Picture(usize),
+    /// An imported `.svg` file, by its number.
+    Drawn(usize),
+    /// `command<In, Out, Event>("name")`
+    Command(&'a CallExpression<'a>),
+}
+
+/// A picture file that goes into the app.
+pub struct PictureFile {
+    pub path: PathBuf,
+    /// What `src` holds at run time.
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub turn: u8,
+}
+
+/// A `.svg` file whose shapes go into the app.
+pub struct DrawnFile {
+    pub path: PathBuf,
+    /// What `src` holds at run time.
+    pub name: String,
+    /// Which of the drawings it became.
+    pub drawing: usize,
+}
+
+#[derive(Clone)]
+pub struct Param {
+    pub name: String,
+    pub ty: Ty,
+    pub optional: bool,
+}
+
+/// What callers need to know about a top-level item.
+#[derive(Clone)]
+pub enum Sig {
+    Component { rust: String, props: Vec<Param> },
+    Func { rust: String, params: Vec<Param>, ret: Ty },
+    Const { rust: String, ty: Ty },
+    /// A native command, by its number.
+    Command(usize),
+}
+
+struct Global<'a> {
+    module: usize,
+    name: String,
+    span: Span,
+    item: Item<'a>,
+    busy: bool,
+    sig: Option<R<Sig>>,
+}
+
+enum TypeItem<'a> {
+    Alias(&'a TSType<'a>),
+    Interface(&'a TSInterfaceDeclaration<'a>),
+}
+struct NamedType<'a> {
+    module: usize,
+    name: String,
+    item: TypeItem<'a>,
+    busy: bool,
+    done: Option<R<Ty>>,
+    slot: Option<usize>,
+}
+
+#[derive(Default)]
+struct Module<'a> {
+    path: PathBuf,
+    source: &'a str,
+    values: HashMap<String, usize>,
+    types: HashMap<String, usize>,
+    /// Exported name to the name inside the file.
+    exports: HashMap<String, String>,
+    /// Local names for `useState`, `loadData` and everything else that comes from "recur".
+    hooks: BTreeMap<String, &'static str>,
+    loading: bool,
+}
+
+#[derive(Clone)]
+pub struct Local {
+    pub rust: String,
+    pub ty: Ty,
+    pub depth: usize,
+}
+
+pub enum Ret {
+    /// Component: `return <jsx>` draws and leaves.
+    Render,
+    Want(Ty),
+    Infer(Option<Ty>),
+    /// Body of `useEffect`, which may return a function.
+    Cleanup,
+}
+
+/// Everything that belongs to the function being compiled.
+pub struct Frame {
+    pub scopes: Vec<BTreeMap<String, Local>>,
+    /// One entry per closure we are inside; collects what each must own.
+    pub captures: Vec<BTreeMap<String, Ty>>,
+    /// How to reach the state store from here.
+    pub st: &'static str,
+    pub ret: Ret,
+    pub hooks: u32,
+    /// Set while the code runs as part of drawing, where state must not change.
+    pub drawing: bool,
+    pub after_return: bool,
+    /// Set inside of an `async` function.
+    pub task: Option<crate::later::Task>,
+}
+
+pub struct Compiler<'a> {
+    arena: &'a Allocator,
+    modules: Vec<Module<'a>>,
+    pub(crate) module: usize,
+    globals: Vec<Global<'a>>,
+    types: Vec<NamedType<'a>>,
+    pub(crate) objects: Vec<ObjTy>,
+    pub(crate) frame: Frame,
+    out: String,
+    pub(crate) counter: u32,
+    pub css: Css,
+    pub class_names: Vec<String>,
+    pub diags: Vec<Diag>,
+    css_files: Vec<PathBuf>,
+    pub pictures: Vec<PictureFile>,
+    /// Shapes of every `<svg>`, as Rust, each once.
+    pub drawings: Vec<String>,
+    pub drawn: Vec<DrawnFile>,
+    /// Most memory pictures may use, in bytes, and the folder of the app.
+    pub image_memory: usize,
+    pub root: PathBuf,
+    pub native: crate::native::Native,
+    /// Whether the `async` function read last can fail, and all that can.
+    /// Something in the app closes its window.
+    pub closes: bool,
+    pub risky: bool,
+    pub failing: std::collections::HashSet<String>,
+}
+
+impl Frame {
+    fn new(ret: Ret) -> Frame {
+        let render = matches!(ret, Ret::Render);
+        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, after_return: false, task: None }
+    }
+}
+
+impl<'a> Compiler<'a> {
+    pub fn new(arena: &'a Allocator) -> Self {
+        Compiler {
+            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), frame: Frame::new(Ret::Infer(None)),
+            out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
+            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, risky: false, failing: Default::default(),
+        }
+    }
+
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.modules.iter().map(|m| m.path.clone()).chain(self.css_files.iter().cloned()).chain(self.css.fonts.iter().map(|f| f.path.clone())).chain(self.pictures.iter().map(|p| p.path.clone())).chain(self.drawn.iter().map(|p| p.path.clone())).collect()
+    }
+
+    // ---- messages ----
+
+    pub fn source(&self) -> &'a str {
+        self.modules[self.module].source
+    }
+    pub fn report(&mut self, span: Span, message: impl Into<String>, hint: Option<String>) {
+        let file = self.modules[self.module].path.clone();
+        self.diags.push(Diag { level: Level::Error, file, span: (span.start as usize, span.end as usize), message: message.into(), hint });
+    }
+    pub fn warn(&mut self, span: Span, message: impl Into<String>, hint: Option<&str>) {
+        self.report(span, message, hint.map(String::from));
+        self.diags.last_mut().unwrap().level = Level::Warning;
+    }
+    pub fn fail<T>(&mut self, span: Span, message: impl Into<String>) -> R<T> {
+        self.report(span, message, None);
+        Err(())
+    }
+    pub fn fail_hint<T>(&mut self, span: Span, message: impl Into<String>, hint: impl Into<String>) -> R<T> {
+        self.report(span, message, Some(hint.into()));
+        Err(())
+    }
+
+    pub fn next(&mut self) -> u32 {
+        self.counter += 1;
+        self.counter
+    }
+
+    // ---- files ----
+
+    pub fn app(&mut self, entry: &Path) -> R<(String, String)> {
+        let m = match self.load(entry) {
+            Some(m) => m,
+            None => {
+                self.diags.push(Diag { level: Level::Error, file: entry.to_path_buf(), span: (0, 0), message: format!("ไม่พบไฟล์ {}", entry.display()), hint: None });
+                return Err(());
+            }
+        };
+        self.css.finish();
+        self.class_names = self.css.class_names();
+        if self.diags.iter().any(|d| d.level == Level::Error) {
+            // Missing files and syntax errors make everything after them noise.
+            return Err(());
+        }
+        self.module = m;
+        let root = match self.modules[m].exports.get("default").and_then(|n| self.modules[m].values.get(n)) {
+            Some(&g) => g,
+            None => return self.fail_hint(Span::new(0, 0), "ไฟล์หลักต้องมี export default", "เช่น export default function App() { ... }"),
+        };
+        let root_sig = self.signature(root);
+        // Check everything, used or not, so that mistakes show up early.
+        for g in 0..self.globals.len() {
+            let _ = self.signature(g);
+        }
+        for t in 0..self.types.len() {
+            self.module = self.types[t].module;
+            let _ = self.named_type(t, Span::new(0, 0));
+        }
+        self.module = m;
+        let span = self.globals[root].span;
+        match root_sig? {
+            Sig::Component { rust, props } if props.is_empty() => {
+                let native = self.native_code(span)?;
+                let code = format!("{}\n{native}\n{}", self.struct_code(), self.out);
+                Ok((code, rust))
+            }
+            Sig::Component { .. } => self.fail(span, "คอมโพเนนต์หลักต้องไม่มี props"),
+            _ => self.fail_hint(span, "export default ของไฟล์หลักต้องเป็นคอมโพเนนต์", "ชื่อขึ้นต้นด้วยตัวใหญ่และ return JSX"),
+        }
+    }
+
+    fn load(&mut self, path: &Path) -> Option<usize> {
+        let path = crate::full_path(path)?;
+        if let Some(i) = self.modules.iter().position(|m| m.path == path) {
+            return Some(i);
+        }
+        let text = std::fs::read_to_string(&path).ok()?;
+        let source: &'a str = self.arena.alloc_str(text.trim_start_matches('\u{feff}'));
+        self.modules.push(Module { path: path.clone(), source, loading: true, ..Default::default() });
+        let me = self.modules.len() - 1;
+        self.module = me;
+        let parsed = Parser::new(self.arena, source, SourceType::tsx()).parse();
+        let errors: Vec<_> = parsed.diagnostics.errors().map(|d| (d.labels.first().map(|l| (l.offset(), l.len())), d.message.to_string(), d.help.as_ref().map(|h| h.to_string()))).collect();
+        for (at, m, h) in errors {
+            let (o, l) = at.unwrap_or((0, 0));
+            self.report(Span::new(o, o + l), format!("เขียนผิดไวยากรณ์: {m}"), h);
+        }
+        let program: &'a Program<'a> = self.arena.alloc(parsed.program);
+        for s in &program.body {
+            self.module = me;
+            self.top_level(me, s, &path);
+        }
+        self.modules[me].loading = false;
+        Some(me)
+    }
+
+    fn top_level(&mut self, me: usize, s: &'a Statement<'a>, path: &Path) {
+        match s {
+            Statement::ImportDeclaration(i) => self.import(me, i, path),
+            Statement::ExportDefaultDeclaration(e) => {
+                let name = match &e.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
+                        let name = f.id.as_ref().map_or("Default".to_string(), |i| i.name.to_string());
+                        self.function(me, &name, f);
+                        name
+                    }
+                    ExportDefaultDeclarationKind::Identifier(i) => i.name.to_string(),
+                    d => match d.as_expression() {
+                        Some(x) => {
+                            self.value(me, "Default", x, None, e.span);
+                            "Default".to_string()
+                        }
+                        None => return self.report(e.span, "ยังไม่รองรับ export default แบบนี้", None),
+                    },
+                };
+                self.modules[me].exports.insert("default".into(), name);
+            }
+            Statement::ExportDeclaration(e) => {
+                for n in self.declare(me, &e.declaration) {
+                    self.modules[me].exports.insert(n.clone(), n);
+                }
+            }
+            Statement::ExportNamedDeclaration(e) => {
+                for x in &e.specifiers {
+                    self.modules[me].exports.insert(x.exported.name().to_string(), x.local.name().to_string());
+                }
+            }
+            Statement::EmptyStatement(_) => {}
+            _ => match s.as_declaration() {
+                Some(d) => {
+                    self.declare(me, d);
+                }
+                None => self.report(s.span(), "นอกฟังก์ชันใส่ได้เฉพาะ import, export, type, function และ const", None),
+            },
+        }
+    }
+
+    fn import(&mut self, me: usize, i: &'a ImportDeclaration<'a>, path: &Path) {
+        let Some(from) = i.source.value.as_str() else { return };
+        let specs: &[_] = i.specifiers.as_ref().map_or(&[], |s| &s[..]);
+        if from == "recur" {
+            for s in specs {
+                match s {
+                    ImportDeclarationSpecifier::ImportSpecifier(x) => match x.imported.name().as_str() {
+                        "useState" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useState");
+                        }
+                        "useEffect" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useEffect");
+                        }
+                        "useWindow" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useWindow");
+                        }
+                        "useRef" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useRef");
+                        }
+                        "VirtualList" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "VirtualList");
+                        }
+                        n if crate::native::FUNCTIONS.contains(&n) => {
+                            let n = crate::native::FUNCTIONS.iter().find(|f| **f == n).unwrap();
+                            self.modules[me].hooks.insert(x.local.name.to_string(), n);
+                        }
+                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" => {}
+                        "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" => {}
+                        n if n.starts_with("use") => self.report(x.span, format!("ยังไม่มี {n}"), Some("ใช้ได้: useState, useEffect, useRef และ useWindow".into())),
+                        n => {
+                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "useState", "useEffect", "useRef", "useWindow"])).map(|k| format!("หมายถึง {k} หรือเปล่า"));
+                            self.report(x.span, format!("recur ไม่มี {n}"), near)
+                        }
+                    },
+                    _ => self.report(s.span(), "import จาก recur ต้องใช้ปีกกา", Some("เช่น import { useState } from \"recur\"".into())),
+                }
+            }
+            return;
+        }
+        if !from.starts_with('.') {
+            let hint = if from == "react" || from.starts_with("react/") { "เปลี่ยน \"react\" เป็น \"recur\"" } else { "Recur ไม่มีตัวรัน JavaScript จึงใช้แพ็กเกจจาก npm ไม่ได้" };
+            return self.report(i.source.span, format!("ใช้ {from} ไม่ได้"), Some(hint.into()));
+        }
+        let base = path.parent().unwrap().join(from);
+        if from.ends_with(".css") {
+            if !specs.is_empty() {
+                return self.report(i.span, "ยังไม่รองรับ CSS modules", Some(format!("เขียน import \"{from}\" เฉย ๆ แล้วใช้ className ตามชื่อ class")));
+            }
+            match (crate::full_path(&base), std::fs::read_to_string(&base)) {
+                (Some(p), Ok(text)) => {
+                    self.css.add_file(&p, &text);
+                    if !self.css_files.contains(&p) {
+                        self.css_files.push(p);
+                    }
+                }
+                _ => self.report(i.source.span, format!("ไม่พบไฟล์ {from}"), None),
+            }
+            return;
+        }
+        let ending = from.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        if matches!(ending.as_str(), "png" | "jpg" | "jpeg") {
+            return self.picture(me, i, from, &base, specs);
+        }
+        if ending == "svg" {
+            return self.svg_file(me, i, from, &base, specs);
+        }
+        if matches!(ending.as_str(), "gif" | "webp" | "bmp" | "ico" | "avif") {
+            return self.report(i.source.span, format!("ยังไม่รองรับรูปแบบ .{ending}"), Some("แปลงเป็น .png หรือ .jpg ก่อน".into()));
+        }
+        let tries = [base.clone(), PathBuf::from(format!("{}.tsx", base.display())), PathBuf::from(format!("{}.ts", base.display())), base.join("index.tsx")];
+        let Some(file) = tries.iter().find(|p| p.is_file()) else {
+            return self.report(i.source.span, format!("ไม่พบไฟล์ {from}"), None);
+        };
+        if !matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "ts")) {
+            return self.report(i.source.span, format!("ยัง import ไฟล์แบบนี้ไม่ได้: {from}"), Some("ใช้ได้: .tsx, .ts, .css, .png, .jpg และ .svg".into()));
+        }
+        let Some(other) = self.load(file) else { return self.report(i.source.span, format!("อ่านไฟล์ {from} ไม่ได้"), None) };
+        self.module = me;
+        if self.modules[other].loading {
+            return self.report(i.source.span, "สองไฟล์นี้ import กันไปมาเป็นวง", Some("ย้ายส่วนที่ใช้ร่วมกันไปไว้ไฟล์ที่สาม".into()));
+        }
+        for s in specs {
+            let (name, local, span) = match s {
+                ImportDeclarationSpecifier::ImportSpecifier(x) => (x.imported.name().to_string(), x.local.name.to_string(), x.span),
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(x) => ("default".to_string(), x.local.name.to_string(), x.span),
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(x) => {
+                    self.report(x.span, "ยังไม่รองรับ import * as", None);
+                    continue;
+                }
+            };
+            let o = &self.modules[other];
+            let inner = o.exports.get(&name).cloned();
+            let value = inner.as_ref().and_then(|n| o.values.get(n)).copied();
+            let ty = inner.as_ref().and_then(|n| o.types.get(n)).copied();
+            if value.is_none() && ty.is_none() {
+                let near = closest(&name, o.exports.keys().map(|k| k.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
+                self.report(span, format!("{from} ไม่ได้ export {}", if name == "default" { "default".into() } else { name }), near);
+                continue;
+            }
+            if let Some(v) = value {
+                self.bind_global(me, &local, v, span);
+            }
+            if let Some(t) = ty {
+                self.modules[me].types.insert(local, t);
+            }
+        }
+    }
+
+    /// `import photo from "./photo.jpg"`
+    fn picture(&mut self, me: usize, i: &'a ImportDeclaration<'a>, from: &str, base: &Path, specs: &[ImportDeclarationSpecifier<'a>]) {
+        let [ImportDeclarationSpecifier::ImportDefaultSpecifier(x)] = specs else {
+            return self.report(i.span, "import รูปต้องตั้งชื่อหนึ่งชื่อ", Some(format!("เช่น import photo from \"{from}\"")));
+        };
+        let (Some(path), Ok(data)) = (crate::full_path(base), std::fs::read(base)) else {
+            return self.report(i.source.span, format!("ไม่พบไฟล์ {from}"), None);
+        };
+        let n = match self.pictures.iter().position(|p| p.path == path) {
+            Some(n) => n,
+            None => {
+                let p = match recur_runtime::images::probe(&data) {
+                    Ok(p) => p,
+                    Err(_) => return self.report(i.source.span, format!("เปิดรูป {from} ไม่ได้"), Some("ไฟล์อาจเสีย หรือไม่ใช่ PNG กับ JPEG จริง ลองบันทึกใหม่จากโปรแกรมแต่งรูป".into())),
+                };
+                if p.needs > self.image_memory / 2 {
+                    let mb = |b: usize| b.div_ceil(1 << 20);
+                    return self.report(
+                        i.source.span,
+                        format!("รูป {from} ({} x {}) ต้องใช้แรม {} MB ตอนเปิด เกินเพดานของรูปที่ตั้งไว้", p.width, p.height, mb(p.needs)),
+                        Some(format!("ย่อรูป หรือบันทึกเป็น JPEG แบบธรรมดา (ไม่ใช่ progressive) หรือตั้ง \"imageMemory\": {} ใน recur.json", mb(p.needs * 2))),
+                    );
+                }
+                let name = path.strip_prefix(&self.root).unwrap_or(&path).display().to_string().replace('\\', "/");
+                self.pictures.push(PictureFile { path, name, width: p.width, height: p.height, turn: p.turn });
+                self.pictures.len() - 1
+            }
+        };
+        self.add(me, &x.local.name, Item::Picture(n), x.span);
+    }
+
+    /// `import logo from "./logo.svg"`
+    fn svg_file(&mut self, me: usize, i: &'a ImportDeclaration<'a>, from: &str, base: &Path, specs: &[ImportDeclarationSpecifier<'a>]) {
+        let [ImportDeclarationSpecifier::ImportDefaultSpecifier(x)] = specs else {
+            return self.report(i.span, "import รูปต้องตั้งชื่อหนึ่งชื่อ", Some(format!("เช่น import logo from \"{from}\"")));
+        };
+        let (Some(path), Ok(text)) = (crate::full_path(base), std::fs::read_to_string(base)) else {
+            return self.report(i.source.span, format!("ไม่พบไฟล์ {from} หรือไฟล์ไม่ใช่ข้อความ UTF-8"), None);
+        };
+        let n = match self.drawn.iter().position(|p| p.path == path) {
+            Some(n) => n,
+            None => {
+                let done = match crate::svg::file(&text) {
+                    Ok(d) => d,
+                    Err(problems) => {
+                        for (span, message, hint) in problems {
+                            self.diags.push(Diag { level: Level::Error, file: path.clone(), span, message, hint });
+                        }
+                        return;
+                    }
+                };
+                if done.no_size {
+                    self.diags.push(Diag { level: Level::Warning, file: path.clone(), span: (0, 0), message: "ไฟล์นี้ไม่ได้บอก width และ height จึงใช้ขนาดจาก viewBox".into(), hint: Some("ตั้ง width หรือ height ที่ <img> หรือใน CSS ถ้าต้องการขนาดอื่น".into()) });
+                }
+                let drawing = self.drawing(done.code);
+                let name = path.strip_prefix(&self.root).unwrap_or(&path).display().to_string().replace('\\', "/");
+                self.drawn.push(DrawnFile { path, name, drawing });
+                self.drawn.len() - 1
+            }
+        };
+        self.add(me, &x.local.name, Item::Drawn(n), x.span);
+    }
+
+    /// The number of these shapes. The same icon in two places is in the program once.
+    pub fn drawing(&mut self, code: String) -> usize {
+        self.drawings.iter().position(|d| *d == code).unwrap_or_else(|| {
+            self.drawings.push(code);
+            self.drawings.len() - 1
+        })
+    }
+
+    fn bind_global(&mut self, me: usize, name: &str, g: usize, span: Span) {
+        if self.modules[me].values.insert(name.to_string(), g).is_some() {
+            self.report(span, format!("มีชื่อ {name} ซ้ำในไฟล์นี้"), None);
+        }
+    }
+
+    fn add(&mut self, me: usize, name: &str, item: Item<'a>, span: Span) {
+        self.globals.push(Global { module: me, name: name.to_string(), span, item, busy: false, sig: None });
+        self.bind_global(me, name, self.globals.len() - 1, span);
+    }
+
+    fn function(&mut self, me: usize, name: &str, f: &'a Function<'a>) {
+        if let Ok(l) = self.fn_like(f) {
+            self.add(me, name, Item::Func(l), f.id.as_ref().map_or(f.span, |i| i.span));
+        }
+    }
+
+    pub fn fn_like(&mut self, f: &'a Function<'a>) -> R<FnLike<'a>> {
+        if f.generator {
+            return self.fail(f.span, "ยังไม่รองรับ generator");
+        }
+        if let Some(t) = &f.type_parameters {
+            return self.fail(t.span, "ยังไม่รองรับฟังก์ชัน generic");
+        }
+        let Some(body) = &f.body else { return self.fail(f.span, "ฟังก์ชันนี้ไม่มีเนื้อหา") };
+        Ok(FnLike { params: &f.params, ret: f.return_type.as_deref(), body: Body::Block(&body.statements), span: f.span, is_async: f.r#async })
+    }
+
+    pub fn arrow_like(&mut self, f: &'a ArrowFunctionExpression<'a>) -> R<FnLike<'a>> {
+        if let Some(t) = &f.type_parameters {
+            return self.fail(t.span, "ยังไม่รองรับฟังก์ชัน generic");
+        }
+        let body = match &f.body {
+            ArrowFunctionBody::FunctionBody(b) => Body::Block(&b.statements),
+            b => Body::Expr(b.to_expression()),
+        };
+        Ok(FnLike { params: &f.params, ret: f.return_type.as_deref(), body, span: f.span, is_async: f.r#async })
+    }
+
+    fn value(&mut self, me: usize, name: &str, x: &'a Expression<'a>, ann: Option<&'a TSTypeAnnotation<'a>>, span: Span) {
+        let item = match x.without_parentheses() {
+            Expression::ArrowFunctionExpression(f) => match self.arrow_like(f) { Ok(l) => Item::Func(l), Err(()) => return },
+            Expression::FunctionExpression(f) => match self.fn_like(f) { Ok(l) => Item::Func(l), Err(()) => return },
+            Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(i) if self.modules[me].hooks.get(i.name.as_str()) == Some(&"command")) => Item::Command(c),
+            _ => Item::Const(x, ann),
+        };
+        if let (Item::Func(_), Some(a)) = (item, ann) {
+            self.report(a.span, "บอกชนิดที่พารามิเตอร์ของฟังก์ชันแทนการบอกที่ชื่อตัวแปร", Some("เช่น const Row = ({ name }: { name: string }) => ...".into()));
+        }
+        self.add(me, name, item, span);
+    }
+
+    /// Returns the names it introduced.
+    fn declare(&mut self, me: usize, d: &'a Declaration<'a>) -> Vec<String> {
+        let mut names = Vec::new();
+        match d {
+            Declaration::FunctionDeclaration(f) => {
+                let name = f.id.as_ref().unwrap().name.to_string();
+                self.function(me, &name, f);
+                names.push(name);
+            }
+            Declaration::VariableDeclaration(v) => {
+                if v.kind != VariableDeclarationKind::Const {
+                    self.report(v.span, "ตัวแปรนอกฟังก์ชันต้องเป็น const", Some("ค่าที่เปลี่ยนได้ให้เก็บด้วย useState".into()));
+                    return names;
+                }
+                for x in &v.declarations {
+                    match (&x.id, &x.init) {
+                        (BindingPattern::BindingIdentifier(i), Some(init)) => {
+                            self.value(me, &i.name, init, x.type_annotation.as_deref(), i.span);
+                            names.push(i.name.to_string());
+                        }
+                        _ => self.report(x.span, "const ตรงนี้ต้องเป็น ชื่อ = ค่า", None),
+                    }
+                }
+            }
+            Declaration::TSTypeAliasDeclaration(t) => {
+                if let Some(p) = &t.type_parameters {
+                    self.report(p.span, "ยังไม่รองรับชนิด generic", None);
+                }
+                self.add_type(me, &t.id, TypeItem::Alias(&t.type_annotation));
+                names.push(t.id.name.to_string());
+            }
+            Declaration::TSInterfaceDeclaration(t) => {
+                if t.type_parameters.is_some() || !t.extends.is_empty() {
+                    self.report(t.span, "ยังไม่รองรับ interface แบบ generic หรือ extends", None);
+                }
+                self.add_type(me, &t.id, TypeItem::Interface(t));
+                names.push(t.id.name.to_string());
+            }
+            Declaration::ClassDeclaration(c) => self.report(Span::new(c.span.start, c.span.start + 5), "ไม่รองรับ class", Some("เขียนเป็นคอมโพเนนต์แบบฟังก์ชัน".into())),
+            _ => self.report(d.span(), "ยังไม่รองรับการประกาศแบบนี้", None),
+        }
+        names
+    }
+
+    fn add_type(&mut self, me: usize, id: &BindingIdentifier<'a>, item: TypeItem<'a>) {
+        self.types.push(NamedType { module: me, name: id.name.to_string(), item, busy: false, done: None, slot: None });
+        if self.modules[me].types.insert(id.name.to_string(), self.types.len() - 1).is_some() {
+            self.report(id.span, format!("มีชนิด {} ซ้ำในไฟล์นี้", id.name), None);
+        }
+    }
+
+    pub fn type_named(&self, name: &str) -> Option<usize> {
+        self.modules[self.module].types.get(name).copied()
+    }
+
+    pub fn named_type(&mut self, i: usize, at: Span) -> R<Ty> {
+        if let Some(t) = &self.types[i].done {
+            return t.clone();
+        }
+        if self.types[i].busy {
+            // A type that contains itself: give it a number now and fill it in when done.
+            if !matches!(self.types[i].item, TypeItem::Interface(_) | TypeItem::Alias(TSType::TSTypeLiteral(_))) {
+                return self.fail(at, "ชนิดนี้อ้างถึงตัวเองวนไปมา");
+            }
+            let slot = match self.types[i].slot {
+                Some(s) => s,
+                None => {
+                    self.objects.push(ObjTy { name: Some(self.types[i].name.clone()), fields: vec![(format!("\u{0}{i}"), Ty::Void)], optional: Vec::new() });
+                    self.objects.len() - 1
+                }
+            };
+            self.types[i].slot = Some(slot);
+            return Ok(Ty::Object(slot));
+        }
+        self.types[i].busy = true;
+        let back = std::mem::replace(&mut self.module, self.types[i].module);
+        let name = Some(self.types[i].name.clone());
+        let members = match self.types[i].item {
+            TypeItem::Interface(t) => Some(&t.body.body[..]),
+            TypeItem::Alias(TSType::TSTypeLiteral(l)) => Some(&l.members[..]),
+            TypeItem::Alias(_) => None,
+        };
+        let r = match (members, &self.types[i].item) {
+            (Some(m), _) => self.members(name, None, m).map(|t| match self.types[i].slot {
+                Some(slot) => {
+                    let Ty::Object(made) = t else { unreachable!() };
+                    let (fields, optional) = (self.objects[made].fields.clone(), self.objects[made].optional.clone());
+                    self.objects[slot].fields = fields;
+                    self.objects[slot].optional = optional;
+                    self.objects[made].fields = vec![(format!("unused{made}"), Ty::Bool)];
+                    self.objects[made].name = None;
+                    Ty::Object(slot)
+                }
+                None => t,
+            }),
+            (None, TypeItem::Alias(t)) => {
+                let t: &'a TSType<'a> = t;
+                self.ty(t)
+            }
+            _ => unreachable!(),
+        };
+        self.module = back;
+        self.types[i].done = Some(r.clone());
+        r
+    }
+
+    // ---- top-level items ----
+
+    pub fn global(&self, name: &str) -> Option<usize> {
+        self.modules[self.module].values.get(name).copied()
+    }
+    /// What a `const` outside functions is made of, by its name in a file, and the file that it is in.
+    pub fn const_in(&self, module: usize, name: &str) -> Option<(&'a Expression<'a>, usize)> {
+        let g = &self.globals[*self.modules[module].values.get(name)?];
+        match g.item { Item::Const(e, _) => Some((e, g.module)), _ => None }
+    }
+    /// Whether this global name is an imported picture.
+    pub fn is_picture(&self, name: &str) -> bool {
+        self.global(name).is_some_and(|g| matches!(self.globals[g].item, Item::Picture(_) | Item::Drawn(_)))
+    }
+    pub fn is_hook(&self, name: &str, hook: &str) -> bool {
+        self.modules[self.module].hooks.get(name).map_or(false, |h| *h == hook)
+    }
+    pub fn is_use_state(&self, name: &str) -> bool {
+        self.is_hook(name, "useState")
+    }
+    pub fn value_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.modules[self.module].values.keys().cloned().collect();
+        v.extend(self.frame.scopes.iter().flat_map(|s| s.keys().cloned()));
+        v
+    }
+
+    /// Compiles an item the first time it is needed.
+    pub fn signature(&mut self, g: usize) -> R<Sig> {
+        if let Some(s) = &self.globals[g].sig {
+            return s.clone();
+        }
+        let (name, item, span) = (self.globals[g].name.clone(), self.globals[g].item, self.globals[g].span);
+        if self.globals[g].busy {
+            return self.fail_hint(span, format!("{name} เรียกตัวเองวนไปมาโดยไม่บอกชนิดที่คืนค่า"), "เติมชนิดหลังวงเล็บ เช่น function f(n: number): number");
+        }
+        self.globals[g].busy = true;
+        let back = std::mem::replace(&mut self.module, self.globals[g].module);
+        let frame = std::mem::replace(&mut self.frame, Frame::new(Ret::Infer(None)));
+        let r = match item {
+            Item::Const(x, ann) => self.constant(g, &name, x, ann),
+            Item::Picture(_) | Item::Drawn(_) => {
+                let file = match item { Item::Picture(n) => &self.pictures[n].name, Item::Drawn(n) => &self.drawn[n].name, _ => unreachable!() };
+                let rust = format!("k{g}_{}", ident(&name));
+                self.out += &format!("fn {rust}(_: &mut Store) -> Str {{ {} }}\n", crate::expr::literal(file));
+                Ok(Sig::Const { rust, ty: Ty::Str })
+            }
+            Item::Command(c) => self.command(&name, c),
+            Item::Func(f) if name.starts_with(|c: char| c.is_uppercase()) => self.component(g, &name, f),
+            Item::Func(f) => self.plain_function(g, &name, f),
+        };
+        self.frame = frame;
+        self.module = back;
+        self.globals[g].sig = Some(r.clone());
+        r
+    }
+
+    fn constant(&mut self, g: usize, name: &str, x: &'a Expression<'a>, ann: Option<&'a TSTypeAnnotation<'a>>) -> R<Sig> {
+        let want = ann.map(|a| self.annotation(a)).transpose()?;
+        let (code, ty) = self.expr(x, want.as_ref())?;
+        let (code, ty) = match want {
+            Some(w) => (self.coerce(code, &ty, &w, x.span())?, w),
+            None => (code, ty),
+        };
+        if ty == Ty::EmptyArray {
+            return self.fail_hint(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", format!("บอกชนิดด้วย เช่น const {name}: string[] = []"));
+        }
+        let rust = format!("k{g}_{}", ident(name));
+        let t = self.rust(&ty);
+        if ty.is_event() || ty == Ty::Void {
+            return self.fail(x.span(), "เก็บค่านี้ไว้ใน const ไม่ได้");
+        }
+        let literal = matches!(x.without_parentheses(), Expression::NumericLiteral(_) | Expression::StringLiteral(_) | Expression::BooleanLiteral(_));
+        self.out += &if literal {
+            format!("fn {rust}(st: &mut Store) -> {t} {{ {code} }}\n")
+        } else {
+            // Built once, on first use.
+            format!(
+                "fn {rust}(st: &mut Store) -> {t} {{\n    thread_local!(static V: std::cell::OnceCell<{t}> = const {{ std::cell::OnceCell::new() }});\n    \
+                 if let Some(v) = V.with(|v| v.get().cloned()) {{ return v; }}\n    let v: {t} = {code};\n    V.with(|c| {{ let _ = c.set(v.clone()); }});\n    v\n}}\n"
+            )
+        };
+        Ok(Sig::Const { rust, ty })
+    }
+
+    fn component(&mut self, g: usize, name: &str, f: FnLike<'a>) -> R<Sig> {
+        self.frame = Frame::new(Ret::Render);
+        let rust = format!("c{g}_{}", ident(name));
+        if f.is_async {
+            return self.fail_hint(self.globals[g].span, "คอมโพเนนต์เป็น async ไม่ได้", "โหลดข้อมูลในฟังก์ชัน async แล้วเรียกใน useEffect จากนั้นเก็บผลด้วย useState");
+        }
+        if f.params.items.len() > 1 || f.params.rest.is_some() {
+            return self.fail_hint(f.params.span, "คอมโพเนนต์รับ props ได้ตัวเดียว", format!("เช่น function {name}({{ title }}: {{ title: string }})"));
+        }
+        let mut props = Vec::new();
+        let mut args = String::new();
+        let mut start = String::new();
+        if let Some(p) = f.params.items.first() {
+            let Some(a) = &p.type_annotation else {
+                return self.fail_hint(p.span, "props ต้องบอกชนิด", format!("เช่น function {name}({{ title }}: {{ title: string }})"));
+            };
+            let Ty::Object(o) = self.annotation(a)? else { return self.fail(a.span, "ชนิดของ props ต้องเป็น { ... }") };
+            let (fields, optional) = (self.objects[o].fields.clone(), self.objects[o].optional.clone());
+            // Which props the pattern picks, under which name, with which default.
+            let mut picked: HashMap<String, (&'a BindingIdentifier<'a>, Option<&'a Expression<'a>>)> = HashMap::new();
+            let mut whole = None;
+            match &p.pattern {
+                BindingPattern::BindingIdentifier(i) => whole = Some(i),
+                BindingPattern::ObjectPattern(pat) => {
+                    if let Some(r) = &pat.rest {
+                        return self.fail(r.span, "ยังไม่รองรับ ...rest ใน props");
+                    }
+                    for x in &pat.properties {
+                        let key = key_name(&x.key).unwrap_or_default();
+                        if !fields.iter().any(|f| f.0 == key) {
+                            let near = closest(&key, fields.iter().map(|f| f.0.as_str())).map(|k| format!("หมายถึง {k} หรือเปล่า"));
+                            self.report(x.span, format!("ชนิดของ props ไม่มี {key}"), near);
+                            continue;
+                        }
+                        let (id, default) = match &x.value {
+                            BindingPattern::BindingIdentifier(i) => (&**i, None),
+                            BindingPattern::AssignmentPattern(a) => match &a.left {
+                                BindingPattern::BindingIdentifier(i) => (&**i, Some(&a.right)),
+                                _ => return self.fail(x.span, "ยังไม่รองรับการแกะค่าซ้อนกัน"),
+                            },
+                            _ => return self.fail(x.span, "ยังไม่รองรับการแกะค่าซ้อนกัน"),
+                        };
+                        picked.insert(key, (id, default));
+                    }
+                }
+                _ => return self.fail(p.span, "props ต้องเป็นชื่อหรือ { ... }"),
+            }
+            for (i, (field, ty)) in fields.iter().enumerate() {
+                let pick = picked.get(field).copied();
+                let default = pick.and_then(|p| p.1);
+                let is_optional = optional.contains(field);
+                if is_optional && default.is_none() {
+                    let at = pick.map_or(a.span, |p| p.0.span);
+                    self.report(at, format!("{field} เป็นค่าไม่บังคับ (?) จึงต้องมีค่าเริ่มต้น"), Some(format!("เขียน {{ {field} = ... }} ในวงเล็บของคอมโพเนนต์")));
+                }
+                let rt = self.rust(ty);
+                args += &format!(", p{i}: {}", if is_optional { format!("Option<{rt}>") } else { rt });
+                if let Some((id, default)) = pick {
+                    let value = match default {
+                        Some(d) if is_optional => {
+                            let c = self.expr_as(d, ty)?;
+                            format!("match p{i} {{ Some(v) => v, None => {c} }}")
+                        }
+                        Some(d) => {
+                            self.warn(d.span(), format!("{field} เป็นค่าบังคับ ค่าเริ่มต้นนี้จึงไม่ถูกใช้"), Some("เติม ? หลังชื่อในชนิดของ props ถ้าต้องการให้เว้นได้"));
+                            format!("p{i}")
+                        }
+                        None => format!("p{i}"),
+                    };
+                    let l = self.bind(&id.name, ty.clone());
+                    start += &format!("    let {l} = {value};\n");
+                }
+                props.push(Param { name: field.clone(), ty: ty.clone(), optional: is_optional });
+            }
+            if let Some(i) = whole {
+                let l = self.bind(&i.name, Ty::Object(o));
+                let f: Vec<String> = fields.iter().enumerate().map(|(i, (n, _))| format!("f_{}: p{i}", ident(n))).collect();
+                start += &format!("    let {l} = T{o} {{ {} }};\n", f.join(", "));
+            }
+        }
+        let sig = Sig::Component { rust: rust.clone(), props };
+        // Known before the body, so a component may contain itself.
+        self.globals[g].sig = Some(Ok(sig.clone()));
+        let body = match f.body {
+            Body::Block(s) => {
+                if !always_returns(s) {
+                    self.report(self.globals[g].span, format!("{name} ต้อง return JSX ทุกทาง"), Some("ชื่อที่ขึ้นต้นด้วยตัวใหญ่คือคอมโพเนนต์ ถ้าไม่ใช่ให้ขึ้นต้นด้วยตัวเล็ก".into()));
+                }
+                self.block(s)?
+            }
+            Body::Expr(x) => self.child(x)?,
+        };
+        self.out += &format!("fn {rust}(cx: &mut Cx{args}) {{\n{start}{body}}}\n");
+        Ok(sig)
+    }
+
+    fn plain_function(&mut self, g: usize, name: &str, f: FnLike<'a>) -> R<Sig> {
+        let rust = format!("f{g}_{}", ident(name));
+        let (params, args, start) = self.params(f, None)?;
+        let ret = f.ret.map(|r| self.annotation(r)).transpose()?;
+        if let Some(t) = &ret {
+            self.globals[g].sig = Some(Ok(Sig::Func { rust: rust.clone(), params: params.clone(), ret: t.clone() }));
+        }
+        self.frame.ret = match &ret { Some(t) => Ret::Want(t.clone()), None => Ret::Infer(None) };
+        let (body, ret) = self.fn_body(f)?;
+        if f.is_async && self.risky {
+            self.failing.insert(rust.clone());
+        }
+        let t = self.rust(&ret);
+        self.out += &format!("fn {rust}(st: &mut Store{args}) -> {t} {{\n{start}{body}}}\n");
+        Ok(Sig::Func { rust, params, ret })
+    }
+
+    /// Declares parameters in the current scope. Types come from annotations or from `want`.
+    pub fn params(&mut self, f: FnLike<'a>, want: Option<&[Ty]>) -> R<(Vec<Param>, String, String)> {
+        let (mut out, mut args, mut start) = (Vec::new(), String::new(), String::new());
+        if let Some(r) = &f.params.rest {
+            return self.fail(r.span, "ยังไม่รองรับ ...rest");
+        }
+        if let Some(w) = want {
+            if f.params.items.len() > w.len() {
+                return self.fail(f.params.span, format!("ฟังก์ชันตรงนี้รับได้ไม่เกิน {} พารามิเตอร์", w.len()));
+            }
+        }
+        for (i, p) in f.params.items.iter().enumerate() {
+            let ty = match (&p.type_annotation, want) {
+                (Some(a), w) => {
+                    let t = self.annotation(a)?;
+                    if let Some(w) = w {
+                        if w[i] != t {
+                            let (a_, b) = (self.show(&w[i]), self.show(&t));
+                            return self.fail(a.span, format!("ตรงนี้ส่ง {a_} มา แต่พารามิเตอร์เป็น {b}"));
+                        }
+                    }
+                    t
+                }
+                (None, Some(w)) => w[i].clone(),
+                (None, None) => {
+                    let n = p.pattern.span().source_text(self.source());
+                    return self.fail_hint(p.span, "พารามิเตอร์นี้ต้องบอกชนิด", format!("เช่น {}: number", n.split(['{', ':']).next().unwrap().trim()));
+                }
+            };
+            let rt = self.rust(&ty);
+            let mut value = format!("p{i}");
+            let optional = p.initializer.is_some();
+            if p.optional && !optional {
+                return self.fail_hint(p.span, "พารามิเตอร์แบบไม่บังคับต้องมีค่าเริ่มต้น", "เช่น step: number = 1");
+            }
+            if let Some(d) = &p.initializer {
+                if want.is_some() {
+                    return self.fail(p.span, "ยังไม่รองรับค่าเริ่มต้นตรงนี้");
+                }
+                let c = self.expr_as(d, &ty)?;
+                value = format!("match p{i} {{ Some(v) => v, None => {c} }}");
+            }
+            args += &format!(", p{i}: {}", if optional { format!("Option<{rt}>") } else { rt });
+            start += &self.pattern(&p.pattern, value, &ty)?;
+            out.push(Param { name: String::new(), ty, optional });
+        }
+        // Handlers may ignore arguments they are given.
+        for (i, t) in want.unwrap_or(&[]).iter().enumerate().skip(f.params.items.len()) {
+            args += &format!(", _p{i}: {}", self.rust(t));
+        }
+        Ok((out, args, start))
+    }
+
+    /// The body of a non-component function, and what it returns.
+    pub fn fn_body(&mut self, f: FnLike<'a>) -> R<(String, Ty)> {
+        if f.is_async {
+            return self.async_body(f);
+        }
+        match f.body {
+            Body::Expr(x) => {
+                let want = match &self.frame.ret { Ret::Want(t) => Some(t.clone()), _ => None };
+                match want {
+                    Some(Ty::Void) => {
+                        let (c, _) = self.expr(x, None)?;
+                        Ok((format!("let _ = {c};\n"), Ty::Void))
+                    }
+                    Some(t) => Ok((self.expr_as(x, &t)? + "\n", t)),
+                    None => {
+                        let (c, t) = self.expr(x, None)?;
+                        if t == Ty::EmptyArray {
+                            return self.fail(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า");
+                        }
+                        Ok((c + "\n", t))
+                    }
+                }
+            }
+            Body::Block(s) => {
+                let code = self.block(s)?;
+                let ret = match &self.frame.ret {
+                    Ret::Want(t) => t.clone(),
+                    Ret::Infer(t) => t.clone().unwrap_or(Ty::Void),
+                    Ret::Render | Ret::Cleanup => unreachable!(),
+                };
+                if ret != Ty::Void && !always_returns(s) {
+                    return self.fail(Span::new(f.span.start, f.span.start + 1), format!("ฟังก์ชันนี้ต้อง return {} ทุกทาง", self.show(&ret)));
+                }
+                // Rust cannot see that an if/else chain covers everything.
+                Ok((if ret == Ty::Void { code } else { code + "    unreachable!()\n" }, ret))
+            }
+        }
+    }
+
+    // ---- names ----
+
+    pub fn bind(&mut self, name: &str, ty: Ty) -> String {
+        let rust = format!("v{}_{}", self.next(), ident(name));
+        let depth = self.frame.captures.len();
+        self.frame.scopes.last_mut().unwrap().insert(name.to_string(), Local { rust: rust.clone(), ty, depth });
+        rust
+    }
+
+    pub fn local(&mut self, name: &str) -> Option<Local> {
+        let l = self.frame.scopes.iter().rev().find_map(|s| s.get(name))?.clone();
+        for c in self.frame.captures.iter_mut().skip(l.depth) {
+            c.insert(l.rust.clone(), l.ty.clone());
+        }
+        Some(l)
+    }
+
+    pub fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.frame.scopes.push(BTreeMap::new());
+        let r = f(self);
+        self.frame.scopes.pop();
+        r
+    }
+
+    /// `let` lines for a name or a `{ a, b }` pattern.
+    pub fn pattern(&mut self, p: &'a BindingPattern<'a>, value: String, ty: &Ty) -> R<String> {
+        match p {
+            BindingPattern::BindingIdentifier(i) => {
+                let l = self.bind(&i.name, ty.clone());
+                Ok(format!("    let {l} = {value};\n"))
+            }
+            BindingPattern::ObjectPattern(o) if ty.is_event() => {
+                let tmp = format!("o{}", self.next());
+                let mut out = format!("    let {tmp} = {value};\n");
+                for x in &o.properties {
+                    let key = key_name(&x.key).unwrap_or_default();
+                    let BindingPattern::BindingIdentifier(i) = &x.value else { return self.fail(x.span, "ยังไม่รองรับการแกะค่าแบบนี้") };
+                    let (code, t) = self.event_field(&tmp, ty, &key, x.span)?;
+                    let l = self.bind(&i.name, t);
+                    out += &format!("    let {l} = {code};\n");
+                }
+                Ok(out)
+            }
+            BindingPattern::ObjectPattern(o) => {
+                let Ty::Object(id) = ty else { return self.fail(o.span, format!("แกะ {{ }} ออกจาก {} ไม่ได้", self.show(ty))) };
+                if let Some(r) = &o.rest {
+                    return self.fail(r.span, "ยังไม่รองรับ ...rest");
+                }
+                let tmp = format!("o{}", self.next());
+                let mut out = format!("    let {tmp} = {value};\n");
+                for x in &o.properties {
+                    let key = key_name(&x.key).unwrap_or_default();
+                    let Some(t) = self.objects[*id].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()) else {
+                        return self.fail(x.span, format!("{} ไม่มี {key}", self.show(ty)));
+                    };
+                    let BindingPattern::BindingIdentifier(i) = &x.value else { return self.fail(x.span, "ยังไม่รองรับการแกะค่าแบบนี้") };
+                    let l = self.bind(&i.name, t);
+                    out += &format!("    let {l} = {tmp}.f_{}.clone();\n", ident(&key));
+                }
+                Ok(out)
+            }
+            _ => self.fail(p.span(), "ยังไม่รองรับการแกะค่าแบบนี้"),
+        }
+    }
+
+    // ---- statements ----
+
+    pub fn block(&mut self, s: &'a [Statement<'a>]) -> R<String> {
+        self.scoped(|c| {
+            let mut out = String::new();
+            let mut ok = true;
+            for x in s {
+                match c.statement(x) {
+                    Ok(code) => out += &code,
+                    // Keep going to find more mistakes, unless names would now be missing.
+                    Err(()) => {
+                        ok = false;
+                        if matches!(x, Statement::VariableDeclaration(_)) {
+                            return Err(());
+                        }
+                    }
+                }
+            }
+            if ok { Ok(out) } else { Err(()) }
+        })
+    }
+
+    pub fn statement(&mut self, s: &'a Statement<'a>) -> R<String> {
+        match s {
+            Statement::EmptyStatement(_) => Ok(String::new()),
+            Statement::BlockStatement(b) => Ok(format!("    {{\n{}    }}\n", self.block(&b.body)?)),
+            Statement::ExpressionStatement(e) => {
+                if let Expression::CallExpression(c) = e.expression.without_parentheses() {
+                    if let Expression::Identifier(i) = &c.callee {
+                        if self.is_hook(&i.name, "useEffect") && self.local_name_free(&i.name) {
+                            return self.use_effect(c);
+                        }
+                    }
+                }
+                let (c, t) = self.expr(&e.expression, None)?;
+                if matches!(t, Ty::Promise(_)) && self.may_fail(&e.expression) {
+                    let x = e.expression.span();
+                    let (at, what) = match e.expression.without_parentheses() { Expression::CallExpression(c) => (Span::new(x.start, c.callee.span().end), c.callee.span().source_text(self.source())), _ => (x, "คำสั่ง") };
+                    let own = self.native_function(what).is_some();
+                    self.warn(at, if own { format!("{what} นี้ไม่มี onError ถ้าทำไม่สำเร็จ คนใช้แอปจะไม่รู้") } else { format!("{what} อาจทำไม่สำเร็จ แต่ไม่มีใครรับเรื่องไว้ คนใช้แอปจะไม่รู้") }, Some(if own { "เติม onError: (e) => ... แล้วแสดง e.message หรือใช้ await ใน try { ... } catch (e) { ... }" } else { "ใช้ try { ... } catch (e) { ... } ข้างในฟังก์ชันนั้น หรือเติม .catch((e) => ...) ตรงนี้" }));
+                }
+                Ok(format!("    let _ = {c};\n"))
+            }
+            Statement::IfStatement(i) => {
+                let test = self.condition(&i.test)?;
+                let was = self.frame.after_return;
+                let mut out = format!("    if {test} {{\n{}    }}", self.nested(&i.consequent)?);
+                if let Some(e) = &i.alternate {
+                    out += &format!(" else {{\n{}    }}", self.nested(e)?);
+                }
+                // From here on, hooks might be skipped on some renders.
+                self.frame.after_return = was || contains_return(s);
+                Ok(out + "\n")
+            }
+            Statement::ReturnStatement(r) => self.return_(r),
+            Statement::VariableDeclaration(v) => {
+                if v.kind == VariableDeclarationKind::Var {
+                    return self.fail(Span::new(v.span.start, v.span.start + 3), "ใช้ const แทน var");
+                }
+                let mut out = String::new();
+                for d in &v.declarations {
+                    out += &self.variable(d)?;
+                }
+                Ok(out)
+            }
+            Statement::FunctionDeclaration(f) => {
+                let l = self.fn_like(f)?;
+                let name = f.id.as_ref().unwrap();
+                let (c, t) = self.closure(l, None)?;
+                let v = self.bind(&name.name, t);
+                if l.is_async && self.risky {
+                    self.failing.insert(v.clone());
+                }
+                Ok(format!("    let {v} = {c};\n"))
+            }
+            Statement::ForStatement(_) | Statement::ForOfStatement(_) | Statement::ForInStatement(_) | Statement::WhileStatement(_) | Statement::DoWhileStatement(_) => {
+                self.fail_hint(Span::new(s.span().start, s.span().start + 5), "ยังไม่รองรับลูปแบบ for/while", "ใช้ map, filter, reduce, some หรือ every กับรายการแทน")
+            }
+            Statement::SwitchStatement(_) => self.fail_hint(Span::new(s.span().start, s.span().start + 6), "ยังไม่รองรับ switch", "ใช้ if/else"),
+            Statement::ThrowStatement(t) => self.throw(t),
+            // Inside of an `async` function these are dealt with before it comes to this.
+            Statement::TryStatement(t) => self.fail_hint(Span::new(t.span.start, t.span.start + 3), "ใช้ try/catch ได้ในฟังก์ชัน async เท่านั้น", "ในฟังก์ชันธรรมดาของ Recur ไม่มีอะไรที่โยนข้อผิดพลาดออกมา ส่วนไฟล์และเน็ตใช้ onError หรือ await"),
+            _ => self.fail(s.span(), "ยังไม่รองรับคำสั่งแบบนี้"),
+        }
+    }
+
+    fn nested(&mut self, s: &'a Statement<'a>) -> R<String> {
+        match s {
+            Statement::BlockStatement(b) => self.block(&b.body),
+            _ => self.scoped(|c| {
+                // `scopes.len() > 1` is how hooks know they are not at the top.
+                c.statement(s)
+            }),
+        }
+    }
+
+    fn return_(&mut self, r: &'a ReturnStatement<'a>) -> R<String> {
+        if let Ret::Cleanup = self.frame.ret {
+            return Ok(match &r.argument {
+                None => "    return None;\n".into(),
+                Some(x) => format!("    return {};\n", self.cleanup(x)?),
+            });
+        }
+        if self.frame.task.is_some() {
+            return match &r.argument {
+                None => self.return_nothing(r.span),
+                Some(x) => {
+                    let want = match &self.frame.ret { Ret::Want(t) | Ret::Infer(Some(t)) if *t != Ty::Void => Some(t.clone()), _ => None };
+                    let (c, t) = self.expr(x, want.as_ref())?;
+                    self.give_back(c, t, x.span())
+                }
+            };
+        }
+        let mode = match &self.frame.ret {
+            Ret::Cleanup => unreachable!(),
+            Ret::Render => None,
+            Ret::Want(t) => Some(Some(t.clone())),
+            Ret::Infer(t) => Some(t.clone()),
+        };
+        match (mode, &r.argument) {
+            (None, Some(x)) => Ok(format!("{}    return;\n", self.child(x)?)),
+            (None, None) => self.fail_hint(r.span, "คอมโพเนนต์ต้อง return JSX", "ถ้าไม่ต้องการแสดงอะไร ใช้ return null"),
+            (Some(Some(Ty::Void)), Some(x)) => {
+                let (c, _) = self.expr(x, None)?;
+                Ok(format!("    let _ = {c};\n    return;\n"))
+            }
+            (Some(Some(Ty::Void)), None) => Ok("    return;\n".into()),
+            (Some(Some(t)), Some(x)) => Ok(format!("    return {};\n", self.expr_as(x, &t)?)),
+            (Some(Some(t)), None) => self.fail(r.span, format!("ตรงนี้ต้อง return {}", self.show(&t))),
+            (Some(None), Some(x)) => {
+                let (c, t) = self.expr(x, None)?;
+                if t == Ty::EmptyArray {
+                    return self.fail(x.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า");
+                }
+                self.frame.ret = Ret::Infer(Some(t));
+                Ok(format!("    return {c};\n"))
+            }
+            (Some(None), None) => {
+                self.frame.ret = Ret::Infer(Some(Ty::Void));
+                Ok("    return;\n".into())
+            }
+        }
+    }
+
+    fn variable(&mut self, d: &'a VariableDeclarator<'a>) -> R<String> {
+        let Some(init) = &d.init else { return self.fail(d.span, "ตัวแปรต้องมีค่าตั้งแต่ประกาศ") };
+        if let Expression::CallExpression(c) = init.without_parentheses() {
+            if let Expression::Identifier(i) = &c.callee {
+                if self.is_use_state(&i.name) && self.local_name_free(&i.name) {
+                    return self.use_state(d, c);
+                }
+                if self.is_hook(&i.name, "useRef") && self.local_name_free(&i.name) {
+                    return self.use_ref(d, c);
+                }
+            }
+        }
+        let want = d.type_annotation.as_ref().map(|a| self.annotation(a)).transpose()?;
+        let (code, ty) = self.expr(init, want.as_ref())?;
+        let (code, ty) = match want {
+            Some(w) => (self.coerce(code, &ty, &w, init.span())?, w),
+            None => (code, ty),
+        };
+        match ty {
+            Ty::EmptyArray => return self.fail_hint(init.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น const names: string[] = []"),
+            Ty::Void => return self.fail(init.span(), "ตรงนี้ไม่มีค่าให้เก็บ"),
+            _ => {}
+        }
+        let risky = self.risky && matches!(init.without_parentheses(), Expression::ArrowFunctionExpression(f) if f.r#async);
+        let out = self.pattern(&d.id, code, &ty)?;
+        if let (true, BindingPattern::BindingIdentifier(i)) = (risky, &d.id) {
+            let l = self.frame.scopes.last().unwrap()[i.name.as_str()].rust.clone();
+            self.failing.insert(l);
+        }
+        Ok(out)
+    }
+
+    fn local_name_free(&self, name: &str) -> bool {
+        !self.frame.scopes.iter().any(|s| s.contains_key(name))
+    }
+
+    pub fn hooks_allowed(&self) -> bool {
+        matches!(self.frame.ret, Ret::Render) && self.frame.scopes.len() == 2 && self.frame.captures.is_empty() && !self.frame.after_return
+    }
+
+    /// What an effect returns: a function to run before the next time, or nothing.
+    fn cleanup(&mut self, x: &'a Expression<'a>) -> R<String> {
+        let want = Ty::func(Vec::new(), Ty::Void);
+        let (c, t) = self.expr(x, Some(&want))?;
+        match &t {
+            Ty::Void => Ok(format!("{{ let _ = {c}; None }}")),
+            Ty::Func(_) => Ok(format!("Some({})", self.coerce(c, &t, &want, x.span())?)),
+            Ty::Promise(_) => self.fail_hint(x.span(), "useEffect คืน Promise ไม่ได้", "ใส่ปีกการอบ เช่น useEffect(() => { load() }, [])"),
+            _ => {
+                let s = self.show(&t);
+                self.fail_hint(x.span(), format!("useEffect คืนได้เฉพาะฟังก์ชันสำหรับเก็บงาน แต่ตรงนี้คืน {s}"), "ใส่ปีกการอบโค้ดใน useEffect เช่น useEffect(() => { ... }, [])")
+            }
+        }
+    }
+
+    fn use_effect(&mut self, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useEffect ต้องอยู่บนสุดของคอมโพเนนต์", "ห้ามอยู่ใน if, ในฟังก์ชันย่อย หรือหลัง return");
+        }
+        let usage = "เขียนแบบ useEffect(() => { ... }, [ค่าที่ใช้])";
+        let (f, deps) = match &c.arguments[..] {
+            [f] => (f, None),
+            [f, d] => (f, Some(d)),
+            _ => return self.fail(c.span, usage),
+        };
+        let like = match f.as_expression().map(|f| f.without_parentheses()) {
+            Some(Expression::ArrowFunctionExpression(f)) => self.arrow_like(f)?,
+            Some(Expression::FunctionExpression(f)) => self.fn_like(f)?,
+            _ => return self.fail(f.span(), usage),
+        };
+        if like.is_async {
+            return self.fail_hint(Span::new(like.span.start, like.span.start + 5), "ฟังก์ชันของ useEffect เป็น async ไม่ได้ เพราะค่าที่คืนคือวิธีเก็บงาน", "ประกาศ async function load() { ... } แล้วเขียน useEffect(() => { load() }, [])");
+        }
+        if !like.params.items.is_empty() {
+            return self.fail(like.params.span, "ฟังก์ชันใน useEffect ไม่รับพารามิเตอร์");
+        }
+        let deps = match deps.map(|d| d.as_expression().map(|d| d.without_parentheses())) {
+            None => {
+                self.warn(Span::new(c.span.start, c.span.start + 9), "useEffect นี้ไม่มีรายการ [ ] จึงทำงานใหม่ทุกครั้งที่หน้าจอเปลี่ยน", Some("ใส่ [] ถ้าต้องการให้ทำครั้งเดียวตอนเริ่ม หรือ [a, b] ให้ทำใหม่เมื่อค่านั้นเปลี่ยน"));
+                "None".to_string()
+            }
+            Some(Some(Expression::ArrayExpression(a))) => {
+                let mut out = Vec::new();
+                for e in &a.elements {
+                    let Some(x) = e.as_expression() else { return self.fail(e.span(), "ตรงนี้ใส่ได้เฉพาะค่า") };
+                    let (code, t) = self.expr(x, None)?;
+                    if matches!(t, Ty::Void | Ty::EmptyArray) || t.is_event() {
+                        return self.fail(x.span(), "ใช้ค่านี้ในรายการของ useEffect ไม่ได้");
+                    }
+                    out.push(self.dep(&code, &t));
+                }
+                format!("Some(vec![{}])", out.join(", "))
+            }
+            _ => return self.fail_hint(c.arguments[1].span(), "ตัวที่สองของ useEffect ต้องเป็นรายการ [ ]", usage),
+        };
+        let slot = self.frame.hooks;
+        self.frame.hooks += 1;
+        let (clones, body) = self.owning("st", Ret::Cleanup, false, |c| match like.body {
+            Body::Block(s) => Ok(format!("{}    #[allow(unreachable_code)] None\n", c.block(s)?)),
+            Body::Expr(x) => c.cleanup(x),
+        })?;
+        Ok(format!("    {{ let d = {deps}; {clones}let f: EffectFn = Rc::new(move |st: &mut Store| -> Option<Task> {{\n{body}}}); cx.use_effect({slot}, d, f); }}\n"))
+    }
+
+    fn use_state(&mut self, d: &'a VariableDeclarator<'a>, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useState ต้องอยู่บนสุดของคอมโพเนนต์", "ห้ามอยู่ใน if, ในฟังก์ชันย่อย หรือหลัง return");
+        }
+        let names = match &d.id {
+            BindingPattern::ArrayPattern(a) if a.rest.is_none() && (1..=2).contains(&a.elements.len()) => {
+                let mut v = Vec::new();
+                for e in &a.elements {
+                    match e {
+                        Some(BindingPattern::BindingIdentifier(i)) => v.push(Some(i.name.to_string())),
+                        None => v.push(None),
+                        _ => return self.fail(a.span, "เขียนแบบ const [value, setValue] = useState(...)"),
+                    }
+                }
+                v
+            }
+            _ => return self.fail(d.id.span(), "เขียนแบบ const [value, setValue] = useState(...)"),
+        };
+        let [arg] = &c.arguments[..] else { return self.fail_hint(c.span, "useState ต้องมีค่าเริ่มต้นหนึ่งค่า", "เช่น useState(0)") };
+        let Some(arg) = arg.as_expression() else { return self.fail(c.span, "ใช้ ... ตรงนี้ไม่ได้") };
+        let want = match c.type_arguments.as_ref().map(|t| &t.params[..]) {
+            Some([t]) => Some(self.ty(t)?),
+            Some(_) => return self.fail(c.span, "useState รับชนิดได้ตัวเดียว"),
+            None => None,
+        };
+        // Both useState(value) and useState(() => value) only run once.
+        let st = std::mem::replace(&mut self.frame.st, "st");
+        let r = match arg.without_parentheses() {
+            Expression::ArrowFunctionExpression(f) if f.params.items.is_empty() => {
+                let l = self.arrow_like(f)?;
+                self.inline_fn(l, &[], want.as_ref()).map(|(c, t)| (format!("({c})(st)"), t))
+            }
+            x => self.expr(x, want.as_ref()),
+        };
+        self.frame.st = st;
+        let (code, ty) = r?;
+        let (code, ty) = match want {
+            Some(w) => (self.coerce(code, &ty, &w, arg.span())?, w),
+            None => (code, ty),
+        };
+        if ty == Ty::EmptyArray {
+            return self.fail_hint(arg.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น useState<string[]>([])");
+        }
+        if ty.is_event() || ty == Ty::Void {
+            return self.fail(arg.span(), "เก็บค่านี้ใน state ไม่ได้");
+        }
+        let slot = self.frame.hooks;
+        self.frame.hooks += 1;
+        let rt = self.rust(&ty);
+        let value = names[0].as_ref().map_or("_".into(), |n| self.bind(n, ty.clone()));
+        let setter = names.get(1).cloned().flatten().map_or("_".into(), |n| self.bind(&n, Ty::Setter(std::rc::Rc::new(ty))));
+        Ok(format!("    let ({value}, {setter}) = cx.use_state::<{rt}>({slot}, |st| {code});\n"))
+    }
+
+    /// `const r = useRef(value)` and `const r = useRef<HTMLInputElement>(null)`
+    fn use_ref(&mut self, d: &'a VariableDeclarator<'a>, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useRef ต้องอยู่บนสุดของคอมโพเนนต์", "ห้ามอยู่ใน if, ในฟังก์ชันย่อย หรือหลัง return");
+        }
+        let BindingPattern::BindingIdentifier(id) = &d.id else { return self.fail(d.id.span(), "เขียนแบบ const timer = useRef(0)") };
+        let arg = match &c.arguments[..] { [] => None, [a] => a.as_expression(), _ => return self.fail(c.span, "useRef ต้องมีค่าเริ่มต้นหนึ่งค่า") };
+        let empty = arg.map_or(true, |a| matches!(a.without_parentheses(), Expression::NullLiteral(_)));
+        let slot = self.frame.hooks;
+        let want = match c.type_arguments.as_ref().map(|t| &t.params[..]) {
+            Some([t]) if self.is_element(t) => {
+                if !empty {
+                    return self.fail_hint(arg.unwrap().span(), "ref ของแท็กต้องเริ่มที่ null", "เช่น useRef<HTMLInputElement>(null)");
+                }
+                self.frame.hooks += 1;
+                let v = self.bind(&id.name, Ty::NodeRef);
+                return Ok(format!("    let ({v}, _) = cx.use_state::<NodeRef>({slot}, |st| NodeRef::new());\n"));
+            }
+            Some([t]) => Some(self.ty(t)?),
+            Some(_) => return self.fail(c.span, "useRef รับชนิดได้ตัวเดียว"),
+            None => None,
+        };
+        let Some(arg) = arg.filter(|_| !empty) else {
+            return self.fail_hint(c.span, "ref นี้ต้องบอกว่าเป็นของแท็กไหน หรือมีค่าเริ่มต้น", "ref ของแท็กเขียนแบบ useRef<HTMLInputElement>(null) ส่วน ref ที่เก็บค่าเขียนแบบ useRef(0)");
+        };
+        let st = std::mem::replace(&mut self.frame.st, "st");
+        let r = self.expr(arg, want.as_ref());
+        self.frame.st = st;
+        let (code, ty) = r?;
+        let (code, ty) = match want { Some(w) => (self.coerce(code, &ty, &w, arg.span())?, w), None => (code, ty) };
+        if ty == Ty::EmptyArray {
+            return self.fail_hint(arg.span(), "ไม่รู้ว่ารายการว่างนี้เก็บอะไร", "บอกชนิดด้วย เช่น useRef<string[]>([])");
+        }
+        if ty.is_event() || ty == Ty::Void {
+            return self.fail(arg.span(), "เก็บค่านี้ใน ref ไม่ได้");
+        }
+        self.frame.hooks += 1;
+        let rt = self.rust(&ty);
+        let v = self.bind(&id.name, Ty::Ref(std::rc::Rc::new(ty)));
+        Ok(format!("    let ({v}, _) = cx.use_state::<Ref<{rt}>>({slot}, |st| Ref::new({code}));\n"))
+    }
+}
+
+pub fn always_returns(s: &[Statement]) -> bool {
+    s.iter().any(|s| match s {
+        Statement::ReturnStatement(_) | Statement::ThrowStatement(_) => true,
+        Statement::TryStatement(t) => always_returns(&t.block.body) && t.handler.as_ref().map_or(true, |h| always_returns(&h.body.body)),
+        Statement::BlockStatement(b) => always_returns(&b.body),
+        Statement::IfStatement(i) => i.alternate.as_ref().map_or(false, |a| always_returns(std::slice::from_ref(&i.consequent)) && always_returns(std::slice::from_ref(a))),
+        _ => false,
+    })
+}
+
+pub fn contains_return(s: &Statement) -> bool {
+    match s {
+        Statement::ReturnStatement(_) => true,
+        Statement::BlockStatement(b) => b.body.iter().any(contains_return),
+        Statement::TryStatement(t) => t.block.body.iter().any(contains_return) || t.handler.as_ref().is_some_and(|h| h.body.body.iter().any(contains_return)),
+        Statement::IfStatement(i) => contains_return(&i.consequent) || i.alternate.as_ref().map_or(false, contains_return),
+        _ => false,
+    }
+}

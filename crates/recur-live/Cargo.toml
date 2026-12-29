@@ -1,0 +1,16 @@
+[package]
+name = "recur-live"
+version.workspace = true
+edition.workspace = true
+description = "Runs an app from its source while it is being written (`recur dev`)"
+
+[features]
+window = ["recur-runtime/window", "recur-runtime/painter-cpu", "recur-runtime/screen-reader"]
+
+[dependencies]
+recur-compiler = { path = "../recur-compiler" }
+recur-native = { path = "../recur-native", features = ["network", "pictures", "update"] }
+recur-runtime = { path = "../recur-runtime", default-features = false, features = ["live", "network", "pictures", "update"] }
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
+proc-macro2 = { version = "1", default-features = false }
+quote = { version = "1", default-features = false }

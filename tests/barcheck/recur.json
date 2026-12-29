@@ -1,0 +1,8 @@
+{
+  "title": "ทดสอบแถบหัวหน้าต่าง Recur",
+  "width": 600,
+  "height": 400,
+  "titleBar": "custom",
+  "id": "recur-bar-check",
+  "permissions": ["files:read", "files:write"]
+}

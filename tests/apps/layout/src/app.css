@@ -1,0 +1,30 @@
+.page { width: 600px; }
+.narrow { width: 180px; line-height: 1.5; }
+.bar { display: flex; gap: 10px; }
+.fix { flex: 0 0 60px; }
+.grow { flex: 1; padding: 4px; }
+.grow.two { flex-grow: 2; }
+.no-shrink { flex-shrink: 0; width: 50px; }
+.wrap { display: flex; flex-wrap: wrap; gap: 6px 12px; width: 300px; margin-top: 10px; }
+.chip { padding: 4px 10px; border: 1px solid gray; }
+.column { display: flex; flex-direction: column; row-gap: 5px; width: 220px; }
+.self-end { align-self: flex-end; }
+.self-center { align-self: center; }
+.content-box { width: 200px; padding: 10px; border: 3px solid red; }
+.border-box { box-sizing: border-box; width: 200px; padding: 10px; border: 3px solid red; }
+.percent { width: 80%; padding: 5%; }
+.half { width: 50%; height: 30px; }
+.center-margin { width: 150px; margin: 8px auto; }
+.reverse { display: flex; flex-direction: row-reverse; }
+.reverse > div { width: 40px; }
+.around { display: flex; justify-content: space-around; height: 50px; align-items: center; }
+.around > div { width: 30px; }
+.minmax { display: flex; }
+.min { min-width: 90px; }
+.max { max-width: 120px; }
+.collapse p { margin: 12px 0; }
+.sides { border-left: 6px solid blue; border-bottom: 2px solid green; padding: 1px 2px 3px 4px; margin-left: 20px; }
+.hidden-one { display: none; }
+.baseline { display: flex; align-items: baseline; gap: 8px; }
+.big { font-size: 40px; }
+button { padding: 3px 9px; border: 1px solid gray; }

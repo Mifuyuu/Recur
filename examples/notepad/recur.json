@@ -1,0 +1,7 @@
+{
+  "title": "สมุดบันทึก",
+  "width": 720,
+  "height": 560,
+  "id": "recur-notepad",
+  "permissions": ["dialog:open", "dialog:save"]
+}

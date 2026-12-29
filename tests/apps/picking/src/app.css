@@ -1,0 +1,9 @@
+body { margin: 10px; font-size: 15px; }
+h2 { margin: 0 0 8px; font-size: 20px; }
+p { margin: 4px 0; }
+.center { text-align: center; }
+.quiet { user-select: none; }
+.whole { user-select: all; }
+.own { background: #e0f2fe; padding: 4px; }
+.box { height: 60px; overflow: auto; border: 1px solid #94a3b8; margin-top: 6px; }
+button { padding: 3px 8px; }

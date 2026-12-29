@@ -1,0 +1,1 @@
+{ "title": "waiting", "width": 400, "height": 900, "id": "recur-waiting", "permissions": ["files:read", "files:write"] }

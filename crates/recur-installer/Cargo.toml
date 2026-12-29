@@ -1,0 +1,9 @@
+[package]
+name = "recur-installer"
+version.workspace = true
+edition.workspace = true
+description = "The setup program and the uninstaller that `recur installer` makes for an app on Windows"
+
+[dependencies]
+# Unpacks the app. The other half, which packs it, runs in `recur installer`.
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }

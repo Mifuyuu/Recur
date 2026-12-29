@@ -1,0 +1,10 @@
+{
+  "title": "สิ่งที่ต้องทำ",
+  "width": 520,
+  "height": 680,
+  "id": "recur-todo",
+  "version": "1.0.0",
+  "publisher": "Recur",
+  "icon": "icon.png",
+  "permissions": ["files:read", "files:write"]
+}

@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --edge: 1px solid var(--line);
+  --line: #cccccc;
+  --size: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #202020; --line: #404040; }
+}
+@media (min-width: 500px) {
+  :root { --size: 20px; --line: #0000ff; }
+}
+.card { background: var(--paper); border: var(--edge); padding: var(--size); }
+.wide { background: #eeeeee; }
+.late { background: var(--paper); }
+.late { background: #00ff00; }
+@media (prefers-color-scheme: dark) and (min-width: 500px) {
+  .wide { background: #111111; }
+}
+.far { margin-top: 900px; }

@@ -1,0 +1,13 @@
+target/
+.recur/
+dist/
+
+# กุญแจลับสำหรับเซ็นอัปเดต (recur key)
+*.key
+
+# โปรแกรมที่ build แล้ว เก็บไว้แค่รายการทดสอบ
+windows/*
+!windows/README.txt
+*.exe
+
+.codegraph/

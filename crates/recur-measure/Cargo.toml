@@ -1,0 +1,14 @@
+[package]
+name = "recur-measure"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# recur-check also tries a server with a certificate that nobody vouched for.
+certificate = ["dep:rustls", "dep:rcgen"]
+
+[target.'cfg(windows)'.dependencies]
+# recur-check looks at the same registry entry, folders and windows as the setup program.
+recur-installer = { path = "../recur-installer" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["ring"], optional = true }

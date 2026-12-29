@@ -1,0 +1,7 @@
+{
+  "title": "native",
+  "width": 600,
+  "height": 900,
+  "id": "recur-test",
+  "permissions": ["files:read", "files:write", "command:shape.echo", "command:events.count", "command:deaf", "command:boom", "command:nothing"]
+}

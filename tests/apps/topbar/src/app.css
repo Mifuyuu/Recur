@@ -1,0 +1,8 @@
+body { margin: 0; font-size: 14px; }
+.bar { display: flex; height: 30px; app-region: drag; }
+.name { width: 60px; }
+.still { width: 50px; -webkit-app-region: no-drag; }
+.find { width: 50px; }
+.b { width: 30px; }
+.over { position: absolute; left: 0; top: 10px; width: 40px; height: 60px; background: #eee; }
+.grip { position: fixed; left: 100px; top: 200px; width: 50px; height: 20px; app-region: drag; }

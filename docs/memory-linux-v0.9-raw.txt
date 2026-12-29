@@ -1,0 +1,131 @@
+== v0.9, 2026-12-26: idle, MB, 5 rounds, v0.8 and v0.9 in turns, every program copied anew before each round ==
+version app PSS | USS | RSS
+v8 album           idle             8.3          6.8      12.6
+v8 album           idle             8.3          6.7      12.6
+v8 album           idle             8.3          6.7      12.6
+v8 album           idle             8.1          6.6      12.4
+v8 album           idle             8.3          6.7      12.6
+v9 album           idle             8.1          6.6      12.3
+v9 album           idle             8.2          6.6      12.4
+v9 album           idle             8.3          6.8      12.6
+v9 album           idle             8.1          6.5      12.4
+v9 album           idle             8.3          6.8      12.7
+v8 biglist         idle            24.5         23.2      28.7
+v8 biglist         idle            24.6         23.3      28.8
+v8 biglist         idle            24.5         23.1      28.7
+v8 biglist         idle            24.6         23.2      28.7
+v8 biglist         idle            24.6         23.2      28.7
+v9 biglist         idle            24.8         23.4      29.0
+v9 biglist         idle            24.7         23.4      28.9
+v9 biglist         idle            24.8         23.4      28.9
+v9 biglist         idle            24.5         23.2      28.6
+v9 biglist         idle            24.7         23.3      28.8
+v8 board           idle             7.3          5.6      11.8
+v8 board           idle             7.2          5.5      11.7
+v8 board           idle             7.3          5.6      11.7
+v8 board           idle             7.2          5.5      11.6
+v8 board           idle             7.2          5.5      11.7
+v9 board           idle             7.2          5.6      11.7
+v9 board           idle             7.3          5.6      11.8
+v9 board           idle             7.3          5.6      11.7
+v9 board           idle             7.2          5.5      11.7
+v9 board           idle             7.2          5.5      11.7
+v8 counter         idle             6.2          5.4       9.8
+v8 counter         idle             6.2          5.4       9.8
+v8 counter         idle             6.3          5.4       9.9
+v8 counter         idle             6.3          5.4      10.0
+v8 counter         idle             6.2          5.4       9.8
+v9 counter         idle             6.4          5.5      10.0
+v9 counter         idle             6.3          5.5      10.0
+v9 counter         idle             6.5          5.6      10.1
+v9 counter         idle             6.3          5.5       9.9
+v9 counter         idle             6.3          5.5       9.9
+v9 journal         idle             7.1          5.8      11.2
+v9 journal         idle             7.1          5.8      11.2
+v9 journal         idle             7.0          5.7      11.0
+v9 journal         idle             6.9          5.6      11.0
+v9 journal         idle             7.0          5.7      11.1
+v8 list            idle            10.2          8.9      14.4
+v8 list            idle            10.3          8.9      14.4
+v8 list            idle            10.3          8.9      14.4
+v8 list            idle            10.2          8.8      14.3
+v8 list            idle            10.3          8.9      14.5
+v9 list            idle            10.2          8.9      14.3
+v9 list            idle            10.3          8.9      14.4
+v9 list            idle            10.3          8.9      14.5
+v9 list            idle            10.3          8.9      14.3
+v9 list            idle            10.3          8.9      14.4
+v8 money           idle             7.5          6.4      11.5
+v8 money           idle             7.7          6.6      11.6
+v8 money           idle             7.8          6.7      11.7
+v8 money           idle             7.9          6.7      11.8
+v8 money           idle             7.7          6.6      11.6
+v9 money           idle             7.8          6.7      11.7
+v9 money           idle             7.8          6.8      11.8
+v9 money           idle             8.0          6.8      11.9
+v9 money           idle             7.9          6.8      11.8
+v9 money           idle             7.7          6.6      11.6
+v8 notepad         idle             6.7          5.5      10.8
+v8 notepad         idle             6.8          5.6      10.8
+v8 notepad         idle             6.8          5.5      10.8
+v8 notepad         idle             6.8          5.6      10.9
+v8 notepad         idle             6.9          5.6      10.9
+v9 notepad         idle             6.9          5.6      10.9
+v9 notepad         idle             6.7          5.5      10.8
+v9 notepad         idle             6.9          5.6      10.9
+v9 notepad         idle             6.9          5.6      10.9
+v9 notepad         idle             6.8          5.5      10.8
+v8 photos          idle            10.4          9.1      14.6
+v8 photos          idle            10.3          9.0      14.4
+v8 photos          idle            10.5          9.1      14.6
+v8 photos          idle            10.4          9.0      14.6
+v8 photos          idle            10.6          9.1      14.8
+v9 photos          idle            10.6          9.2      14.8
+v9 photos          idle            10.5          9.1      14.7
+v9 photos          idle            10.6          9.2      14.7
+v9 photos          idle            10.6          9.2      14.8
+v9 photos          idle            10.4          9.0      14.6
+v8 primes          idle             6.9          6.0      10.6
+v8 primes          idle             6.8          5.9      10.5
+v8 primes          idle             6.9          5.9      10.5
+v8 primes          idle             6.9          6.0      10.5
+v8 primes          idle             6.9          5.9      10.5
+v9 primes          idle             6.9          6.0      10.6
+v9 primes          idle             6.9          6.0      10.6
+v9 primes          idle             6.9          6.0      10.6
+v9 primes          idle             6.9          5.9      10.5
+v9 primes          idle             6.9          6.0      10.6
+v8 todo            idle             6.9          5.7      10.8
+v8 todo            idle             6.9          5.8      10.9
+v8 todo            idle             6.9          5.8      10.8
+v8 todo            idle             6.9          5.8      10.9
+v8 todo            idle             6.9          5.8      10.9
+v9 todo            idle             6.9          5.8      10.9
+v9 todo            idle             7.0          5.8      10.9
+v9 todo            idle             7.0          5.8      10.9
+v9 todo            idle             7.0          5.8      10.9
+v9 todo            idle             6.7          5.5      10.6
+v8 weather         idle             7.8          6.2      12.1
+v8 weather         idle             7.9          6.4      12.3
+v8 weather         idle             7.9          6.3      12.2
+v8 weather         idle             7.9          6.3      12.2
+v8 weather         idle             7.8          6.2      12.1
+v9 weather         idle             7.9          6.4      12.3
+v9 weather         idle             7.9          6.3      12.2
+v9 weather         idle             7.8          6.2      12.1
+v9 weather         idle             7.9          6.3      12.2
+v9 weather         idle             7.8          6.2      12.1
+
+== size of the programs, bytes: app, Linux v0.8, Linux v0.9, Windows v0.8, Windows v0.9 ==
+counter 5010216 5037864 2953728 2978816
+notepad 5122600 5149992 3130880 3154432
+primes 5715368 5747368 3249664 3272704
+todo 5160232 5187624 3116544 3140096
+board 5035432 5062952 2976768 3001344
+weather 5060776 5088296 2996736 3021312
+money 6394584 6428120 3162624 3184640
+photos 5491496 5519272 3437568 3462656
+list 5026728 5054376 2970112 2994688
+biglist 5040552 5068200 2983424 3007488
+album 6868368 6893456 3652096 3673600
+journal - 5200296 - 3149312

@@ -1,0 +1,8 @@
+@keyframes appear { from { opacity: 0; transform: translateY(12px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pass { from { transform: translateX(-100px); } to { transform: translateX(500px); } }
+body { margin: 0; background: linear-gradient(#ffffff, #eef2ff); }
+.note { padding: 12px; background: #fef3c7; animation: appear 300ms ease-out; }
+.far { height: 2000px; }
+svg.spin { animation: spin 1s linear infinite; }
+.slide { width: 80px; background: #a5b4fc; animation: pass 4s linear infinite; }

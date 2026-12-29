@@ -1,0 +1,8 @@
+{
+  "title": "บันทึกประจำวัน",
+  "width": 760,
+  "height": 540,
+  "titleBar": "custom",
+  "id": "recur-journal",
+  "permissions": ["files:read", "files:write"]
+}

@@ -1,0 +1,6 @@
+{
+  "title": "นับจำนวนเฉพาะ",
+  "width": 520,
+  "height": 420,
+  "permissions": ["command:primes.count"]
+}

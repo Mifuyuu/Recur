@@ -1,0 +1,11 @@
+{
+  "productName": "recur-compare",
+  "version": "0.4.0",
+  "identifier": "dev.recur.compare",
+  "build": { "frontendDist": "../out/web" },
+  "app": {
+    "windows": [{ "title": "", "width": 420, "height": 460 }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'" }
+  },
+  "bundle": { "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

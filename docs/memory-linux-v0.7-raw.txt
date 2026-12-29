@@ -1,0 +1,47 @@
+== v0.7, 2026-12-25: idle, MB, 3 rounds, v0.6 and v0.7 in turns, every program copied anew before each round ==
+v6 biglist PSS  24.9 24.9 24.9 | USS  23.3 23.3 23.3 | RSS  28.8 28.8 28.9
+v7 biglist PSS  24.8 24.9 24.9 | USS  23.2 23.3 23.3 | RSS  28.8 28.8 28.9
+v6 board PSS  7.6 7.6 7.6 | USS  5.6 5.7 5.7 | RSS  11.8 11.8 11.9
+v7 board PSS  7.5 7.6 7.6 | USS  5.6 5.7 5.7 | RSS  11.7 11.8 11.9
+v6 counter PSS  6.6 6.6 6.6 | USS  5.4 5.5 5.5 | RSS  9.9 10.0 10.0
+v7 counter PSS  6.5 6.5 6.6 | USS  5.3 5.5 5.5 | RSS  9.8 9.8 9.9
+v6 list PSS  10.5 10.6 10.7 | USS  8.9 8.9 9.0 | RSS  14.4 14.4 14.5
+v7 list PSS  10.6 10.6 10.7 | USS  8.9 9.0 9.0 | RSS  14.5 14.5 14.5
+v7 money PSS  7.8 8.0 8.0 | USS  6.4 6.6 6.6 | RSS  11.5 11.5 11.7
+v6 notepad PSS  7.0 7.0 7.1 | USS  5.5 5.6 5.6 | RSS  10.8 10.8 10.9
+v7 notepad PSS  7.0 7.0 7.1 | USS  5.5 5.5 5.5 | RSS  10.7 10.8 10.8
+v6 photos PSS  10.8 10.9 10.9 | USS  9.1 9.2 9.3 | RSS  14.8 14.8 14.8
+v7 photos PSS  10.8 10.8 10.9 | USS  9.0 9.1 9.3 | RSS  14.7 14.7 14.9
+v6 primes PSS  7.1 7.2 7.3 | USS  6.0 6.1 6.1 | RSS  10.5 10.6 10.7
+v7 primes PSS  7.1 7.2 7.2 | USS  6.0 6.0 6.1 | RSS  10.5 10.6 10.6
+v6 todo PSS  7.2 7.2 7.2 | USS  5.7 5.8 5.8 | RSS  10.8 10.9 10.9
+v7 todo PSS  7.1 7.2 7.3 | USS  5.8 5.8 5.8 | RSS  10.8 10.8 10.9
+v6 weather PSS  8.1 8.1 8.6 | USS  6.3 6.3 6.8 | RSS  12.2 12.3 12.8
+v7 weather PSS  8.1 8.1 8.6 | USS  6.3 6.3 6.8 | RSS  12.2 12.2 12.7
+
+money above could not reach its server (this computer may not). With rates from a server on this computer (https):
+money PSS 8.9 8.9 9.2, after 14 s 8.3
+980 requests one after another, half of them https: PSS 8.44 MB after the first second, 8.50 after 25 s
+
+== Wine, private memory of the program, MB, 3 rounds. Not what Windows would say ==
+v6 board 15.7 15.7 15.7
+v7 board 15.7 15.7 15.7
+v6 counter 13.8 13.8 13.8
+v7 counter 13.9 13.9 13.9
+v6 list 19.0 19.0 19.1
+v7 list 19.0 19.1 19.1
+v7 money 21.8 21.8 21.8
+v6 todo 15.7 15.7 15.7
+v7 todo 15.7 15.7 15.7
+
+== size of the programs, bytes, v0.6 -> v0.7 ==
+biglist Linux 5040936 -> 5040936 | Windows 2983936 -> 2984448
+board Linux 5036328 -> 5035816 | Windows 2977792 -> 2977792
+counter Linux 5011240 -> 5010600 | Windows 2955264 -> 2954752
+list Linux 5027752 -> 5027112 | Windows 2970624 -> 2971136
+money Linux - -> 6394200 | Windows - -> 3161088
+notepad Linux 5124648 -> 5122344 | Windows 3132928 -> 3131392
+photos Linux 5492648 -> 5491880 | Windows 3438080 -> 3438592
+primes Linux 5717672 -> 5714856 | Windows 3252224 -> 3248640
+todo Linux 5162152 -> 5159848 | Windows 3118080 -> 3117568
+weather Linux 5061672 -> 5061032 | Windows 2997248 -> 2997760

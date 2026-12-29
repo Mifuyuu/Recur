@@ -1,0 +1,661 @@
+//! `async` and `await`. A function that waits is cut at every `await`: what comes after it becomes a
+//! closure that runs once the answer is there. The language has no loops, so nothing else is needed.
+use crate::types::Ty;
+use crate::ui::{always_returns, contains_return, Body, Compiler, FnLike, Ret, Sig, R};
+use oxc_ast::ast::*;
+use oxc_span::{GetSpan, Span};
+use std::collections::HashMap;
+
+/// What belongs to the `async` function being compiled.
+#[derive(Clone)]
+pub struct Task {
+    /// The `Later` it gives back, by its name in Rust.
+    out: String,
+    /// Who hears of what goes wrong here, and who does when nothing here catches it.
+    fail: String,
+    outermost: String,
+    /// The same without any `finally`.
+    top: String,
+    /// Each `finally` around this place.
+    finals: Vec<String>,
+    /// Values of the `await`s that have been waited for, by where they are written.
+    awaited: HashMap<u32, (String, Ty)>,
+    /// Something can go wrong that this function does not catch.
+    fails: Option<Span>,
+}
+
+/// Where the end of the function is, until it is known what the function gives back.
+const END: &str = "\u{1}";
+
+/// Looks for `await` in the order things are worked out in.
+#[derive(Default)]
+struct Look<'b, 'a> {
+    found: Vec<&'b AwaitExpression<'a>>,
+    /// Something was called before, whose effect would now come too late.
+    called: Option<Span>,
+    /// Inside of something that only happens under a condition.
+    maybe: u32,
+    bad: Option<(Span, &'static str)>,
+}
+impl<'b, 'a> Look<'b, 'a> {
+    fn at(&mut self, e: &'b Expression<'a>) {
+        match e {
+            Expression::ParenthesizedExpression(p) => self.at(&p.expression),
+            Expression::TemplateLiteral(t) => t.expressions.iter().for_each(|x| self.at(x)),
+            Expression::UnaryExpression(u) => self.at(&u.argument),
+            Expression::BinaryExpression(b) => {
+                self.at(&b.left);
+                self.at(&b.right);
+            }
+            Expression::LogicalExpression(l) => {
+                self.at(&l.left);
+                self.perhaps(|s| s.at(&l.right));
+            }
+            Expression::ConditionalExpression(c) => {
+                self.at(&c.test);
+                self.perhaps(|s| {
+                    s.at(&c.consequent);
+                    s.at(&c.alternate);
+                });
+            }
+            Expression::StaticMemberExpression(m) => {
+                self.at(&m.object);
+                if m.property.name == "current" {
+                    self.called.get_or_insert(m.span);
+                }
+            }
+            Expression::CallExpression(c) => {
+                if let Expression::StaticMemberExpression(m) = &c.callee {
+                    self.at(&m.object);
+                }
+                c.arguments.iter().filter_map(|a| a.as_expression()).for_each(|a| self.at(a));
+                if !harmless(c) {
+                    self.called.get_or_insert(c.span);
+                }
+            }
+            Expression::NewExpression(c) => {
+                c.arguments.iter().filter_map(|a| a.as_expression()).for_each(|a| self.at(a));
+                self.called.get_or_insert(c.span);
+            }
+            Expression::ArrayExpression(a) => {
+                for x in &a.elements {
+                    match x {
+                        ArrayExpressionElement::SpreadElement(s) => self.at(&s.argument),
+                        x => {
+                            if let Some(x) = x.as_expression() {
+                                self.at(x);
+                            }
+                        }
+                    }
+                }
+            }
+            Expression::ObjectExpression(o) => {
+                for p in &o.properties {
+                    match p {
+                        ObjectPropertyKind::ObjectProperty(p) => self.at(&p.value),
+                        ObjectPropertyKind::SpreadProperty(s) => self.at(&s.argument),
+                    }
+                }
+            }
+            Expression::AssignmentExpression(a) => self.at(&a.right),
+            Expression::ChainExpression(c) => {
+                if let ChainElement::CallExpression(c) = &c.expression {
+                    c.arguments.iter().filter_map(|a| a.as_expression()).for_each(|a| self.at(a));
+                }
+            }
+            Expression::TSAsExpression(x) => self.at(&x.expression),
+            Expression::TSNonNullExpression(x) => self.at(&x.expression),
+            Expression::AwaitExpression(a) => {
+                if self.maybe > 0 {
+                    self.bad.get_or_insert((a.span, "await ในเงื่อนไขแบบ ? : หรือ && ยังใช้ไม่ได้"));
+                }
+                if self.called.is_some() {
+                    self.bad.get_or_insert((a.span, "มีการเรียกฟังก์ชันอื่นก่อน await ในบรรทัดเดียวกัน"));
+                }
+                self.at(&a.argument);
+                // What the argument calls comes before this one by itself.
+                self.called = None;
+                self.found.push(a);
+            }
+            _ => {}
+        }
+    }
+    fn perhaps(&mut self, f: impl FnOnce(&mut Self)) {
+        self.maybe += 1;
+        f(self);
+        self.maybe -= 1;
+    }
+}
+/// Calls that change nothing, so that it does not matter when they happen.
+fn harmless(c: &CallExpression) -> bool {
+    match &c.callee {
+        Expression::Identifier(i) => matches!(i.name.as_str(), "String" | "Number" | "isNaN" | "encodeURIComponent"),
+        Expression::StaticMemberExpression(m) => {
+            matches!(&m.object, Expression::Identifier(i) if i.name == "Math") || matches!(m.property.name.as_str(), "trim" | "toFixed" | "toUpperCase" | "toLowerCase" | "includes" | "startsWith" | "endsWith" | "slice" | "join" | "concat")
+        }
+        _ => false,
+    }
+}
+
+fn exprs<'b, 'a>(s: &'b Statement<'a>) -> Vec<&'b Expression<'a>> {
+    match s {
+        Statement::ExpressionStatement(e) => vec![&e.expression],
+        Statement::ReturnStatement(r) => r.argument.iter().collect(),
+        Statement::ThrowStatement(t) => vec![&t.argument],
+        Statement::IfStatement(i) => vec![&i.test],
+        Statement::VariableDeclaration(v) => v.declarations.iter().filter_map(|d| d.init.as_ref()).collect(),
+        _ => Vec::new(),
+    }
+}
+fn look<'b, 'a>(e: impl IntoIterator<Item = &'b Expression<'a>>) -> Look<'b, 'a> {
+    let mut l = Look { found: Vec::new(), called: None, maybe: 0, bad: None };
+    e.into_iter().for_each(|e| l.at(e));
+    l
+}
+/// Whether the function has to be cut somewhere in this statement.
+fn waits(s: &Statement) -> bool {
+    match s {
+        Statement::TryStatement(_) => true,
+        Statement::BlockStatement(b) => b.body.iter().any(waits),
+        Statement::IfStatement(i) if waits(&i.consequent) || i.alternate.as_ref().is_some_and(waits) => true,
+        s => !look(exprs(s)).found.is_empty(),
+    }
+}
+fn body_of<'b, 'a>(s: &'b Statement<'a>) -> &'b [Statement<'a>] {
+    match s { Statement::BlockStatement(b) => &b.body, s => std::slice::from_ref(s) }
+}
+
+impl<'a> Compiler<'a> {
+    /// A name that no source can have, so that closures keep it like any other.
+    fn hidden(&mut self, what: &str, ty: Ty) -> String {
+        let rust = format!("v{}_{what}", self.next());
+        let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len() };
+        self.frame.scopes.last_mut().unwrap().insert(format!("\0{rust}"), l);
+        rust
+    }
+    /// Uses such a name here.
+    fn seen(&mut self, name: &str) -> String {
+        self.local(&format!("\0{name}"));
+        name.to_string()
+    }
+    /// Code that runs later but still belongs to this function. Returns the clones it needs first.
+    fn after<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<(String, T)> {
+        self.frame.captures.push(Default::default());
+        let r = self.scoped(f);
+        let owned = self.frame.captures.pop().unwrap();
+        Ok((owned.keys().map(|v| format!("let {v} = {v}.clone(); ")).collect(), r?))
+    }
+    fn task(&mut self) -> &mut Task {
+        self.frame.task.as_mut().unwrap()
+    }
+
+    /// `T { code, message, status }` out of what the runtime tells.
+    pub fn error_from(&mut self, code: &str, message: &str, status: &str) -> String {
+        let t = self.error_type();
+        format!("{} {{ f_code: {code}, f_message: {message}, f_status: {status} }}", self.rust(&t))
+    }
+
+    /// The body of an `async` function: code for the `Later` it gives back, and its type.
+    pub fn async_body(&mut self, f: FnLike<'a>) -> R<(String, Ty)> {
+        let head = Span::new(f.span.start, f.span.start + 5);
+        if self.frame.drawing {
+            return self.fail_hint(head, "ใช้ฟังก์ชัน async ระหว่างวาดหน้าจอไม่ได้", "เรียกใน useEffect หรือในปุ่ม");
+        }
+        let (mode, alone) = match &self.frame.ret {
+            Ret::Want(Ty::Promise(t)) => (Ret::Want((**t).clone()), false),
+            Ret::Want(Ty::Void) if f.ret.is_none() => (Ret::Infer(None), true),
+            Ret::Want(t) => {
+                let s = self.show(&t.clone());
+                return self.fail_hint(f.ret.map_or(head, |r| r.span), format!("ฟังก์ชัน async คืน Promise เสมอ แต่ตรงนี้ต้องเป็น {s}"), format!("เขียนชนิดเป็น Promise<{s}>"));
+            }
+            _ => (Ret::Infer(None), false),
+        };
+        let was = (std::mem::replace(&mut self.frame.ret, mode), std::mem::replace(&mut self.frame.st, "st"), self.frame.task.take());
+        let r = self.scoped(|c| {
+            let out = c.hidden("out", Ty::Str);
+            let fail = c.hidden("fail", Ty::Str);
+            c.frame.task = Some(Task { out: out.clone(), fail: fail.clone(), outermost: fail.clone(), top: fail.clone(), finals: Vec::new(), awaited: HashMap::new(), fails: None });
+            let code = c.scoped(|c| match f.body {
+                Body::Block(s) => c.steps(s, None),
+                Body::Expr(x) => c.whole(x),
+            })?;
+            Ok((out, fail, code))
+        });
+        let task = self.frame.task.take();
+        let ret = match std::mem::replace(&mut self.frame.ret, was.0) { Ret::Want(t) => t, Ret::Infer(t) => t.unwrap_or(Ty::Void), _ => unreachable!() };
+        (self.frame.st, self.frame.task) = (was.1, was.2);
+        let (out, fail, code) = r?;
+        if let (Body::Block(s), true) = (f.body, ret != Ty::Void) {
+            if !always_returns(s) {
+                return self.fail(head, format!("ฟังก์ชันนี้ต้อง return {} ทุกทาง", self.show(&ret)));
+            }
+        }
+        let fails = task.and_then(|t| t.fails);
+        if let (true, Some(at)) = (alone, fails) {
+            self.warn(at, "ถ้าขั้นนี้ทำไม่สำเร็จ คนใช้แอปจะไม่รู้", Some("ครอบด้วย try { ... } catch (e) { ... } แล้วแสดง e.message"));
+        }
+        self.risky = fails.is_some();
+        let end = if ret == Ty::Void { format!("{out}.resolve(st, ());") } else { "unreachable!();".into() };
+        let code = code.replace(END, &end);
+        let (rt, st) = (self.rust(&ret), self.frame.st);
+        let code = format!("{{ let {out}: Later<{rt}> = Later::new(); let {fail}: OnTrouble = {{ let l = {out}.clone(); Rc::new(move |st: &mut Store, e: Trouble| l.reject(st, e)) }}; (|st: &mut Store| {{\n{code}}})({st}); {out} }}");
+        if alone {
+            return Ok((format!("let _ = {code};\n"), Ty::Void));
+        }
+        Ok((code, Ty::Promise(std::rc::Rc::new(ret))))
+    }
+
+    /// `async () => value`
+    fn whole(&mut self, x: &'a Expression<'a>) -> R<String> {
+        let l = look([x]);
+        self.good_places(&l)?;
+        self.wait_for(&l.found, &mut |c| {
+            // Its value may be nothing at all.
+            let (code, t) = c.expr(x, match &c.frame.ret { Ret::Want(t) if *t != Ty::Void => Some(t.clone()), _ => None }.as_ref())?;
+            c.give_back(code, t, x.span())
+        })
+    }
+
+    fn good_places(&mut self, l: &Look) -> R<()> {
+        match l.bad {
+            Some((s, m)) => self.fail_hint(s, m, "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const data = await load() ถ้ามีเงื่อนไขให้ใช้ if"),
+            None => Ok(()),
+        }
+    }
+
+    /// Statements one after the other. `then` runs when the last of them has ended; without it, that is
+    /// the end of the function.
+    fn steps(&mut self, s: &'a [Statement<'a>], then: Option<&str>) -> R<String> {
+        let (mut out, mut ok) = (String::new(), true);
+        for (i, x) in s.iter().enumerate() {
+            if waits(x) {
+                let code = self.step(x, &s[i + 1..], then)?;
+                return if ok { Ok(out + &code) } else { Err(()) };
+            }
+            match self.statement(x) {
+                Ok(c) => out += &c,
+                Err(()) if matches!(x, Statement::VariableDeclaration(_)) => return Err(()),
+                Err(()) => ok = false,
+            }
+        }
+        if !ok {
+            return Err(());
+        }
+        if !always_returns(s) {
+            out += &self.go_on(then);
+        }
+        Ok(out)
+    }
+    fn go_on(&mut self, then: Option<&str>) -> String {
+        match then {
+            Some(k) => format!("    {}(st);\n", self.seen(k)),
+            None => {
+                let out = self.task().out.clone();
+                self.seen(&out);
+                format!("    {END}\n")
+            }
+        }
+    }
+    /// What comes after a statement with more than one way through it, as a closure for all of them.
+    fn join(&mut self, rest: &'a [Statement<'a>], then: Option<&str>) -> R<(String, Option<String>)> {
+        if rest.is_empty() {
+            return Ok((String::new(), then.map(String::from)));
+        }
+        let (clones, code) = self.after(|c| c.steps(rest, then))?;
+        let k = self.hidden("next", Ty::Str);
+        Ok((format!("    let {k}: Task = {{ {clones}Rc::new(move |st: &mut Store| {{\n{code}}}) }};\n"), Some(k)))
+    }
+
+    fn step(&mut self, x: &'a Statement<'a>, rest: &'a [Statement<'a>], then: Option<&str>) -> R<String> {
+        let l = look(exprs(x));
+        self.good_places(&l)?;
+        match x {
+            Statement::BlockStatement(b) => {
+                let (code, k) = self.join(rest, then)?;
+                let inside = self.scoped(|c| c.steps(&b.body, k.as_deref()))?;
+                Ok(format!("{code}    {{\n{inside}    }}\n"))
+            }
+            Statement::IfStatement(i) => self.wait_for(&l.found, &mut |c| {
+                let (code, k) = c.join(rest, then)?;
+                let test = c.condition(&i.test)?;
+                let a = c.scoped(|c| c.steps(body_of(&i.consequent), k.as_deref()))?;
+                let b = match &i.alternate { Some(e) => c.scoped(|c| c.steps(body_of(e), k.as_deref()))?, None => c.go_on(k.as_deref()) };
+                Ok(format!("{code}    if {test} {{\n{a}    }} else {{\n{b}    }}\n"))
+            }),
+            Statement::TryStatement(t) => self.try_(t, rest, then),
+            Statement::VariableDeclaration(v) => {
+                if v.declarations.len() > 1 {
+                    return self.fail_hint(v.span, "ประกาศหลายตัวพร้อม await ในคำสั่งเดียวยังไม่ได้", "แยกเป็น const ละบรรทัด");
+                }
+                if let Some(code) = self.several(&v.declarations[0], rest, then)? {
+                    return Ok(code);
+                }
+                self.wait_for(&l.found, &mut |c| Ok(c.statement(x)? + &c.steps(rest, then)?))
+            }
+            _ => self.wait_for(&l.found, &mut |c| {
+                let code = c.statement(x)?;
+                Ok(if always_returns(std::slice::from_ref(x)) { code } else { code + &c.steps(rest, then)? })
+            }),
+        }
+    }
+
+    /// `const [a, b] = await Promise.all([x(), y()])`, where each may be of another type.
+    fn several(&mut self, d: &'a VariableDeclarator<'a>, rest: &'a [Statement<'a>], then: Option<&str>) -> R<Option<String>> {
+        let BindingPattern::ArrayPattern(names) = &d.id else { return Ok(None) };
+        let list = match d.init.as_ref().map(|i| i.without_parentheses()) {
+            Some(Expression::AwaitExpression(a)) => promise_all(a.argument.without_parentheses()).and_then(|l| match l.without_parentheses() { Expression::ArrayExpression(a) => Some(a), _ => None }),
+            _ => None,
+        };
+        let Some(list) = list else { return self.fail_hint(names.span, "แกะรายการด้วย [ ] ได้เฉพาะกับ await Promise.all([ ... ])", "เช่น const [a, b] = await Promise.all([loadA(), loadB()])") };
+        if names.rest.is_some() || names.elements.len() > list.elements.len() {
+            return self.fail(names.span, format!("ตรงนี้มี {} ค่า", list.elements.len()));
+        }
+        let mut code = String::from("    { let gate = Gate::new(); ");
+        let mut types = Vec::new();
+        for (i, x) in list.elements.iter().enumerate() {
+            let Some(x) = x.as_expression() else { return self.fail(x.span(), "ยังไม่รองรับ ... ตรงนี้") };
+            let l = look([x]);
+            if let Some(a) = l.found.first() {
+                return self.fail_hint(a.span, "ใน Promise.all ไม่ต้องใส่ await", "ใส่การเรียกตรง ๆ เช่น Promise.all([loadA(), loadB()])");
+            }
+            self.count_risk(x);
+            let (c, t) = self.promise(x)?;
+            code += &format!("let l{i} = {c}; gate.wait_for(st, &l{i}); ");
+            types.push(t);
+        }
+        let fail = self.fail_name();
+        let (clones, body) = self.after(|c| {
+            let mut out = String::new();
+            for (i, p) in names.elements.iter().enumerate() {
+                if let Some(p) = p {
+                    if types[i] == Ty::Void {
+                        return c.fail(p.span(), "ตรงนี้ไม่มีค่าให้เก็บ");
+                    }
+                    out += &c.pattern(p, format!("l{i}.value()"), &types[i].clone())?;
+                }
+            }
+            Ok(out + &c.steps(rest, then)?)
+        })?;
+        Ok(Some(code + &format!("let l = gate.open(st); let b = {fail}.clone(); {clones}l.then(st, Box::new(move |st: &mut Store, _: ()| {{\n{body}}}), b); }}\n")))
+    }
+
+    fn fail_name(&mut self) -> String {
+        let f = self.task().fail.clone();
+        self.seen(&f)
+    }
+
+    /// Code for something that must be a promise, and what it brings.
+    fn promise(&mut self, x: &'a Expression<'a>) -> R<(String, Ty)> {
+        match self.expr(x, None)? {
+            (c, Ty::Promise(t)) => Ok((c, (*t).clone())),
+            (_, Ty::Task) => self.fail_hint(x.span(), "await ใช้กับงานที่มี onDone หรือ onError ไม่ได้", "เอา onDone และ onError ออก แล้วใช้ค่าที่ await ได้ ส่วนข้อผิดพลาดใช้ try/catch"),
+            (_, t) => {
+                let s = self.show(&t);
+                self.fail_hint(x.span(), format!("ตรงนี้เป็น {s} ไม่ใช่ Promise"), "ไม่ต้องใส่ await")
+            }
+        }
+    }
+
+    /// Waits for each in turn, then goes on with `f`.
+    fn wait_for(&mut self, list: &[&'a AwaitExpression<'a>], f: &mut dyn FnMut(&mut Self) -> R<String>) -> R<String> {
+        let Some((a, more)) = list.split_first() else { return f(self) };
+        self.count_risk(&a.argument);
+        let (code, t) = self.promise(&a.argument)?;
+        let (fail, rt) = (self.fail_name(), self.rust(&t));
+        let (clones, (name, body)) = self.after(|c| {
+            let v = c.hidden("got", t.clone());
+            c.task().awaited.insert(a.span.start, (v.clone(), t.clone()));
+            Ok((v, c.wait_for(more, f)?))
+        })?;
+        Ok(format!("    {{ let l = {code}; let b = {fail}.clone(); {clones}l.then(st, Box::new(move |st: &mut Store, {name}: {rt}| {{\n{body}}}), b); }}\n"))
+    }
+    /// The value of an `await` that was waited for before the statement it is in.
+    pub fn awaited(&mut self, a: &'a AwaitExpression<'a>) -> R<(String, Ty)> {
+        match self.frame.task.as_ref().map(|t| t.awaited.get(&a.span.start).cloned()) {
+            Some(Some((v, t))) => {
+                self.seen(&v);
+                Ok((if t.is_copy() { v } else { format!("{v}.clone()") }, t))
+            }
+            Some(None) => self.fail_hint(a.span, "ใช้ await ตรงนี้ไม่ได้", "แยก await ไปไว้ใน const ของตัวเองก่อน เช่น const data = await load()"),
+            None => self.fail_hint(a.span, "ใช้ await ได้ในฟังก์ชัน async เท่านั้น", "เติม async หน้าฟังก์ชัน เช่น async () => { ... }"),
+        }
+    }
+
+    /// Whether what this starts can fail without having said so itself.
+    pub fn may_fail(&mut self, x: &Expression) -> bool {
+        match x.without_parentheses() {
+            Expression::CallExpression(c) => {
+                if let Some(l) = promise_all(x) {
+                    return match l.without_parentheses() { Expression::ArrayExpression(a) => a.elements.iter().filter_map(|x| x.as_expression()).any(|x| self.may_fail(x)), x => self.may_fail(x) };
+                }
+                let Expression::Identifier(i) = c.callee.without_parentheses() else { return false };
+                if let Some(l) = self.local(&i.name) {
+                    return self.failing.contains(&l.rust);
+                }
+                match self.global(&i.name) {
+                    Some(g) => matches!(self.signature(g), Ok(Sig::Func { rust, .. }) if self.failing.contains(&rust)),
+                    None => self.native_function(&i.name).is_some(),
+                }
+            }
+            _ => false,
+        }
+    }
+    fn count_risk(&mut self, x: &Expression) {
+        if self.may_fail(x) {
+            self.trouble_here(x.span());
+        }
+    }
+    fn trouble_here(&mut self, at: Span) {
+        let t = self.task();
+        if t.fail == t.outermost {
+            t.fails.get_or_insert(at);
+        }
+    }
+
+    /// `return x`
+    pub fn give_back(&mut self, code: String, t: Ty, span: Span) -> R<String> {
+        let (inner, promised) = match &t { Ty::Promise(t) => ((**t).clone(), true), t => (t.clone(), false) };
+        let want = match &self.frame.ret { Ret::Want(t) => Some(t.clone()), Ret::Infer(t) => t.clone(), _ => unreachable!() };
+        let want = match want {
+            Some(w) => w,
+            None if inner == Ty::EmptyArray => return self.fail(span, "ไม่รู้ว่ารายการว่างนี้เก็บอะไร ให้บอกชนิดที่ฟังก์ชันคืนค่า"),
+            None => {
+                self.frame.ret = Ret::Infer(Some(inner.clone()));
+                inner.clone()
+            }
+        };
+        let (out, rt) = (self.task().out.clone(), self.rust(&inner));
+        self.seen(&out);
+        let finals: String = self.finals();
+        if promised {
+            let top = self.task().top.clone();
+            self.seen(&top);
+            let v = if want == Ty::Void { "()".into() } else { self.coerce("v".into(), &inner, &want, span)? };
+            return Ok(format!("    {{ let l = {code}; {finals}let b = {top}.clone(); let o = {out}.clone(); l.then(st, Box::new(move |st: &mut Store, v: {rt}| {{ o.resolve(st, {v}); }}), b); }}\n    return;\n"));
+        }
+        let v = if want == Ty::Void { format!("let _ = {code}; let v = ();") } else { format!("let v = {};", self.coerce(code, &inner, &want, span)?) };
+        Ok(format!("    {{ {v} {finals}{out}.resolve(st, v); }}\n    return;\n"))
+    }
+    pub fn return_nothing(&mut self, span: Span) -> R<String> {
+        self.give_back("()".into(), Ty::Void, span)
+    }
+    fn finals(&mut self) -> String {
+        let f = self.task().finals.clone();
+        f.iter().rev().map(|f| format!("{}(st); ", self.seen(f))).collect()
+    }
+
+    /// `throw x`
+    pub fn throw(&mut self, t: &'a ThrowStatement<'a>) -> R<String> {
+        if self.frame.task.is_none() {
+            return self.fail_hint(Span::new(t.span.start, t.span.start + 5), "ใช้ throw ได้ในฟังก์ชัน async เท่านั้น", "ฟังก์ชันธรรมดาให้คืนค่าที่บอกว่าไม่สำเร็จ เช่น \"\" หรือ -1");
+        }
+        self.trouble_here(t.span);
+        let e = self.error_type();
+        if matches!(t.argument.without_parentheses(), Expression::StringLiteral(_) | Expression::TemplateLiteral(_) | Expression::NumericLiteral(_)) {
+            return self.fail_hint(t.argument.span(), "throw ต้องเป็น new Error หรือข้อผิดพลาดที่ได้จาก catch", "เช่น throw new Error(\"ชื่อว่างไม่ได้\")");
+        }
+        let code = self.expr_as(&t.argument, &e)?;
+        let fail = self.fail_name();
+        Ok(format!("    {{ let e = {code}; {fail}(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status }}); }}\n    return;\n"))
+    }
+
+    fn try_(&mut self, t: &'a TryStatement<'a>, rest: &'a [Statement<'a>], then: Option<&str>) -> R<String> {
+        let (mut code, k) = self.join(rest, then)?;
+        let outer = self.task().fail.clone();
+        let (mut after, mut fail) = (k, outer.clone());
+        let mut fin = None;
+        if let Some(f) = &t.finalizer {
+            if f.body.iter().any(waits) || f.body.iter().any(contains_return) {
+                return self.fail(Span::new(f.span.start, f.span.start + 1), "ใน finally ยังใช้ await, try และ return ไม่ได้");
+            }
+            let (clones, b) = self.after(|c| c.block(&f.body))?;
+            let n = self.hidden("finally", Ty::Str);
+            code += &format!("    let {n}: Task = {{ {clones}Rc::new(move |st: &mut Store| {{\n{b}}}) }};\n");
+            let (clones, b) = self.after(|c| {
+                let a = c.seen(&n);
+                Ok(format!("    {a}(st);\n{}", c.go_on(after.as_deref())))
+            })?;
+            let a = self.hidden("next", Ty::Str);
+            code += &format!("    let {a}: Task = {{ {clones}Rc::new(move |st: &mut Store| {{\n{b}}}) }};\n");
+            after = Some(a);
+            let (clones, b) = self.after(|c| Ok(format!("    {}(st);\n    {}(st, e);\n", c.seen(&n), c.seen(&outer))))?;
+            let e = self.hidden("fail", Ty::Str);
+            code += &format!("    let {e}: OnTrouble = {{ {clones}Rc::new(move |st: &mut Store, e: Trouble| {{\n{b}}}) }};\n");
+            fail = e;
+            fin = Some(n);
+        }
+        // Failing on after a `finally` still ends outside of this function.
+        let lost = fail != outer && outer == self.task().outermost;
+        let was = self.task().clone();
+        self.task().finals.extend(fin);
+        self.task().fail = fail.clone();
+        if lost {
+            self.task().outermost = fail.clone();
+        }
+        let r = (|| {
+            if let Some(c) = &t.handler {
+                let (clones, b) = self.after(|s| {
+                    let mut start = String::new();
+                    if let Some(p) = &c.param {
+                        let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "หลัง catch ใส่ได้แค่ชื่อเดียว เช่น catch (e)") };
+                        let made = s.error_from("e.code", "e.message", "e.status");
+                        let ty = s.error_type();
+                        let l = s.bind(&i.name, ty);
+                        start = format!("    let {l} = {made};\n");
+                    }
+                    Ok(start + &s.scoped(|s| s.steps(&c.body.body, after.as_deref()))?)
+                })?;
+                let n = self.hidden("catch", Ty::Str);
+                code += &format!("    let {n}: OnTrouble = {{ {clones}Rc::new(move |st: &mut Store, e: Trouble| {{\n{b}}}) }};\n");
+                self.task().fail = n;
+            }
+            let inside = self.scoped(|c| c.steps(&t.block.body, after.as_deref()))?;
+            Ok(format!("{code}    {{\n{inside}    }}\n"))
+        })();
+        let t = self.task();
+        (t.finals, t.fail, t.outermost) = (was.finals, was.fail, was.outermost);
+        r
+    }
+
+    // ---- things around it ----
+
+    /// `new Error("...")` and `new Promise<T>((resolve, reject) => ...)`
+    pub fn new_(&mut self, n: &'a NewExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
+        let Expression::Identifier(i) = &n.callee else { return self.fail(n.span, "ยังไม่รองรับ new แบบนี้") };
+        let args: Vec<&'a Expression<'a>> = n.arguments.iter().filter_map(|a| a.as_expression()).collect();
+        match (i.name.as_str(), &args[..]) {
+            ("Error", [m]) => {
+                let m = self.expr_as(m, &Ty::Str)?;
+                Ok((self.error_from("Str::Static(\"error\")", &m, "0f64"), self.error_type()))
+            }
+            ("Error", _) => self.fail_hint(n.span, "new Error ต้องมีข้อความ", "เช่น new Error(\"ชื่อว่างไม่ได้\")"),
+            ("Promise", [f]) => {
+                if self.frame.drawing {
+                    return self.fail(n.span, "สร้าง Promise ระหว่างวาดหน้าจอไม่ได้");
+                }
+                let t = match (n.type_arguments.as_ref().map(|t| &t.params[..]), want) {
+                    (Some([t]), _) => self.ty(t)?,
+                    (_, Some(Ty::Promise(t))) => (**t).clone(),
+                    _ => Ty::Void,
+                };
+                let error = self.error_type();
+                let one = if t == Ty::Void { Vec::new() } else { vec![t.clone()] };
+                let (good, bad) = (Ty::func(one, Ty::Void), Ty::func(vec![error], Ty::Void));
+                let f = self.expr_as(f, &Ty::func(vec![good.clone(), bad.clone()], Ty::Void))?;
+                let (rt, gt, bt, st) = (self.rust(&t), self.rust(&good), self.rust(&bad), self.frame.st);
+                let (param, value) = if t == Ty::Void { (String::new(), "()") } else { (format!(", v: {rt}"), "v") };
+                let Ty::Func(b) = &bad else { unreachable!() };
+                let et = self.rust(&b.params[0]);
+                Ok((format!(
+                    "{{ let l: Later<{rt}> = Later::new(); let run = {f}; let good = {{ let l = l.clone(); let f: {gt} = Rc::new(move |st: &mut Store{param}| {{ l.resolve(st, {value}); }}); f }}; \
+                     let bad = {{ let l = l.clone(); let f: {bt} = Rc::new(move |st: &mut Store, e: {et}| {{ l.reject(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status }}); }}); f }}; run({st}, good, bad); l }}"
+                ), Ty::Promise(std::rc::Rc::new(t))))
+            }
+            ("Promise", _) => self.fail_hint(n.span, "new Promise ต้องมีฟังก์ชันหนึ่งตัว", "เช่น new Promise<void>((resolve) => setTimeout(resolve, 1000))"),
+            ("Date", _) => self.fail_hint(n.span, "ยังไม่รองรับ new Date", "ใช้ Date.now() ได้"),
+            (x, _) => self.fail(n.span, format!("ยังไม่รองรับ new {x}")),
+        }
+    }
+
+    /// Methods of `Promise` itself, and of one that was made.
+    pub fn promise_static(&mut self, name: &str, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
+        if self.frame.drawing {
+            return self.fail(span, "ใช้ Promise ระหว่างวาดหน้าจอไม่ได้");
+        }
+        let [list] = args else { return self.fail(span, "เขียนแบบ Promise.all([loadA(), loadB()])") };
+        if name != "all" {
+            return self.fail_hint(span, format!("ยังไม่มี Promise.{name}"), "ใช้ได้: Promise.all และ new Promise");
+        }
+        if let Expression::ArrayExpression(a) = list.without_parentheses() {
+            // Each may bring something else. Without names for them that is of no use, but waiting is.
+            let mut all = Vec::new();
+            for x in a.elements.iter().filter_map(|x| x.as_expression()) {
+                all.push(self.promise(x)?);
+            }
+            if all.len() == a.elements.len() && all.iter().any(|x| x.1 != all[0].1) {
+                let st = self.frame.st;
+                let code: String = all.iter().map(|(c, _)| format!("let x = {c}; gate.wait_for({st}, &x); ")).collect();
+                return Ok((format!("{{ let gate = Gate::new(); {code}gate.open({st}) }}"), Ty::Promise(std::rc::Rc::new(Ty::Void))));
+            }
+        }
+        let (c, t) = self.expr(list, None)?;
+        match &t {
+            Ty::Array(i) => match &**i {
+                Ty::Promise(t) if **t == Ty::Void => {
+                    let st = self.frame.st;
+                    // A list of nothings is of no use to anybody.
+                    Ok((format!("{{ let a = {c}; let gate = Gate::new(); for (i, x) in a.iter().enumerate() {{ gate.wait_for({st}, x); }} gate.open({st}) }}"), Ty::Promise(t.clone())))
+                }
+                Ty::Promise(t) => Ok((format!("{{ let a = {c}; Later::all({}, a) }}", self.frame.st), Ty::Promise(std::rc::Rc::new(Ty::Array(t.clone()))))),
+                _ => {
+                    let s = self.show(&t);
+                    self.fail(list.span(), format!("Promise.all ต้องการรายการของ Promise แต่ได้ {s}"))
+                }
+            },
+            _ => {
+                let s = self.show(&t);
+                self.fail(list.span(), format!("Promise.all ต้องการรายการของ Promise แต่ได้ {s}"))
+            }
+        }
+    }
+    pub fn promise_method(&mut self, name: &str, o: String, t: &Ty, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
+        let [f] = args else { return self.fail(span, format!("{name} ต้องการ 1 ค่า")) };
+        if name != "catch" {
+            return self.fail_hint(span, format!("ยังไม่รองรับ .{name}() ของ Promise"), "ใช้ await แทน เช่น const data = await load()");
+        }
+        let error = self.error_type();
+        let f = self.expr_as(f, &Ty::func(vec![error], Ty::Void))?;
+        let (rt, st) = (self.rust(t), self.frame.st);
+        let e = self.error_from("e.code", "e.message", "e.status");
+        Ok((format!(
+            "{{ let l = {o}; let f = {f}; let out: Later<()> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, _: {rt}| {{ a.resolve(st, ()); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ f(st, {e}); b.resolve(st, ()); }})); out }}"
+        ), Ty::Promise(std::rc::Rc::new(Ty::Void))))
+    }
+}
+
+/// The list in `Promise.all(list)`.
+fn promise_all<'b, 'a>(x: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
+    let Expression::CallExpression(c) = x else { return None };
+    let Expression::StaticMemberExpression(m) = &c.callee else { return None };
+    (matches!(&m.object, Expression::Identifier(i) if i.name == "Promise") && m.property.name == "all").then(|| c.arguments.first()?.as_expression()).flatten()
+}

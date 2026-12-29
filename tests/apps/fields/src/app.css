@@ -1,0 +1,11 @@
+input { width: 200px; }
+.page { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+p { margin: 0; }
+.name { padding: 6px; }
+.note { width: 200px; }
+.note:focus { border-color: red; }
+.check input { width: 13px; }
+.check:focus-within { color: green; }
+input:disabled { background: silver; }
+input:checked { background: black; }
+.box:focus-within { background: yellow; }

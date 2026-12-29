@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #ffffff; }
+.app { display: flex; }
+.side { width: 200px; padding: 16px; background: #e2e8f0; }
+.main { flex: 1; padding: 24px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.card { padding: 16px; background: #f1f5f9; border-radius: 12px; }
+.short, .tall, .wide { display: none; }
+.go { transition: width 200ms; width: 200px; margin: 16px 0; padding: 8px; border: 1px solid #94a3b8; }
+
+@media (max-width: 800px) {
+  .cards { grid-template-columns: 1fr 1fr; }
+  .side { width: 72px; padding: 8px; }
+  .go { width: 100%; }
+}
+@media (max-width: 480px) {
+  .app { flex-direction: column; }
+  .side { width: 100%; display: flex; gap: 12px; }
+  .cards { grid-template-columns: 1fr; gap: 8px; }
+  h1 { font-size: 20px; }
+}
+@media (max-height: 400px) { .short { display: block; } }
+@media (min-height: 700.5px) { .tall { display: block; } }
+@media (min-width: 1000px), (orientation: portrait) and (400px < width) { .wide { display: block; } }
+@media screen and (min-width: 30em) { @media (width <= 700px) { h1 { color: #2563eb; margin-top: 40px; } } }

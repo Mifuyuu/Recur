@@ -1,0 +1,103 @@
+==== v0.3 วัดรอบเดียวในเครื่องเดิม 24 ธันวาคม 2026 ====
+
+ผลวัดแรมของ Recur (หน่วย MB)
+เครื่อง: Microsoft Windows [Version 10.0.26100.4946], Intel64 Family 6 Model 158 Stepping 10, GenuineIntel
+
+app             when      Private WS  Working Set    Commit
+counter         idle             2.7         20.4       3.4
+counter         used             3.2         20.9       3.9
+    first frame after 38.1 ms, 25 nodes
+list            idle             8.1         25.8       9.2
+list            used             8.9         26.7      10.0
+    first frame after 109.1 ms, 7161 nodes
+photos          idle             7.5         25.7       8.3
+photos          used             8.3         26.6       9.5
+    first frame after 36.9 ms, 22 nodes
+primes          idle             4.1         22.0       4.8
+primes          used             3.7         24.0       4.4
+    first frame after 38.1 ms, 60 nodes
+todo            idle             4.2         25.2       5.0
+todo            used             4.9         26.1       5.8
+    first frame after 43.8 ms, 52 nodes
+
+idle = เปิดเฉย ๆ 3 วินาที, used = หลังลองใช้
+Private WS = แรมที่แอปใช้คนเดียว เป็นตัวเลขเดียวกับช่อง Memory ใน Task Manager (ตัวเลขหลัก)
+Working Set = รวมส่วนที่ใช้ร่วมกับโปรแกรมอื่นด้วย
+Commit = หน่วยความจำที่จองไว้ อาจไม่ได้อยู่ในแรมทั้งหมด
+
+
+==== v0.2 หลังแก้เรื่องรายการยาว วัดรอบเดียวในเครื่องเดิม 24 ธันวาคม 2026 ====
+
+ผลวัดแรมของ Recur (หน่วย MB)
+เครื่อง: Microsoft Windows [Version 10.0.26100.4946], Intel64 Family 6 Model 158 Stepping 10, GenuineIntel
+
+app             when      Private WS  Working Set    Commit
+counter         idle             3.2         20.9       3.9
+counter         used             4.1         21.8       4.8
+    first frame after 42.6 ms, 25 nodes
+list            idle             8.0         25.6       9.1
+list            used             8.7         26.5       9.9
+    first frame after 107.2 ms, 7161 nodes
+photos          idle             6.0         24.1       6.8
+photos          used             5.6         23.8       6.6
+    first frame after 38.0 ms, 22 nodes
+todo            idle             4.1         24.0       4.8
+todo            used             4.1         24.1       4.9
+    first frame after 39.4 ms, 52 nodes
+
+idle = เปิดเฉย ๆ 3 วินาที, used = หลังลองใช้
+Private WS = แรมที่แอปใช้คนเดียว เป็นตัวเลขเดียวกับช่อง Memory ใน Task Manager (ตัวเลขหลัก)
+Working Set = รวมส่วนที่ใช้ร่วมกับโปรแกรมอื่นด้วย
+Commit = หน่วยความจำที่จองไว้ อาจไม่ได้อยู่ในแรมทั้งหมด
+
+
+==== v0.2 วัดรอบเดียวในเครื่องเดียว 24 ธันวาคม 2026 (ก่อนแก้เรื่องรายการยาว) ====
+
+ผลวัดแรมของ Recur (หน่วย MB)
+เครื่อง: Microsoft Windows [Version 10.0.26100.4946], Intel64 Family 6 Model 158 Stepping 10, GenuineIntel
+
+app             when      Private WS  Working Set    Commit
+counter         idle             3.2         20.9       3.9
+counter         used             4.4         22.1       5.1
+    first frame after 36.1 ms, 25 nodes
+list            idle            12.2         29.9      13.9
+list            used            14.6         32.3      16.0
+    first frame after 106.2 ms, 7161 nodes
+photos          idle             6.0         24.2       7.5
+photos          used             6.7         24.8       7.6
+    first frame after 39.8 ms, 22 nodes
+todo            idle             4.0         23.9       4.8
+todo            used             3.9         23.9       4.6
+    first frame after 36.8 ms, 52 nodes
+
+idle = เปิดเฉย ๆ 3 วินาที, used = หลังลองใช้
+Private WS = แรมที่แอปใช้คนเดียว เป็นตัวเลขเดียวกับช่อง Memory ใน Task Manager (ตัวเลขหลัก)
+Working Set = รวมส่วนที่ใช้ร่วมกับโปรแกรมอื่นด้วย
+Commit = หน่วยความจำที่จองไว้ อาจไม่ได้อยู่ในแรมทั้งหมด
+
+
+==== v0.1 เครื่องเดียวกัน ====
+
+ผลวัดแรมของ Recur (หน่วย MB)
+เครื่อง: Microsoft Windows [Version 10.0.26100.4946], Intel64 Family 6 Model 158 Stepping 10, GenuineIntel
+
+app             when      Private WS  Working Set    Commit
+counter-cpu     idle             2.8         17.9       3.4
+counter-cpu     used             3.7         18.8       4.2
+    first frame after 27.2 ms, 25 nodes
+counter-gpu     idle           113.0        185.0     193.2
+counter-gpu     used           115.4        188.6     195.2
+    gpu = NVIDIA GeForce RTX 3050 (Vulkan, DiscreteGpu)
+    first frame after 1365.7 ms, 25 nodes
+list-cpu        idle             7.0         22.1       7.9
+list-cpu        used             8.8         23.9       9.8
+    first frame after 99.2 ms, 7161 nodes
+list-gpu        idle           117.1        189.1     197.0
+list-gpu        used           123.1        196.4     204.7
+    gpu = NVIDIA GeForce RTX 3050 (Vulkan, DiscreteGpu)
+    first frame after 985.9 ms, 7161 nodes
+
+idle = เปิดเฉย ๆ 3 วินาที, used = หลังลองกดและเลื่อน
+Private WS = แรมที่แอปใช้คนเดียว เป็นตัวเลขเดียวกับช่อง Memory ใน Task Manager (ตัวเลขหลัก)
+Working Set = รวมส่วนที่ใช้ร่วมกับโปรแกรมอื่นด้วย
+Commit = หน่วยความจำที่จองไว้ อาจไม่ได้อยู่ในแรมทั้งหมด

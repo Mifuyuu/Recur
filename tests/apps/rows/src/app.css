@@ -1,0 +1,8 @@
+body { font-size: 14px; }
+.app { padding: 10px; }
+.bar { display: flex; gap: 4px; margin-bottom: 8px; }
+.list { height: 300px; border: 1px solid #ccc; padding: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; border-bottom: 1px solid #eee; align-items: center; }
+.row p { width: 100%; margin: 0; }
+.row input { width: 90px; }
+.row:hover { background: #eef; }

@@ -1,0 +1,13 @@
+body {
+  margin: 0;
+}
+
+.shown {
+  display: block;
+}
+
+.small {
+  width: 10px;
+  height: 10px;
+  background: #eeeeee;
+}

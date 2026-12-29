@@ -1,0 +1,158 @@
+tests/cpu.py, v0.6, 2026-12-25, Linux, Intel Xeon 2.10 GHz, 4 processors, Xvfb. 3 s each.
+CPU time per second, RAM (PSS), frames per second, time per frame (median / p95), drawn part of the window
+
+weather  sun turns, cloud drifts    880x620    40.0 ms/s    7.9 MB    62 frames/s    0.42 /   0.61 ms    7.0% of window
+weather  sun turns, cloud drifts    1920x1080    40.0 ms/s   11.7 MB    62 frames/s    0.47 /   0.65 ms    1.8% of window
+weather  sun turns, cloud drifts    3840x2160    46.7 ms/s   25.0 MB    62 frames/s    0.47 /   0.67 ms    0.5% of window
+weather  rain                       880x620    26.7 ms/s    8.3 MB    62 frames/s    0.24 /   0.31 ms    2.5% of window
+weather  rain                       1920x1080    30.0 ms/s   11.9 MB    62 frames/s    0.26 /   0.33 ms    0.7% of window
+weather  rain                       3840x2160    30.0 ms/s   25.3 MB    62 frames/s    0.26 /   0.40 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    8.0 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.3 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   24.6 MB     0 frames/s
+board    nothing moves              960x660     0.0 ms/s    7.1 MB     0 frames/s
+todo     nothing moves              520x680     0.0 ms/s    6.8 MB     0 frames/s
+counter  nothing moves              420x460     0.0 ms/s    6.1 MB     0 frames/s
+whole    nothing moves              900x640     0.0 ms/s    7.0 MB     0 frames/s
+whole    nothing moves              1920x1080     0.0 ms/s    9.9 MB     0 frames/s
+whole    nothing moves              3840x2160     0.0 ms/s   21.8 MB     0 frames/s
+whole    one icon turns             900x640    33.3 ms/s    7.2 MB    62 frames/s    0.37 /   0.48 ms    1.5% of window
+whole    one icon turns             1920x1080    40.0 ms/s    9.9 MB    62 frames/s    0.42 /   0.60 ms    0.4% of window
+whole    one icon turns             3840x2160    33.3 ms/s   21.9 MB    62 frames/s    0.36 /   0.57 ms    0.1% of window
+whole    60 cards slide             900x640   353.3 ms/s    7.2 MB    62 frames/s    5.42 /   5.90 ms   90.9% of window
+whole    60 cards slide             1920x1080   706.6 ms/s   10.2 MB    62 frames/s   11.11 /  12.23 ms   56.7% of window
+whole    60 cards slide             3840x2160   769.9 ms/s   22.1 MB    62 frames/s   12.47 /  13.58 ms   18.9% of window
+whole    whole page slides          900x640   353.3 ms/s    6.9 MB    62 frames/s    5.51 /   6.69 ms   97.7% of window
+whole    whole page slides          1920x1080   749.9 ms/s    9.9 MB    62 frames/s   12.12 /  13.07 ms   98.9% of window
+whole    whole page slides          3840x2160   806.6 ms/s   22.1 MB    33 frames/s   24.19 /  27.78 ms   99.4% of window
+whole    whole page fades           900x640   460.0 ms/s    9.6 MB    62 frames/s    7.30 /   8.19 ms  100.0% of window
+whole    whole page fades           1920x1080   919.9 ms/s   18.1 MB    48 frames/s   19.24 /  20.59 ms  100.0% of window
+whole    whole page fades           3840x2160   909.9 ms/s   53.7 MB    16 frames/s   58.14 /  59.74 ms  100.0% of window
+whole    whole page changes colour  900x640   293.3 ms/s    7.4 MB    54 frames/s    5.28 /   6.08 ms  100.0% of window
+whole    whole page changes colour  1920x1080   603.3 ms/s   10.2 MB    54 frames/s   10.93 /  12.11 ms  100.0% of window
+whole    whole page changes colour  3840x2160   729.9 ms/s   22.0 MB    38 frames/s   19.20 /  21.86 ms  100.0% of window
+
+Pointer moved over the cards of the board example, v0.5 and v0.6
+
+board hover v0.5 960x660: 186 ms/s, 68 frames/s, median 2.51 ms
+board hover v0.6 960x660: 96 ms/s, 62 frames/s, median 1.23 ms
+board hover v0.5 (1920, 1080): 319 ms/s, 69 frames/s, median 4.21 ms
+board hover v0.6 (1920, 1080): 137 ms/s, 62 frames/s, median 1.74 ms
+board hover v0.5 (3840, 2160): 632 ms/s, 65 frames/s, median 9.50 ms
+board hover v0.6 (3840, 2160): 205 ms/s, 62 frames/s, median 2.98 ms
+
+Boxes and pixels against WebKit, tests/webkit/run.sh
+
+inline 640x1400: 34 of 56 boxes within 1.5 px, largest difference 371.2 px
+  371.2 px: <em class=''> WebKit [8, 74, 397.38, 42] Recur ['379.25', '74.00', '44.98', '21.00']
+  6.7 px: <b class=''> WebKit [50.2, 868, 133.2, 21] Recur ['49.71', '868.00', '126.53', '21.00']
+  5.6 px: <i class=''> WebKit [119, 905, 33.98, 21] Recur ['113.38', '905.00', '33.98', '21.00']
+  5.0 px: <span class='deep'> WebKit [20, 905, 158.98, 21] Recur ['20.11', '905.00', '153.98', '21.00']
+  4.5 px: <span class='count'> WebKit [191, 73, 30, 23] Recur ['186.49', '73.00', '29.60', '23.00']
+counter 420x460: 9 of 14 boxes within 1.5 px, largest difference 3.4 px
+  3.4 px: <button class='reset'> WebKit [165, 266.5, 90, 43] Recur ['166.71', '266.50', '86.58', '43.00']
+  3.4 px: <div class='row'> WebKit [97, 260, 226, 56] Recur ['98.71', '260.00', '222.58', '56.00']
+  2.1 px: <p class='note'> WebKit [155, 223, 110, 21] Recur ['156.05', '223.00', '107.90', '21.00']
+  1.7 px: <button class='round'> WebKit [97, 260, 56, 56] Recur ['98.71', '260.00', '56.00', '56.00']
+  1.7 px: <button class='round'> WebKit [267, 260, 56, 56] Recur ['265.29', '260.00', '56.00', '56.00']
+layout 700x900: 41 of 45 boxes within 1.5 px, largest difference 3.6 px
+  3.6 px: <div class='chip'> WebKit [8, 472.78, 141, 31] Recur ['8.00', '472.80', '137.39', '31.00']
+  3.6 px: <div class='chip'> WebKit [161, 472.78, 70.53, 31] Recur ['157.39', '472.80', '71.46', '31.00']
+  2.0 px: <div class='big'> WebKit [8, 1066.78, 53, 52] Recur ['8.00', '1066.80', '55.00', '52.00']
+  2.0 px: <div class=''> WebKit [69, 1092.78, 36, 21] Recur ['71.00', '1092.80', '37.62', '21.00']
+list 720x640: 5008 of 5011 boxes within 1.5 px, largest difference 2.1 px
+  2.1 px: <div class=''> WebKit [24, 24, 188, 57] Recur ['24.00', '24.00', '185.86', '57.00']
+  2.1 px: <h1 class='title'> WebKit [24, 24, 188, 34] Recur ['24.00', '24.00', '185.86', '34.00']
+  2.1 px: <p class='count'> WebKit [24, 60, 188, 21] Recur ['24.00', '60.00', '185.86', '21.00']
+pictures 600x900: 12 of 15 boxes within 1.5 px, largest difference 5.0 px
+  5.0 px: <button class=''> WebKit [8, 461, 38, 26] Recur ['8.00', '462.00', '35.73', '21.00']
+  4.0 px: <div class='page'> WebKit [8, 8, 500, 479] Recur ['8.00', '8.00', '500.00', '475.00']
+  2.4 px: <img class=''> WebKit [42, 178, 24, 24] Recur ['39.60', '178.00', '24.00', '24.00']
+photos 760x640: 15 of 15 boxes within 1.5 px, largest difference 0.0 px
+todo 520x680: 31 of 34 boxes within 1.5 px, largest difference 2.1 px
+  2.1 px: <div class=''> WebKit [90, 24, 159, 55] Recur ['90.00', '24.00', '161.06', '55.00']
+  2.1 px: <h1 class='title'> WebKit [90, 24, 159, 34] Recur ['90.00', '24.00', '161.06', '34.00']
+  2.1 px: <p class='count'> WebKit [90, 58, 159, 21] Recur ['90.00', '58.00', '161.06', '21.00']
+primes 520x420: 47 of 52 boxes within 1.5 px, largest difference 2.5 px
+  2.5 px: <p class='hint'> WebKit [122, 267.98, 276, 19] Recur ['123.23', '268.50', '273.54', '19.00']
+  2.2 px: <button class='plain'> WebKit [419, 78.5, 73, 37] Recur ['416.79', '79.00', '75.21', '37.00']
+  1.6 px: <input class='field'> WebKit [75, 78, 251, 38] Recur ['75.07', '78.00', '249.37', '39.00']
+  1.6 px: <label class='label'> WebKit [28, 78, 298, 38] Recur ['28.00', '78.00', '296.44', '39.00']
+  1.6 px: <button class='main'> WebKit [334, 78.5, 77, 37] Recur ['332.44', '79.00', '76.35', '37.00']
+notepad 720x560: 7 of 10 boxes within 1.5 px, largest difference 2.2 px
+  2.2 px: <span class='name'> WebKit [261, 17, 62, 21] Recur ['258.83', '17.00', '61.39', '21.00']
+  1.7 px: <span class='note'> WebKit [14, 534, 619, 18] Recur ['14.00', '534.00', '620.70', '18.00']
+  1.7 px: <span class=''> WebKit [645, 534, 61, 18] Recur ['646.70', '534.00', '59.30', '18.00']
+board 960x660: 20 of 31 boxes within 1.5 px, largest difference 8.5 px
+  8.5 px: <strong class=''> WebKit [71, 152, 153, 21] Recur ['71.00', '152.00', '144.51', '21.00']
+  5.9 px: <strong class=''> WebKit [379, 152, 109, 21] Recur ['379.00', '152.00', '103.14', '21.00']
+  5.4 px: <strong class=''> WebKit [687, 152, 91, 21] Recur ['687.00', '152.00', '85.62', '21.00']
+  5.3 px: <strong class=''> WebKit [379, 251, 126, 21] Recur ['379.00', '251.00', '120.70', '21.00']
+  4.6 px: <div class='track'> WebKit [174, 27, 653, 10] Recur ['169.42', '27.00', '656.57', '10.00']
+weather 700x620 after 3000 ms: 71 of 92 boxes within 1.5 px, largest difference 4.4 px
+  4.4 px: <span class='deg'> WebKit [367, 22.5, 19, 17] Recur ['371.41', '22.50', '18.87', '17.00']
+  3.9 px: <span class='deg'> WebKit [229, 22.5, 19, 17] Recur ['232.94', '22.50', '18.87', '17.00']
+  3.8 px: <button class='city'> WebKit [266, 10, 132, 42] Recur ['269.81', '10.00', '132.46', '42.00']
+  3.8 px: <svg class='icon moon'> WebKit [278, 20, 22, 22] Recur ['281.81', '20.00', '22.00', '22.00']
+  3.8 px: <span class='where'> WebKit [310, 22.5, 47, 17] Recur ['313.81', '22.50', '47.60', '17.00']
+  96.39% of pixels within 3 of 255, 2.047% off by more than 32, mean difference 1.645
+weather 880x620 after 1000 ms: 82 of 92 boxes within 1.5 px, largest difference 2.7 px
+  2.7 px: <div class='track'> WebKit [390, 362, 152.8, 6] Recur ['388.64', '362.00', '155.52', '6.00']
+  2.7 px: <div class='track'> WebKit [390, 396, 152.8, 6] Recur ['388.64', '396.00', '155.52', '6.00']
+  2.7 px: <div class='track'> WebKit [390, 430, 152.8, 6] Recur ['388.64', '430.00', '155.52', '6.00']
+  2.7 px: <div class='track'> WebKit [390, 464, 152.8, 6] Recur ['388.64', '464.00', '155.52', '6.00']
+  2.3 px: <strong class=''> WebKit [765.98, 379, 72, 21] Recur ['768.32', '379.00', '69.68', '21.00']
+  97.21% of pixels within 3 of 255, 1.521% off by more than 32, mean difference 1.193
+position 700x900: 56 of 62 boxes within 1.5 px, largest difference 6.6 px
+  6.6 px: <button class='nudge'> WebKit [317.8, 297, 70, 26] Recur ['311.24', '297.00', '67.42', '26.00']
+  2.4 px: <span class='tip'> WebKit [157.25, 298, 35, 19] Recur ['154.83', '298.00', '32.83', '19.00']
+  2.4 px: <i class='bubble'> WebKit [157.25, 275, 56.36, 23] Recur ['154.83', '275.00', '56.36', '23.00']
+  2.2 px: <button class=''> WebKit [16, 16, 56, 26] Recur ['16.00', '16.00', '53.82', '26.00']
+  2.0 px: <div class='item b'> WebKit [63, 336, 38, 60] Recur ['62.36', '336.00', '36.03', '60.00']
+weather 420x760 after 5000 ms: 77 of 88 boxes within 1.5 px, largest difference 3.0 px
+  3.0 px: <span class='where'> WebKit [67.16, 22.5, 47, 17] Recur ['65.69', '22.50', '49.96', '17.00']
+  2.7 px: <div class='track'> WebKit [174, 510, 176, 6] Recur ['172.64', '510.00', '178.72', '6.00']
+  2.7 px: <div class='track'> WebKit [174, 544, 176, 6] Recur ['172.64', '544.00', '178.72', '6.00']
+  2.7 px: <div class='track'> WebKit [174, 578, 176, 6] Recur ['172.64', '578.00', '178.72', '6.00']
+  2.7 px: <div class='track'> WebKit [174, 612, 176, 6] Recur ['172.64', '612.00', '178.72', '6.00']
+  94.44% of pixels within 3 of 255, 3.227% off by more than 32, mean difference 2.202
+looks 640x620: 23 of 24 boxes within 1.5 px, largest difference 2.1 px
+  2.1 px: <button class='hover'> WebKit [20, 464, 80.59, 26] Recur ['20.00', '464.00', '78.45', '26.00']
+grid 760x1100: 64 of 69 boxes within 1.5 px, largest difference 8.4 px
+  8.4 px: <div class='c'> WebKit [193, 772, 120, 64] Recur ['184.60', '772.00', '120.00', '64.00']
+  8.4 px: <div class='c'> WebKit [313, 772, 437, 64] Recur ['304.60', '772.00', '445.40', '64.00']
+  4.4 px: <div class='c'> WebKit [72, 772, 121, 64] Recur ['67.60', '772.00', '117.00', '64.00']
+  4.4 px: <div class='c'> WebKit [10, 772, 62, 64] Recur ['10.00', '772.00', '57.60', '64.00']
+  2.5 px: <div class='c'> WebKit [10, 647, 41, 28] Recur ['10.00', '647.00', '38.48', '28.00']
+gradients 640x560: 21 of 21 boxes within 1.5 px, largest difference 0.0 px
+  99.62% of pixels within 3 of 255, 0.014% off by more than 32, mean difference 0.118
+drawings 640x520: 23 of 23 boxes within 1.5 px, largest difference 0.6 px
+  98.77% of pixels within 3 of 255, 0.128% off by more than 32, mean difference 0.194
+moves 640x600 after 0 ms: 43 of 45 boxes within 1.5 px, largest difference 1.7 px
+  1.7 px: <button class=''> WebKit [82.63, 492, 53, 31] Recur ['84.37', '492.00', '52.44', '31.00']
+  1.7 px: <button class=''> WebKit [16, 492, 50.63, 31] Recur ['16.00', '492.00', '52.37', '31.00']
+  99.58% of pixels within 3 of 255, 0.210% off by more than 32, mean difference 0.274
+moves 640x600 after 130 ms: 43 of 45 boxes within 1.5 px, largest difference 1.7 px
+  1.7 px: <button class=''> WebKit [82.63, 492, 53, 31] Recur ['84.37', '492.00', '52.44', '31.00']
+  1.7 px: <button class=''> WebKit [16, 492, 50.63, 31] Recur ['16.00', '492.00', '52.37', '31.00']
+  99.43% of pixels within 3 of 255, 0.267% off by more than 32, mean difference 0.313
+moves 640x600 after 730 ms: 43 of 45 boxes within 1.5 px, largest difference 1.7 px
+  1.7 px: <button class=''> WebKit [82.63, 492, 53, 31] Recur ['84.37', '492.00', '52.44', '31.00']
+  1.7 px: <button class=''> WebKit [16, 492, 50.63, 31] Recur ['16.00', '492.00', '52.37', '31.00']
+  99.49% of pixels within 3 of 255, 0.265% off by more than 32, mean difference 0.313
+moves 640x600 after 2600 ms: 43 of 45 boxes within 1.5 px, largest difference 1.7 px
+  1.7 px: <button class=''> WebKit [82.63, 492, 53, 31] Recur ['84.37', '492.00', '52.44', '31.00']
+  1.7 px: <button class=''> WebKit [16, 492, 50.63, 31] Recur ['16.00', '492.00', '52.37', '31.00']
+  99.50% of pixels within 3 of 255, 0.287% off by more than 32, mean difference 0.305
+sizes 900x600: 21 of 21 boxes within 1.5 px, largest difference 0.0 px
+moves 640x600 after 1290 ms: 43 of 45 boxes within 1.5 px, largest difference 1.7 px
+  1.7 px: <button class=''> WebKit [82.63, 492, 53, 31] Recur ['84.37', '492.00', '52.44', '31.00']
+  1.7 px: <button class=''> WebKit [16, 492, 50.63, 31] Recur ['16.00', '492.00', '52.37', '31.00']
+  99.48% of pixels within 3 of 255, 0.302% off by more than 32, mean difference 0.319
+sizes 1100x800: 23 of 23 boxes within 1.5 px, largest difference 0.0 px
+sizes 700x380: 22 of 22 boxes within 1.5 px, largest difference 0.0 px
+sizes 481x701: 23 of 23 boxes within 1.5 px, largest difference 0.0 px
+sizes 480x480: 21 of 22 boxes within 1.5 px, largest difference 1.6 px
+  1.6 px: <p class=''> WebKit [62, 24, 28, 21] Recur ['61.47', '24.00', '29.57', '21.00']
+sizes 420x700: 21 of 22 boxes within 1.5 px, largest difference 1.6 px
+  1.6 px: <p class=''> WebKit [62, 24, 28, 21] Recur ['61.47', '24.00', '29.57', '21.00']

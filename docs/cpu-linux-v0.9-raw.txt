@@ -1,0 +1,54 @@
+tests/cpu.py, 2026-12-26, Linux, 4 processors, Xvfb. 3 s each, both versions at the same time on two displays, then once more with the displays swapped.
+CPU time per second, RAM (PSS), frames per second, time per frame (median / p95), drawn part of the window
+
+== v0.8 ==
+weather  sun turns, cloud drifts    880x620    40.0 ms/s    7.6 MB    62 frames/s    0.46 /   0.64 ms    7.0% of window
+weather  sun turns, cloud drifts    1920x1080    50.0 ms/s   11.3 MB    62 frames/s    0.54 /   0.75 ms    1.8% of window
+weather  sun turns, cloud drifts    3840x2160    50.0 ms/s   24.7 MB    62 frames/s    0.59 /   0.77 ms    0.5% of window
+weather  rain                       880x620    33.3 ms/s    7.8 MB    62 frames/s    0.27 /   0.32 ms    2.5% of window
+weather  rain                       1920x1080    40.0 ms/s   11.4 MB    62 frames/s    0.31 /   0.37 ms    0.7% of window
+weather  rain                       3840x2160    43.3 ms/s   24.8 MB    62 frames/s    0.35 /   0.46 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    7.6 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.2 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   24.8 MB     0 frames/s
+board    nothing moves              960x660     0.0 ms/s    7.0 MB     0 frames/s
+album    nothing moves              820x680     0.0 ms/s    7.8 MB     0 frames/s
+todo     nothing moves              520x680     3.3 ms/s    6.8 MB     2 frames/s    2.44 /   3.22 ms  100.0% of window
+counter  nothing moves              420x460     0.0 ms/s    6.4 MB     0 frames/s
+
+== v0.9 ==
+weather  sun turns, cloud drifts    880x620    23.3 ms/s    7.5 MB    59 frames/s    0.26 /   0.32 ms    4.5% of window
+weather  sun turns, cloud drifts    1920x1080    26.7 ms/s   11.7 MB    59 frames/s    0.23 /   0.29 ms    1.2% of window
+weather  sun turns, cloud drifts    3840x2160    30.0 ms/s   25.1 MB    60 frames/s    0.24 /   0.30 ms    0.3% of window
+weather  rain                       880x620    23.3 ms/s    8.0 MB    60 frames/s    0.17 /   0.22 ms    2.5% of window
+weather  rain                       1920x1080    23.3 ms/s   11.7 MB    60 frames/s    0.17 /   0.21 ms    0.7% of window
+weather  rain                       3840x2160    23.3 ms/s   24.8 MB    60 frames/s    0.17 /   0.20 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    7.6 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.7 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   24.8 MB     0 frames/s
+board    nothing moves              960x660     0.0 ms/s    6.9 MB     0 frames/s
+album    nothing moves              820x680     0.0 ms/s    7.7 MB     0 frames/s
+todo     nothing moves              520x680     3.3 ms/s    6.8 MB     2 frames/s    2.42 /   2.71 ms  100.0% of window
+counter  nothing moves              420x460     0.0 ms/s    6.1 MB     0 frames/s
+
+== v0.8, displays swapped ==
+weather  sun turns, cloud drifts    880x620    43.3 ms/s    7.8 MB    62 frames/s    0.50 /   0.65 ms    7.0% of window
+weather  sun turns, cloud drifts    1920x1080    46.7 ms/s   11.6 MB    62 frames/s    0.52 /   0.70 ms    1.8% of window
+weather  sun turns, cloud drifts    3840x2160    46.7 ms/s   24.7 MB    62 frames/s    0.53 /   0.68 ms    0.5% of window
+weather  rain                       880x620    30.0 ms/s    7.6 MB    62 frames/s    0.26 /   0.32 ms    2.5% of window
+weather  rain                       1920x1080    36.7 ms/s   11.7 MB    62 frames/s    0.28 /   0.35 ms    0.7% of window
+weather  rain                       3840x2160    36.7 ms/s   24.9 MB    62 frames/s    0.36 /   0.45 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    7.7 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.3 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   24.6 MB     0 frames/s
+
+== v0.9, displays swapped ==
+weather  sun turns, cloud drifts    880x620    23.3 ms/s    7.6 MB    59 frames/s    0.24 /   0.30 ms    4.5% of window
+weather  sun turns, cloud drifts    1920x1080    26.7 ms/s   11.7 MB    59 frames/s    0.24 /   0.30 ms    1.2% of window
+weather  sun turns, cloud drifts    3840x2160    26.7 ms/s   24.9 MB    60 frames/s    0.24 /   0.30 ms    0.3% of window
+weather  rain                       880x620    26.7 ms/s    8.0 MB    59 frames/s    0.17 /   0.23 ms    2.5% of window
+weather  rain                       1920x1080    23.3 ms/s   11.7 MB    59 frames/s    0.17 /   0.22 ms    0.7% of window
+weather  rain                       3840x2160    23.3 ms/s   25.1 MB    60 frames/s    0.17 /   0.22 ms    0.2% of window
+weather  stopped                    880x620     0.0 ms/s    7.7 MB     0 frames/s
+weather  stopped                    1920x1080     0.0 ms/s   11.7 MB     0 frames/s
+weather  stopped                    3840x2160     0.0 ms/s   25.1 MB     0 frames/s

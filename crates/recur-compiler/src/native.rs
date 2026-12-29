@@ -1,0 +1,939 @@
+//! Files and native commands: `loadData`, `startTask`, `command<...>` and the permissions they need.
+use crate::diag::{closest, Diag, Level};
+use crate::types::{ident, Ty};
+use crate::ui::{Compiler, Sig, R};
+use crate::Config;
+use oxc_ast::ast::*;
+use oxc_span::{GetSpan, Span};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// Everything besides hooks and types that can be imported from "recur".
+pub const FUNCTIONS: [&str; 25] = ["minimizeWindow", "maximizeWindow", "closeWindow", "setTheme", "openImage", "keepImage", "checkUpdate", "installUpdate", "appVersion", "fetchJson", "fetchText", "loadData", "saveData", "readText", "writeText", "deleteFile", "listFiles", "command", "startTask", "noTask", "showMenu", "openFile", "saveFile", "saveFileAs", "noFile"];
+
+struct Command {
+    name: String,
+    input: Ty,
+    output: Ty,
+    event: Ty,
+}
+
+#[derive(Default)]
+pub struct Native {
+    permissions: Vec<String>,
+    used: BTreeSet<String>,
+    has_id: bool,
+    /// `fetchJson` or `fetchText` is used somewhere.
+    pub network: bool,
+    /// The app can show pictures that did not come with it.
+    pub pictures: bool,
+    /// Some `<img>` gets its `src` from data, and nobody can tell what that will be.
+    unknown_picture: bool,
+    /// `checkUpdate` or `installUpdate` is used somewhere.
+    pub update: bool,
+    has_update: bool,
+    version: String,
+    config: PathBuf,
+    /// `native/mod.rs` of the app.
+    code: PathBuf,
+    commands: Vec<Command>,
+    /// The caller wants a `Task`, not something to wait for.
+    keep: bool,
+    /// The `Later` that the call being read gives back, and what it brings.
+    promised: Option<(String, Ty)>,
+    /// Object types that go to and from files.
+    json: BTreeSet<usize>,
+    /// Object types that native commands see.
+    plain: BTreeSet<usize>,
+}
+
+impl Native {
+    pub fn set(&mut self, dir: &Path, c: &Config) {
+        self.permissions = c.permissions.clone();
+        self.has_id = !c.id.is_empty();
+        self.has_update = c.update.is_some();
+        self.version = c.version.clone();
+        self.config = dir.join("recur.json");
+        self.code = dir.join("native").join("mod.rs");
+    }
+    pub fn has_commands(&self) -> bool {
+        !self.commands.is_empty()
+    }
+    /// The app's own Rust file, if its commands need one.
+    pub fn file(&self) -> Option<PathBuf> {
+        self.has_commands().then(|| self.code.clone())
+    }
+}
+
+/// `words.count`
+fn command_name(n: &str) -> bool {
+    n.len() <= 64 && n.split('.').all(|p| p.starts_with(|c: char| c.is_ascii_lowercase()) && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+}
+pub fn known_permission(p: &str) -> bool {
+    matches!(p, "files:read" | "files:write" | "dialog:open" | "dialog:save") || p.strip_prefix("command:").is_some_and(command_name) || p.strip_prefix("network:").is_some_and(recur_native::net::address::can_declare)
+}
+/// `words.count` is `words_count` in Rust, and its types start with `WordsCount`.
+fn rust_name(n: &str) -> String {
+    n.replace('.', "_")
+}
+fn type_name(n: &str) -> String {
+    n.split('.').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
+}
+/// A field of a native type. Words that Rust keeps for itself need a mark in front.
+fn field(n: &str) -> String {
+    const KEPT: [&str; 48] = [
+        "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "trait", "true",
+        "type", "unsafe", "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen",
+    ];
+    // These four cannot be marked.
+    if matches!(n, "self" | "Self" | "super" | "crate") {
+        return format!("{n}_");
+    }
+    if KEPT.contains(&n) { format!("r#{n}") } else { ident(n) }
+}
+
+impl<'a> Compiler<'a> {
+    pub fn error_type(&mut self) -> Ty {
+        self.object_type(Some("CommandError".into()), vec![("code".into(), Ty::Str), ("message".into(), Ty::Str), ("status".into(), Ty::Num)], Vec::new())
+    }
+    pub fn info_type(&mut self) -> Ty {
+        self.object_type(Some("FileInfo".into()), vec![("recovered".into(), Ty::Bool), ("readOnly".into(), Ty::Bool)], Vec::new())
+    }
+
+    pub fn reply_type(&mut self) -> Ty {
+        self.object_type(Some("Reply".into()), vec![("status".into(), Ty::Num), ("url".into(), Ty::Str)], Vec::new())
+    }
+
+    /// What `await openFile()` brings.
+    fn opened_type(&mut self) -> Ty {
+        self.object_type(Some("OpenedFile".into()), vec![("file".into(), Ty::File), ("text".into(), Ty::Str)], Vec::new())
+    }
+    fn image_type(&mut self) -> Ty {
+        self.object_type(Some("PickedImage".into()), vec![("src".into(), Ty::Str), ("name".into(), Ty::Str), ("width".into(), Ty::Num), ("height".into(), Ty::Num)], Vec::new())
+    }
+    fn update_type(&mut self) -> Ty {
+        self.object_type(Some("Update".into()), vec![("available".into(), Ty::Bool), ("version".into(), Ty::Str), ("notes".into(), Ty::Str), ("size".into(), Ty::Num)], Vec::new())
+    }
+    /// Types of "recur" by their names, besides the ones that every app has.
+    pub fn type_of_ours(&mut self, name: &str) -> Option<Ty> {
+        match name { "OpenedFile" => Some(self.opened_type()), "PickedImage" => Some(self.image_type()), "Update" => Some(self.update_type()), _ => None }
+    }
+
+    /// The function from "recur" that this name stands for here.
+    pub fn native_function(&self, name: &str) -> Option<&'static str> {
+        FUNCTIONS.into_iter().find(|f| self.is_hook(name, f))
+    }
+
+    fn need(&mut self, permission: &str, what: &str, span: Span) {
+        self.native.used.insert(permission.into());
+        if !self.native.permissions.iter().any(|p| p == permission) {
+            self.report(span, format!("{what} ต้องมีสิทธิ์ {permission}"), Some(format!("เติม \"permissions\": [\"{permission}\"] ใน recur.json ถ้าต้องการให้แอปทำสิ่งนี้ได้")));
+        } else if permission.starts_with("files:") && !self.native.has_id {
+            self.report(span, "แอปที่เก็บไฟล์ต้องมี id ใน recur.json", Some("เช่น \"id\": \"my-notes\" ชื่อนี้คือโฟลเดอร์เก็บข้อมูล จึงไม่ควรเปลี่ยนทีหลัง".into()));
+        }
+    }
+
+    /// Marks the types inside `t` for going through JSON or to native code, or says why they cannot.
+    fn portable(&mut self, t: &Ty, json: bool, span: Span) -> R<()> {
+        match t {
+            Ty::Num | Ty::Str | Ty::Bool => Ok(()),
+            Ty::Array(t) => self.portable(t, json, span),
+            Ty::Object(i) => {
+                let set = if json { &mut self.native.json } else { &mut self.native.plain };
+                if !set.insert(*i) {
+                    return Ok(());
+                }
+                if let Some(f) = self.objects[*i].optional.first().cloned() {
+                    return self.fail_hint(span, format!("ชนิดนี้มี {f} เป็นค่าไม่บังคับ (?) จึงใช้ตรงนี้ไม่ได้"), "เอา ? ออก แล้วใช้ค่าที่แปลว่า \"ไม่มี\" แทน เช่น \"\" หรือ -1");
+                }
+                for (_, t) in self.objects[*i].fields.clone() {
+                    self.portable(&t, json, span)?;
+                }
+                Ok(())
+            }
+            _ => {
+                let s = self.show(t);
+                self.fail_hint(span, format!("ใช้ {s} ตรงนี้ไม่ได้"), "ใช้ได้: number, string, boolean, รายการ และ { ... } ของสิ่งเหล่านี้")
+            }
+        }
+    }
+
+    // ---- calls ----
+
+    /// The last argument, `{ onDone: ..., onError: ... }`: code for each callback, as `Option<Rc<dyn Fn>>`.
+    fn callbacks(&mut self, name: &str, call: Span, arg: Option<&&'a Expression<'a>>, known: &[(&str, Vec<Ty>)]) -> R<Vec<String>> {
+        self.options(name, call, arg, known, &[]).map(|o| o.0)
+    }
+    /// The same with other settings beside the callbacks. Returns those as they are written.
+    #[allow(clippy::type_complexity)]
+    fn options(&mut self, name: &str, call: Span, arg: Option<&&'a Expression<'a>>, known: &[(&str, Vec<Ty>)], extra: &[&'static str]) -> R<(Vec<String>, Vec<(&'static str, &'a Expression<'a>)>)> {
+        let mut settings = Vec::new();
+        let mut out = vec!["None".to_string(); known.len()];
+        let mut has_error = false;
+        let mut has_done = false;
+        if let Some(e) = arg {
+            let names: Vec<&str> = extra.iter().copied().chain(known.iter().map(|k| k.0)).collect();
+            let Expression::ObjectExpression(o) = e.without_parentheses() else {
+                return self.fail_hint(e.span(), format!("ตัวสุดท้ายของ {name} ต้องเป็น {{ ... }}"), format!("ใส่ได้: {}", names.join(", ")));
+            };
+            for p in &o.properties {
+                let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "ยังไม่รองรับ ... ตรงนี้") };
+                if p.computed || p.method || p.kind != PropertyKind::Init {
+                    return self.fail_hint(p.span, "เขียนแบบ ชื่อ: ฟังก์ชัน", "เช่น onDone: () => setSaved(true)");
+                }
+                let key = crate::types::key_name(&p.key).unwrap_or_default();
+                let Some(i) = names.iter().position(|n| *n == key) else {
+                    let near = closest(&key, names.iter().copied()).map(|k| format!("หมายถึง {k} หรือเปล่า")).unwrap_or(format!("ใส่ได้: {}", names.join(", ")));
+                    return self.fail_hint(p.key.span(), format!("{name} ไม่มี {key}"), near);
+                };
+                let Some(i) = i.checked_sub(extra.len()) else {
+                    settings.push((extra[i], &p.value));
+                    continue;
+                };
+                has_error |= key == "onError";
+                has_done |= key == "onDone";
+                let t = Ty::func(known[i].1.clone(), Ty::Void);
+                let (c, rt) = (self.expr_as(&p.value, &t)?, self.rust(&t));
+                out[i] = format!("{{ let f: {rt} = {c}; Some(f) }}");
+            }
+        }
+        if let (false, false, false, Some(i)) = (has_error, has_done, self.native.keep, known.iter().position(|k| k.0 == "onDone")) {
+            // Nobody is told by a callback, so it can be waited for.
+            let l = format!("p{}", self.next());
+            let given = known[i].1.clone();
+            let (value, t) = match &given[..] {
+                [] => ("()".to_string(), Ty::Void),
+                [Ty::File, Ty::Str] => {
+                    let t = self.opened_type();
+                    (format!("{} {{ f_file: a0, f_text: a1 }}", self.rust(&t)), t)
+                }
+                [t, ..] => ("a0".to_string(), t.clone()),
+            };
+            for (k, value, how) in [("onDone", value, "resolve"), ("onError", "Trouble { code: a0.f_code, message: a0.f_message, status: a0.f_status }".into(), "reject")] {
+                let Some(i) = known.iter().position(|x| x.0 == k) else { continue };
+                let rt = self.rust(&Ty::func(known[i].1.clone(), Ty::Void));
+                let args: String = known[i].1.iter().enumerate().map(|(i, t)| format!(", a{i}: {}", self.rust(t))).collect();
+                out[i] = format!("{{ let l = {l}.clone(); let f: {rt} = Rc::new(move |st: &mut Store{args}| {{ l.{how}(st, {value}); }}); Some(f) }}");
+            }
+            self.native.promised = Some((l, t));
+        } else if !has_error {
+            self.warn(call, format!("{name} นี้ไม่มี onError ถ้าทำไม่สำเร็จ คนใช้แอปจะไม่รู้"), Some("เติม onError: (e) => ... แล้วแสดง e.message"));
+        }
+        Ok((out, settings))
+    }
+
+    /// `openFile`, `saveFile` and `saveFileAs`: files that somebody chooses in the system's window.
+    fn chosen_file(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let head = Span::new(c.span.start, c.callee.span().end);
+        self.need(if name == "openFile" { "dialog:open" } else { "dialog:save" }, name, head);
+        let (need, usage) = match name {
+            "openFile" => (0, "openFile({ types: [\".txt\"], onDone: (file, text) => ..., onError: (e) => ... })"),
+            "saveFile" => (2, "saveFile(file, text, { onDone: () => ..., onError: (e) => ... })"),
+            _ => (2, "saveFileAs(\"ชื่อที่แนะนำ.txt\", text, { onDone: (file) => ..., onError: (e) => ... })"),
+        };
+        if args.len() < need || args.len() > need + 1 {
+            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+        }
+        let mut lets = String::new();
+        if need > 0 {
+            if let (Expression::StringLiteral(s), "saveFileAs") = (args[0].without_parentheses(), name) {
+                if s.value.as_str().map_or(true, |s| !recur_native::name::check(s).is_ok_and(|p| p.len() == 1)) {
+                    return self.fail_hint(args[0].span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใส่แค่ชื่อ เช่น \"note.txt\" ผู้ใช้จะเลือกโฟลเดอร์เอง");
+                }
+            }
+            let first = self.expr_as(args[0], &if name == "saveFile" { Ty::File } else { Ty::Str })?;
+            let text = self.expr_as(args[1], &Ty::Str)?;
+            lets = format!("let n = {first}; let d = {text}; ");
+        }
+        let done = match name { "openFile" => vec![Ty::File, Ty::Str], "saveFile" => vec![], _ => vec![Ty::File] };
+        let extra: &[&'static str] = if name == "saveFile" { &["overwrite"] } else { &["types"] };
+        let error = self.error_type();
+        let (f, settings) = self.options(name, head, args.get(need), &[("onDone", done.clone()), ("onError", vec![error])], extra)?;
+        let (mut types, mut overwrite) = (Vec::new(), "false".to_string());
+        for (k, v) in settings {
+            if k == "overwrite" {
+                overwrite = self.expr_as(v, &Ty::Bool)?;
+                continue;
+            }
+            let like = "เช่น types: [\".txt\", \".md\"]";
+            let Expression::ArrayExpression(a) = v.without_parentheses() else { return self.fail_hint(v.span(), "types ต้องเป็นรายการของนามสกุลไฟล์", like) };
+            for x in &a.elements {
+                match x.as_expression().map(|x| x.without_parentheses()) {
+                    Some(Expression::StringLiteral(s)) if s.value.as_str().is_some_and(recur_native::dialog::is_type) => types.push(s.value.as_str().unwrap().to_string()),
+                    _ => return self.fail_hint(x.span(), "นามสกุลไฟล์ต้องเขียนตรง ๆ และขึ้นต้นด้วยจุด", like),
+                }
+            }
+        }
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        let (call, on_done) = match name {
+            "openFile" => (format!("open_file(&{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| f(st, p, t)) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>)"),
+            "saveFile" => (format!("save_file(n, d, {overwrite}, "), "done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>)"),
+            _ => (format!("save_file_as(n, d, &{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile| f(st, p)) as native::Done<PickedFile>)"),
+        };
+        Ok((format!("{{ {lets}let done = {}; let fail = {}; {st}.{call}{on_done}, {fail}) }}", typed(&f[0], &self.rust(&Ty::func(done, Ty::Void))), typed_fail(self, &f[1])), Ty::Task))
+    }
+
+    // ---- pictures from outside ----
+
+    /// Whether an expression can only be a picture that was imported.
+    fn built_in(&mut self, e: &'a Expression<'a>) -> bool {
+        match e.without_parentheses() {
+            Expression::Identifier(i) => self.local(&i.name).is_none() && self.is_picture(&i.name),
+            Expression::ConditionalExpression(c) => self.built_in(&c.consequent) && self.built_in(&c.alternate),
+            _ => false,
+        }
+    }
+
+    /// Looks at where a picture comes from, as far as the source tells, and what the app needs for that.
+    pub fn picture_source(&mut self, name: &str, e: &'a Expression<'a>, head: Span) -> R<()> {
+        if self.built_in(e) {
+            return Ok(());
+        }
+        let (start, all) = self.known_start(e, self.module, 0);
+        if let Some(n) = start.strip_prefix(recur_native::pictures::OWN) {
+            if all && recur_native::name::check(n).is_err() {
+                return self.fail_hint(e.span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "หลัง app: คือชื่อไฟล์ในโฟลเดอร์ของแอป เช่น \"app:photos/cat.jpg\"");
+            }
+            self.native.pictures = true;
+            self.need("files:read", name, head);
+            return Ok(());
+        }
+        if start.contains("://") {
+            self.native.pictures = true;
+            self.native.network = true;
+            return self.place(name, e, head);
+        }
+        if all {
+            return self.fail_hint(e.span(), "src ต้องเป็นรูปที่ import มา หรือที่อยู่เว็บเต็ม ๆ", "ไฟล์ในโฟลเดอร์แอปเขียน import photo from \"./photo.png\" แล้วใช้ src={photo} ส่วนรูปจากเน็ตขึ้นต้นด้วย https://");
+        }
+        self.native.unknown_picture = true;
+        Ok(())
+    }
+
+    /// The same for `src="..."`.
+    pub fn picture_text(&mut self, text: &str, span: Span) -> R<()> {
+        use recur_native::net::address::{can_declare, Address};
+        if let Some(n) = text.strip_prefix(recur_native::pictures::OWN) {
+            if recur_native::name::check(n).is_err() {
+                return self.fail_hint(span, "ใช้ชื่อไฟล์นี้ไม่ได้", "หลัง app: คือชื่อไฟล์ในโฟลเดอร์ของแอป เช่น \"app:photos/cat.jpg\"");
+            }
+            self.native.pictures = true;
+            self.need("files:read", "<img>", span);
+            return Ok(());
+        }
+        if !text.contains("://") {
+            return self.fail_hint(span, "src ต้องเป็นรูปที่ import มา หรือที่อยู่เว็บเต็ม ๆ", "ไฟล์ในโฟลเดอร์แอปเขียน import photo from \"./photo.png\" แล้วใช้ src={photo} ส่วนรูปจากเน็ตขึ้นต้นด้วย https://");
+        }
+        let o = Address::parse(text).map(|a| a.origin()).filter(|o| can_declare(o));
+        let Some(o) = o else { return self.fail_hint(span, "ที่อยู่รูปนี้ใช้ไม่ได้", "ต้องเริ่มด้วย https:// ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น") };
+        (self.native.pictures, self.native.network) = (true, true);
+        self.need(&format!("network:{o}"), "<img>", span);
+        Ok(())
+    }
+
+    /// `openImage({ onDone, onError })` and `keepImage(src, name, { onDone, onError })`
+    fn image(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        self.native.pictures = true;
+        let head = Span::new(c.span.start, c.callee.span().end);
+        let open = name == "openImage";
+        let (need, usage) = if open { (0, "openImage({ onDone: (image) => setPhoto(image.src), onError: (e) => ... })") } else { (2, "keepImage(image.src, \"photos/1.jpg\", { onDone: (src) => ..., onError: (e) => ... })") };
+        if args.len() < need || args.len() > need + 1 {
+            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+        }
+        let error = self.error_type();
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        if open {
+            self.need("dialog:open", name, head);
+            let image = self.image_type();
+            let f = self.callbacks(name, head, args.first(), &[("onDone", vec![image.clone()]), ("onError", vec![error])])?;
+            let (t, done_t) = (self.rust(&image), self.rust(&Ty::func(vec![image], Ty::Void)));
+            return Ok((
+                format!(
+                    "{{ let done = {}; let fail = {}; {st}.open_image(done.map(|f| Box::new(move |st: &mut Store, p: outside::PickedImage| f(st, {t} {{ f_src: p.src, f_name: p.name, f_width: p.width, f_height: p.height }})) as native::Done<outside::PickedImage>), {fail}) }}",
+                    typed(&f[0], &done_t), typed_fail(self, &f[1])
+                ),
+                Ty::Task,
+            ));
+        }
+        self.need("files:write", name, head);
+        self.need("files:read", name, head);
+        if self.built_in(args[0]) {
+            return self.fail_hint(args[0].span(), "รูปนี้ติดมากับแอปอยู่แล้ว ไม่ต้องเก็บ", "keepImage ใช้กับรูปที่ผู้ใช้เลือกหรือรูปจากเน็ต");
+        }
+        self.picture_source(name, args[0], head)?;
+        if let Expression::StringLiteral(s) = args[1].without_parentheses() {
+            if s.value.as_str().map_or(true, |s| recur_native::name::check(s).is_err()) {
+                return self.fail_hint(args[1].span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใช้ชื่อในโฟลเดอร์ของแอป เช่น \"photos/1.jpg\" ไม่มี .. และไม่ขึ้นต้นด้วย /");
+            }
+        }
+        let (src, file) = (self.expr_as(args[0], &Ty::Str)?, self.expr_as(args[1], &Ty::Str)?);
+        let f = self.callbacks(name, head, args.get(2), &[("onDone", vec![Ty::Str]), ("onError", vec![error])])?;
+        let done_t = self.rust(&Ty::func(vec![Ty::Str], Ty::Void));
+        Ok((
+            format!("{{ let n = {src}; let d = {file}; let done = {}; let fail = {}; {st}.keep_image(n, d, done.map(|f| Box::new(move |st: &mut Store, t: Str| f(st, t)) as native::Done<Str>), {fail}) }}", typed(&f[0], &done_t), typed_fail(self, &f[1])),
+            Ty::Task,
+        ))
+    }
+
+    // ---- newer versions ----
+
+    /// `checkUpdate({ onDone, onError })` and `installUpdate({ onProgress, onError })`
+    fn update(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        (self.native.update, self.native.network) = (true, true);
+        let head = Span::new(c.span.start, c.callee.span().end);
+        if !self.native.has_update {
+            self.report(head, format!("{name} ต้องมี update ใน recur.json"), Some("เช่น \"update\": { \"address\": \"https://example.com/my-app/update.txt\", \"key\": \"...\" } วิธีทำกุญแจอยู่ใน docs/UPDATE.md".into()));
+        }
+        let check = name == "checkUpdate";
+        let usage = if check { "checkUpdate({ onDone: (update) => ..., onError: (e) => ... })" } else { "installUpdate({ onProgress: (part) => ..., onError: (e) => ... })" };
+        if args.len() > 1 {
+            return self.fail_hint(c.span, format!("{name} ต้องการ 0 ถึง 1 ค่า แต่ส่งมา {}", args.len()), format!("เขียนแบบ {usage}"));
+        }
+        let error = self.error_type();
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        if check {
+            let update = self.update_type();
+            let f = self.callbacks(name, head, args.first(), &[("onDone", vec![update.clone()]), ("onError", vec![error])])?;
+            let (t, done_t) = (self.rust(&update), self.rust(&Ty::func(vec![update], Ty::Void)));
+            return Ok((
+                format!(
+                    "{{ let done = {}; let fail = {}; {st}.check_update(done.map(|f| Box::new(move |st: &mut Store, u: native::Offered| f(st, {t} {{ f_available: u.available, f_version: u.version, f_notes: u.notes, f_size: u.size }})) as native::Done<native::Offered>), {fail}) }}",
+                    typed(&f[0], &done_t), typed_fail(self, &f[1])
+                ),
+                Ty::Task,
+            ));
+        }
+        let f = self.callbacks(name, head, args.first(), &[("onProgress", vec![Ty::Num]), ("onError", vec![error])])?;
+        let part_t = self.rust(&Ty::func(vec![Ty::Num], Ty::Void));
+        Ok((format!("{{ let part = {}; let fail = {}; {st}.install_update(part, {fail}) }}", typed(&f[0], &part_t), typed_fail(self, &f[1])), Ty::Task))
+    }
+    pub fn app_version(&mut self, span: Span) -> R<(String, Ty)> {
+        if self.native.version.is_empty() {
+            return self.fail_hint(span, "appVersion ต้องมี version ใน recur.json", "เช่น \"version\": \"1.0.0\"");
+        }
+        Ok((format!("Str::Static({:?})", self.native.version), Ty::Str))
+    }
+
+    // ---- network ----
+
+    /// What an address starts with as far as the source tells, and whether that is all of it.
+    fn known_start(&self, e: &'a Expression<'a>, module: usize, depth: usize) -> (String, bool) {
+        match e.without_parentheses() {
+            Expression::StringLiteral(s) => (s.value.as_str().unwrap_or("").into(), true),
+            Expression::TemplateLiteral(t) => {
+                let mut out = String::new();
+                for (i, q) in t.quasis.iter().enumerate() {
+                    out += q.value.cooked.and_then(|c| c.as_str()).unwrap_or("");
+                    if let Some(x) = t.expressions.get(i) {
+                        let (s, all) = self.known_start(x, module, depth);
+                        out += &s;
+                        if !all {
+                            return (out, false);
+                        }
+                    }
+                }
+                (out, true)
+            }
+            Expression::BinaryExpression(b) if b.operator == oxc_syntax::operator::BinaryOperator::Addition => {
+                let (l, all) = self.known_start(&b.left, module, depth);
+                if !all {
+                    return (l, false);
+                }
+                let (r, all) = self.known_start(&b.right, module, depth);
+                (l + &r, all)
+            }
+            Expression::Identifier(i) if depth < 8 && (module != self.module || depth > 0 || !self.frame.scopes.iter().any(|s| s.contains_key(i.name.as_str()))) => match self.const_in(module, &i.name) {
+                Some((v, m)) => self.known_start(v, m, depth + 1),
+                None => (String::new(), false),
+            },
+            _ => (String::new(), false),
+        }
+    }
+
+    /// Checks an address as far as it is known now. The running app checks all of it, every time.
+    fn place(&mut self, name: &str, e: &'a Expression<'a>, head: Span) -> R<()> {
+        use recur_native::net::address::{can_declare, Address};
+        let (start, all) = self.known_start(e, self.module, 0);
+        let like = "เช่น \"https://api.example.com/v1/cities\"";
+        let server = start.split_once("://").map(|(_, r)| r);
+        let known = all || server.is_some_and(|r| r.contains(['/', '?', '#']));
+        if known {
+            let Some(a) = Address::parse(&start) else { return self.fail_hint(e.span(), "ที่อยู่นี้ใช้ไม่ได้", format!("ต้องเริ่มด้วย https:// {like} ไม่มีชื่อผู้ใช้หน้า @ และชื่อเซิร์ฟเวอร์เป็นตัวอังกฤษ")) };
+            let o = a.origin();
+            if !can_declare(&o) {
+                return self.fail_hint(e.span(), format!("ใช้ http:// กับ {} ไม่ได้ เพราะคนอื่นอ่านและแก้ข้อมูลระหว่างทางได้", a.host), "ใช้ https:// ส่วน http:// ใช้ได้กับ localhost และ 127.0.0.1 เท่านั้น");
+            }
+            self.need(&format!("network:{o}"), name, head);
+            return Ok(());
+        }
+        if server.is_some_and(|r| !r.is_empty()) {
+            return self.fail_hint(e.span(), "ชื่อเซิร์ฟเวอร์ต้องเขียนให้จบ แล้วตามด้วย / ก่อนค่าที่เปลี่ยนได้", "เช่น `https://api.example.com/${path}` ถ้าไม่มี / ค่าที่ตามมาจะเปลี่ยนชื่อเซิร์ฟเวอร์ได้");
+        }
+        // Nothing is known, so any declared place may be meant.
+        let places: Vec<String> = self.native.permissions.iter().filter(|p| p.starts_with("network:")).cloned().collect();
+        if places.is_empty() {
+            self.report(head, format!("{name} ต้องมีสิทธิ์ network: ตามด้วยที่อยู่ของเซิร์ฟเวอร์"), Some("เติม \"permissions\": [\"network:https://api.example.com\"] ใน recur.json".into()));
+        }
+        self.native.used.extend(places);
+        Ok(())
+    }
+
+    /// `fetchJson<T>(address, { method, headers, json, text, timeout, onDone, onError })` and `fetchText`
+    fn fetch(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        self.native.network = true;
+        let head = Span::new(c.span.start, c.callee.span().end);
+        let usage = if name == "fetchJson" { "fetchJson<ชนิด>(\"https://...\", { onDone: (data) => ..., onError: (e) => ... })" } else { "fetchText(\"https://...\", { onDone: (text) => ..., onError: (e) => ... })" };
+        if args.is_empty() || args.len() > 2 {
+            return self.fail_hint(c.span, format!("{name} ต้องการ 1 ถึง 2 ค่า แต่ส่งมา {}", args.len()), format!("เขียนแบบ {usage}"));
+        }
+        self.place(name, args[0], head)?;
+        let address = self.expr_as(args[0], &Ty::Str)?;
+        let data = match (name, c.type_arguments.as_ref().map(|t| &t.params[..])) {
+            ("fetchJson", Some([t])) => {
+                let (ty, span) = (self.ty(t)?, t.span());
+                self.portable(&ty, true, span)?;
+                ty
+            }
+            ("fetchJson", _) => return self.fail_hint(head, "fetchJson ต้องบอกชนิดของข้อมูลที่จะได้", "เช่น fetchJson<City[]>(\"https://...\", ...) ใส่เฉพาะฟิลด์ที่ใช้ก็พอ"),
+            _ => Ty::Str,
+        };
+        let (error, reply) = (self.error_type(), self.reply_type());
+        let done = vec![data.clone(), reply.clone()];
+        let (f, settings) = self.options(name, head, args.get(1), &[("onDone", done.clone()), ("onError", vec![error, Ty::Num])], &["method", "headers", "json", "text", "timeout"])?;
+        let (mut method, mut headers, mut body, mut time) = (None, String::new(), None, "None".to_string());
+        for (k, v) in settings {
+            match k {
+                "method" => {
+                    let known = match v.without_parentheses() { Expression::StringLiteral(s) => recur_native::net::METHODS.into_iter().find(|m| s.value == **m), _ => None };
+                    method = Some(known);
+                    if known.is_none() {
+                        return self.fail_hint(v.span(), "method ต้องเขียนตรง ๆ เป็นตัวใหญ่", format!("ใช้ได้: {}", recur_native::net::METHODS.join(", ")));
+                    }
+                }
+                "headers" => {
+                    let like = "เช่น headers: { \"X-Api-Key\": key }";
+                    let Expression::ObjectExpression(o) = v.without_parentheses() else { return self.fail_hint(v.span(), "headers ต้องเป็น { ... } เขียนไว้ตรงนี้เลย", like) };
+                    for p in &o.properties {
+                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail_hint(p.span(), "ยังไม่รองรับ ... ใน headers", like) };
+                        let n = match &p.key {
+                            PropertyKey::StaticIdentifier(i) if !p.computed => i.name.to_string(),
+                            PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_string(),
+                            _ => return self.fail_hint(p.key.span(), "ชื่อใน headers ต้องเขียนตรง ๆ", like),
+                        };
+                        if !recur_native::net::header_ok(&n) {
+                            return self.fail_hint(p.key.span(), format!("ตั้ง {n:?} ใน headers ไม่ได้"), "ชื่อใช้ a-z, 0-9 และ - ส่วนที่บอกวิธีเชื่อมต่อ เช่น Host และ Content-Length Recur ใส่ให้เอง");
+                        }
+                        headers += &format!("({n:?}, {}), ", self.expr_as(&p.value, &Ty::Str)?);
+                    }
+                }
+                "json" | "text" if body.is_some() => return self.fail(v.span(), "ใส่ได้อย่างเดียว: json หรือ text"),
+                "json" => {
+                    let (code, t) = self.expr(v, None)?;
+                    let code = if t == Ty::EmptyArray { "Rc::new(Vec::<f64>::new())".into() } else { self.portable(&t, true, v.span())?; code };
+                    body = Some(format!("(native::Fetch::JSON, native::body(&{code}))"));
+                }
+                "text" => body = Some(format!("(native::Fetch::TEXT, {}.to_string())", self.expr_as(v, &Ty::Str)?)),
+                _ => time = format!("Some({})", self.expr_as(v, &Ty::Num)?),
+            }
+        }
+        if body.is_some() && matches!(method, None | Some(Some("GET"))) {
+            return self.fail_hint(head, "คำขอที่ส่งข้อมูลไปด้วยต้องบอก method ที่ไม่ใช่ GET", "เช่น method: \"POST\"");
+        }
+        let method = method.flatten().unwrap_or("GET");
+        let body = body.map_or("None".into(), |b| format!("Some({b})"));
+        let (dt, rt) = (self.rust(&data), self.rust(&reply));
+        let call = if name == "fetchJson" { format!("fetch_json::<{dt}>") } else { "fetch_text".into() };
+        let done_t = self.rust(&Ty::func(done, Ty::Void));
+        let error = self.error_type();
+        let et = self.rust(&error);
+        let fail_t = self.rust(&Ty::func(vec![error, Ty::Num], Ty::Void));
+        let st = self.frame.st;
+        Ok((
+            format!(
+                "{{ let n = {address}; let s = native::Fetch {{ method: {method:?}, headers: vec![{headers}], body: {body}, timeout: {time} }}; let done = {}; let fail = {}; \
+                 {st}.{call}(n, s, done.map(|f| Box::new(move |st: &mut Store, v: {dt}, r: native::Reply| f(st, v, {rt} {{ f_status: r.status as f64, f_url: r.address.into() }})) as Box<dyn FnOnce(&mut Store, {dt}, native::Reply)>), \
+                 fail.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {et} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64 }}, e.status as f64)) as native::Fail)) }}",
+                typed(&f[0], &done_t), typed(&f[1], &fail_t)
+            ),
+            Ty::Task,
+        ))
+    }
+
+    /// `onError` as the runtime takes it.
+    fn fail_code(&mut self, f: &str) -> String {
+        let t = self.error_type();
+        let t = self.rust(&t);
+        format!("{f}.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {t} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64 }})) as native::Fail)")
+    }
+
+    pub fn native_call(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>], keep: bool) -> R<(String, Ty)> {
+        let was = (std::mem::replace(&mut self.native.keep, keep), self.native.promised.take());
+        let r = self.native_job(name, c, args);
+        self.native.keep = was.0;
+        let promised = std::mem::replace(&mut self.native.promised, was.1);
+        let (code, t) = r?;
+        Ok(match promised {
+            Some((l, t)) => (format!("{{ let {l}: Later<{}> = Later::new(); let _ = {code}; {l} }}", self.rust(&t)), Ty::Promise(std::rc::Rc::new(t))),
+            None => (code, t),
+        })
+    }
+    fn native_job(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        if name == "command" {
+            return self.fail_hint(c.span, "ประกาศคำสั่ง native ได้เฉพาะนอกฟังก์ชัน", "เช่น export const countWords = command<{ text: string }, number>(\"words.count\")");
+        }
+        if matches!(name, "noTask" | "noFile" | "appVersion") {
+            return self.fail(c.span, format!("{name} เป็นค่า ไม่ใช่ฟังก์ชัน"));
+        }
+        if self.frame.drawing {
+            return self.fail_hint(c.span, format!("เรียก {name} ระหว่างวาดหน้าจอไม่ได้"), "เรียกใน useEffect หรือในปุ่ม");
+        }
+        if name == "startTask" {
+            return self.start_task(c, args);
+        }
+        if let Some(which) = ["minimizeWindow", "maximizeWindow", "closeWindow"].iter().position(|n| *n == name) {
+            if !args.is_empty() {
+                return self.fail(c.span, format!("{name} ไม่รับค่า"));
+            }
+            self.closes |= which == 2;
+            return Ok((format!("{}.ask_window({}f64)", self.frame.st, which + 1), Ty::Void));
+        }
+        if name == "setTheme" {
+            let like = "เขียนแบบ setTheme(\"dark\"), setTheme(\"light\") หรือ setTheme(\"system\")";
+            let [t] = args else { return self.fail(c.span, like) };
+            if let Expression::StringLiteral(s) = t.without_parentheses() {
+                if !matches!(s.value.as_str(), Some("dark" | "light" | "system")) {
+                    return self.fail(t.span(), like);
+                }
+            }
+            let v = self.expr_as(t, &Ty::Str)?;
+            return Ok((format!("{{ let t = {v}; {}.set_theme(t) }}", self.frame.st), Ty::Void));
+        }
+        if name == "showMenu" {
+            return self.show_menu(c, args);
+        }
+        if matches!(name, "fetchJson" | "fetchText") {
+            return self.fetch(name, c, args);
+        }
+        if matches!(name, "openImage" | "keepImage") {
+            return self.image(name, c, args);
+        }
+        if matches!(name, "checkUpdate" | "installUpdate") {
+            return self.update(name, c, args);
+        }
+        if matches!(name, "openFile" | "saveFile" | "saveFileAs") {
+            return self.chosen_file(name, c, args);
+        }
+        let head = Span::new(c.span.start, c.callee.span().end);
+        self.need(if matches!(name, "loadData" | "readText" | "listFiles") { "files:read" } else { "files:write" }, name, head);
+        let (need, usage) = match name {
+            "loadData" => (1, "loadData<ชนิด>(\"ชื่อไฟล์.json\", { onDone: (data) => ..., onError: (e) => ... })"),
+            "saveData" => (2, "saveData(\"ชื่อไฟล์.json\", data, { onDone: () => ..., onError: (e) => ... })"),
+            "readText" => (1, "readText(\"ชื่อไฟล์.txt\", { onDone: (text) => ..., onError: (e) => ... })"),
+            "writeText" => (2, "writeText(\"ชื่อไฟล์.txt\", text, { onDone: () => ..., onError: (e) => ... })"),
+            "deleteFile" => (1, "deleteFile(\"ชื่อไฟล์\", { onDone: () => ..., onError: (e) => ... })"),
+            _ => (0, "listFiles({ onDone: (names) => ..., onError: (e) => ... })"),
+        };
+        if args.len() < need || args.len() > need + 1 {
+            return self.fail_hint(c.span, format!("{name} ต้องการ {need} ถึง {} ค่า แต่ส่งมา {}", need + 1, args.len()), format!("เขียนแบบ {usage}"));
+        }
+        let file = match args.first().filter(|_| need > 0) {
+            Some(a) => {
+                // A name that can never work is better said now than when somebody runs the app.
+                if let Expression::StringLiteral(s) = a.without_parentheses() {
+                    if s.value.as_str().map_or(true, |s| recur_native::name::check(s).is_err()) {
+                        return self.fail_hint(a.span(), "ใช้ชื่อไฟล์นี้ไม่ได้", "ใช้ชื่อในโฟลเดอร์ของแอป เช่น \"notes/today.txt\" ไม่มี .. ไม่ขึ้นต้นด้วย / และไม่มี \\ : * ? \" < > |");
+                    }
+                }
+                self.expr_as(a, &Ty::Str)?
+            }
+            None => String::new(),
+        };
+        let (error, info) = (self.error_type(), self.info_type());
+        let mut data = String::new();
+        let mut done = Vec::new();
+        match name {
+            "loadData" => {
+                let t = match c.type_arguments.as_ref().map(|t| &t.params[..]) {
+                    Some([t]) => {
+                        let (ty, span) = (self.ty(t)?, t.span());
+                        self.portable(&ty, true, span)?;
+                        ty
+                    }
+                    _ => return self.fail_hint(head, "loadData ต้องบอกชนิดของข้อมูล", "เช่น loadData<Todo[]>(\"todos.json\", ...)"),
+                };
+                done = vec![t, info.clone()];
+            }
+            "saveData" => {
+                let (code, t) = self.expr(args[1], None)?;
+                if t == Ty::EmptyArray {
+                    data = "Rc::new(Vec::<f64>::new())".into();
+                } else {
+                    self.portable(&t, true, args[1].span())?;
+                    data = code;
+                }
+            }
+            "writeText" => data = self.expr_as(args[1], &Ty::Str)?,
+            "readText" => done = vec![Ty::Str, info.clone()],
+            "listFiles" => done = vec![Ty::array(Ty::Str)],
+            _ => {}
+        }
+        let f = self.callbacks(name, head, args.get(need), &[("onDone", done.clone()), ("onError", vec![error])])?;
+        let info = self.rust(&info);
+        let (call, on_done) = match name {
+            "loadData" | "readText" => {
+                let t = self.rust(&done[0]);
+                let call = if name == "loadData" { format!("load_data::<{t}>") } else { "read_text".into() };
+                (call, format!("done.map(|f| Box::new(move |st: &mut Store, v: {t}, i: FileInfo| f(st, v, {info} {{ f_recovered: i.recovered, f_readOnly: i.read_only }})) as Box<dyn FnOnce(&mut Store, {t}, FileInfo)>)"))
+            }
+            "listFiles" => ("list_files".into(), "done.map(|f| Box::new(move |st: &mut Store, v: List<Str>| f(st, v)) as native::Done<List<Str>>)".into()),
+            n => (match n { "saveData" => "save_data", "writeText" => "write_text", _ => "delete_file" }.to_string(), "done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>)".into()),
+        };
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        let (mut lets, mut list) = (String::new(), String::new());
+        if need > 0 {
+            lets += &format!("let n = {file}; ");
+            list += "n, ";
+        }
+        if need > 1 {
+            lets += &format!("let d = {data}; ");
+            list += "d, ";
+        }
+        Ok((format!("{{ {lets}let done = {}; let fail = {}; {st}.{call}({list}{on_done}, {fail}) }}", typed(&f[0], &self.rust(&Ty::func(done, Ty::Void))), typed_fail(self, &f[1])), Ty::Task))
+    }
+
+    /// `showMenu([{ label, onSelect, disabled }, "line", ...])`
+    fn show_menu(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let usage = "เขียนแบบ showMenu([{ label: \"ลบ\", onSelect: () => remove(id) }, \"line\", { label: \"แก้\", onSelect: ..., disabled: locked }])";
+        let [Expression::ArrayExpression(a)] = args.iter().map(|a| a.without_parentheses()).collect::<Vec<_>>()[..] else {
+            return self.fail_hint(c.span, "showMenu ต้องการรายการหนึ่งรายการ เขียนไว้ตรงนี้เลย", usage);
+        };
+        let mut items = Vec::new();
+        for x in &a.elements {
+            let Some(x) = x.as_expression() else { return self.fail_hint(x.span(), "ยังไม่รองรับ ... ใน showMenu", usage) };
+            match x.without_parentheses() {
+                Expression::StringLiteral(s) if s.value == "line" => items.push("MenuItem::LINE".to_string()),
+                Expression::ObjectExpression(o) => {
+                    let (mut label, mut run, mut off) = (None, "None".to_string(), "false".to_string());
+                    for p in &o.properties {
+                        let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail(p.span(), "ยังไม่รองรับ ... ตรงนี้") };
+                        if p.computed || p.method || p.kind != PropertyKind::Init {
+                            return self.fail_hint(p.span, "เขียนแบบ ชื่อ: ค่า", usage);
+                        }
+                        match crate::types::key_name(&p.key).unwrap_or_default().as_str() {
+                            "label" => label = Some(self.expr_as(&p.value, &Ty::Str)?),
+                            "disabled" => off = self.expr_as(&p.value, &Ty::Bool)?,
+                            "onSelect" => {
+                                let t = Ty::func(Vec::new(), Ty::Void);
+                                let (f, rt) = (self.expr_as(&p.value, &t)?, self.rust(&t));
+                                run = format!("{{ let f: {rt} = {f}; Some(f) }}");
+                            }
+                            k => return self.fail_hint(p.key.span(), format!("รายการในเมนูไม่มี {k}"), "ใส่ได้: label, onSelect และ disabled"),
+                        }
+                    }
+                    let Some(label) = label else { return self.fail_hint(o.span, "รายการในเมนูต้องมี label", usage) };
+                    if run == "None" {
+                        self.warn(o.span, "รายการนี้ไม่มี onSelect จะกดไม่ได้", None);
+                    }
+                    items.push(format!("MenuItem {{ label: {label}, disabled: {off}, run: {run} }}"));
+                }
+                x => return self.fail_hint(x.span(), "แต่ละรายการต้องเป็น { ... } หรือ \"line\"", usage),
+            }
+        }
+        Ok((format!("{{ let items = vec![{}]; {}.show_menu(items) }}", items.join(", "), self.frame.st), Ty::Void))
+    }
+
+    // ---- native commands ----
+
+    /// `const x = command<In, Out, Event>("name")`
+    pub fn command(&mut self, _name: &str, c: &'a CallExpression<'a>) -> R<Sig> {
+        let usage = "เช่น command<{ text: string }, { words: number }>(\"words.count\") ชนิดแรกคือข้อมูลเข้า ชนิดที่สองคือผล ชนิดที่สามคือ event ถ้ามี";
+        let [Argument::StringLiteral(n)] = &c.arguments[..] else { return self.fail_hint(c.span, "command ต้องมีชื่อคำสั่งหนึ่งชื่อ", usage) };
+        let name = n.value.as_str().unwrap_or("").to_string();
+        if !command_name(&name) {
+            return self.fail_hint(n.span, format!("ชื่อคำสั่ง {name:?} ใช้ไม่ได้"), "ใช้ตัวเล็ก a-z และ 0-9 คั่นด้วยจุด เช่น \"words.count\"");
+        }
+        let Some(types) = c.type_arguments.as_ref().map(|t| &t.params[..]).filter(|t| matches!(t.len(), 2 | 3)) else {
+            return self.fail_hint(c.span, "command ต้องบอกชนิดของข้อมูลเข้าและผล", usage);
+        };
+        let mut t = Vec::new();
+        for (i, x) in types.iter().enumerate() {
+            let ty = self.ty(x)?;
+            if !(i > 0 && ty == Ty::Void) {
+                self.portable(&ty, false, x.span())?;
+            }
+            t.push(ty);
+        }
+        if self.native.commands.iter().any(|x| rust_name(&x.name) == rust_name(&name)) {
+            return self.fail(n.span, format!("มีคำสั่ง {name} อยู่แล้ว"));
+        }
+        self.need(&format!("command:{name}"), &format!("คำสั่ง {name}"), n.span);
+        // Say what the Rust side has to look like, before Rust itself does.
+        let f = rust_name(&name);
+        let code = std::fs::read_to_string(&self.native.code).unwrap_or_default();
+        if !code.contains(&format!("pub fn {f}(")) {
+            let p = type_name(&name);
+            return self.fail_hint(
+                n.span,
+                format!("ไม่พบ pub fn {f} ในไฟล์ native/mod.rs ของแอป"),
+                format!("เพิ่มในไฟล์นั้น:\n    use super::commands::*;\n    pub fn {f}(input: {p}Input, job: &Job<{p}Event>) -> Result<{p}Output, Failure> {{ ... }}"),
+            );
+        }
+        let event = if t.len() == 3 { t.pop().unwrap() } else { Ty::Void };
+        let output = t.pop().unwrap();
+        self.native.commands.push(Command { name, input: t.pop().unwrap(), output, event });
+        Ok(Sig::Command(self.native.commands.len() - 1))
+    }
+
+    fn start_task(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let usage = "เขียนแบบ startTask(คำสั่ง, { ข้อมูลเข้า }, { onEvent, onDone, onError })";
+        let (cmd, input, rest) = match args {
+            [a, b] => (*a, *b, None),
+            [a, b, c] => (*a, *b, Some(c)),
+            _ => return self.fail_hint(c.span, format!("startTask ต้องการ 2 ถึง 3 ค่า แต่ส่งมา {}", args.len()), usage),
+        };
+        let g = match cmd.without_parentheses() {
+            Expression::Identifier(i) if self.local(&i.name).is_none() => self.global(&i.name),
+            _ => None,
+        };
+        let Some(Sig::Command(n)) = g.map(|g| self.signature(g)).transpose()? else {
+            return self.fail_hint(cmd.span(), "ตัวแรกของ startTask ต้องเป็นคำสั่งที่ประกาศด้วย command", usage);
+        };
+        let x = &self.native.commands[n];
+        let (name, ti, to, te) = (x.name.clone(), x.input.clone(), x.output.clone(), x.event.clone());
+        let input = self.expr_as(input, &ti)?;
+        let one = |t: &Ty| if *t == Ty::Void { Vec::new() } else { vec![t.clone()] };
+        let error = self.error_type();
+        let mut known = vec![("onDone", one(&to)), ("onError", vec![error])];
+        if te != Ty::Void {
+            known.push(("onEvent", one(&te)));
+        }
+        let head = Span::new(c.span.start, c.callee.span().end);
+        let f = self.callbacks("startTask", head, rest, &known)?;
+        let (rti, rto, rte) = (self.rust(&ti), self.rust(&to), self.rust(&te));
+        let (ni, no, ne) = (self.plain_type(&ti), self.plain_type(&to), self.plain_type(&te));
+        let (given, made, seen) = (self.to_plain("v", &ti), self.from_plain("v", &to), self.from_plain("v", &te));
+        let done_t = self.rust(&Ty::func(one(&to), Ty::Void));
+        let event_t = self.rust(&Ty::func(one(&te), Ty::Void));
+        let pass = |t: &Ty| if *t == Ty::Void { "f(st)" } else { "f(st, v)" };
+        let event = match f.get(2) {
+            Some(e) => format!("{}.map(|f| {{ let g: Rc<dyn Fn(&mut Store, {rte})> = Rc::new(move |st: &mut Store, v: {rte}| {}); g }})", typed(e, &event_t), pass(&te)),
+            None => format!("None::<Rc<dyn Fn(&mut Store, {rte})>>"),
+        };
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        let run = rust_name(&name);
+        Ok((
+            format!(
+                "{{ let v: {rti} = {input}; let i: {ni} = {given}; let event = {event}; let done = {}; let fail = {}; \
+                 {st}.start_task::<{ni}, {ne}, {no}, {rte}, {rto}>({name:?}, i, app_native::{run}, \
+                 |v: {ne}| {{ let v: {rte} = {seen}; unsafe {{ recur_runtime::native::fresh(v) }} }}, |v: {no}| {{ let v: {rto} = {made}; unsafe {{ recur_runtime::native::fresh(v) }} }}, \
+                 event, done.map(|f| Box::new(move |st: &mut Store, v: {rto}| {}) as native::Done<{rto}>), {fail}) }}",
+                typed(&f[0], &done_t), typed_fail(self, &f[1]), pass(&to)
+            ),
+            Ty::Task,
+        ))
+    }
+
+    /// A type as the app's native code sees it.
+    fn plain_type(&self, t: &Ty) -> String {
+        match t {
+            Ty::Str => "String".into(),
+            Ty::Array(t) => format!("Vec<{}>", self.plain_type(t)),
+            Ty::Object(i) => format!("commands::{}", self.plain_name(*i)),
+            t => self.rust(t),
+        }
+    }
+    fn plain_name(&self, i: usize) -> String {
+        let named = |j: usize| self.objects[j].name.as_ref().filter(|n| n.is_ascii() && !matches!(n.as_str(), "String" | "Vec" | "Option" | "Result" | "Job" | "Failure" | "Plain"));
+        match named(i) {
+            // Two files may each have a type of this name.
+            Some(n) if self.native.plain.iter().take_while(|j| **j != i).any(|j| named(*j) == Some(n)) => format!("{n}{i}"),
+            Some(n) => n.clone(),
+            None => format!("Type{i}"),
+        }
+    }
+    fn to_plain(&self, v: &str, t: &Ty) -> String {
+        match t {
+            Ty::Str => format!("{v}.to_string()"),
+            Ty::Array(t) => format!("{v}.iter().cloned().map(|v| {}).collect()", self.to_plain("v", t)),
+            Ty::Object(i) => format!("to_plain_{i}({v})"),
+            _ => v.into(),
+        }
+    }
+    fn from_plain(&self, v: &str, t: &Ty) -> String {
+        match t {
+            Ty::Str => format!("Str::from({v})"),
+            Ty::Array(t) => format!("Rc::new({v}.into_iter().map(|v| {}).collect())", self.from_plain("v", t)),
+            Ty::Object(i) => format!("from_plain_{i}({v})"),
+            _ => v.into(),
+        }
+    }
+
+    /// Code for all types that leave the window, and the app's own Rust file. Also the last checks.
+    pub fn native_code(&mut self, at: Span) -> R<String> {
+        if self.native.unknown_picture {
+            // Any of the declared places may be meant. Without one, only pictures that are there anyway.
+            let places: Vec<String> = self.native.permissions.iter().filter(|p| p.starts_with("network:")).cloned().collect();
+            if !places.is_empty() {
+                (self.native.pictures, self.native.network) = (true, true);
+                self.native.used.extend(places);
+            }
+        }
+        if self.native.has_update && !self.native.update {
+            let file = self.native.config.clone();
+            self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: "มี update ใน recur.json แต่แอปไม่ได้เรียก checkUpdate หรือ installUpdate".into(), hint: Some("ผู้ใช้จะไม่ได้รุ่นใหม่เอง ดูตัวอย่างใน docs/UPDATE.md".into()) });
+        }
+        for p in self.native.permissions.clone() {
+            if !self.native.used.contains(&p) {
+                let file = self.native.config.clone();
+                self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: format!("แอปขอสิทธิ์ {p} แต่ไม่ได้ใช้"), hint: Some("เอาออกจาก recur.json เพื่อให้แอปทำได้เท่าที่จำเป็น".into()) });
+            }
+        }
+        let mut out = String::new();
+        for &i in &self.native.json {
+            let o = &self.objects[i];
+            let writes: String = o.fields.iter().map(|(n, _)| format!("w.field(&mut first, {n:?}, &self.f_{}); ", ident(n))).collect();
+            let slots: String = o.fields.iter().enumerate().map(|(k, (_, t))| format!("let mut r{k}: Option<{}> = None; ", self.rust(t))).collect();
+            let arms: String = o.fields.iter().enumerate().map(|(k, (n, _))| format!("{n:?} => r{k} = Some(native::Json::read(r)?), ")).collect();
+            let fields: String = o.fields.iter().enumerate().map(|(k, (n, _))| format!("f_{}: match r{k} {{ Some(v) => v, None => return r.missing({n:?}) }}, ", ident(n))).collect();
+            out += &format!(
+                "impl native::Json for T{i} {{\n    fn write(&self, w: &mut native::Writer) {{ let mut first = true; w.open('{{'); if !w.too_deep() {{ {writes}}} w.close('}}'); }}\n    \
+                 fn read(r: &mut native::Reader) -> Result<T{i}, native::Bad> {{ {slots}r.object(|r, name| {{ match name {{ {arms}_ => return Ok(false) }}; Ok(true) }})?; Ok(T{i} {{ {fields}}}) }}\n}}\n"
+            );
+        }
+        if self.native.commands.is_empty() {
+            return Ok(out);
+        }
+        let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "ไม่พบไฟล์ native/mod.rs ของแอป") };
+        let mut types = String::new();
+        for &i in &self.native.plain {
+            let (o, n) = (&self.objects[i], self.plain_name(i));
+            let inside = |t: &Ty| self.plain_type(t).replace("commands::", "");
+            let fields: String = o.fields.iter().map(|(f, t)| format!("pub {}: {}, ", field(f), inside(t))).collect();
+            let weight: String = o.fields.iter().map(|(f, _)| format!(" + self.{}.weight()", field(f))).collect();
+            types += &format!("    #[derive(Clone, Debug, PartialEq)]\n    pub struct {n} {{ {fields}}}\n    impl Plain for {n} {{ fn weight(&self) -> usize {{ 0{weight} }} }}\n");
+            let to: String = o.fields.iter().map(|(f, t)| format!("{}: {}, ", field(f), self.to_plain(&format!("v.f_{}", ident(f)), t))).collect();
+            let from: String = o.fields.iter().map(|(f, t)| format!("f_{}: {}, ", ident(f), self.from_plain(&format!("v.{}", field(f)), t))).collect();
+            out += &format!("fn to_plain_{i}(v: T{i}) -> commands::{n} {{ commands::{n} {{ {to}}} }}\nfn from_plain_{i}(v: commands::{n}) -> T{i} {{ T{i} {{ {from}}} }}\n");
+        }
+        for c in &self.native.commands {
+            let p = type_name(&c.name);
+            for (end, t) in [("Input", &c.input), ("Output", &c.output), ("Event", &c.event)] {
+                let (n, t) = (format!("{p}{end}"), self.plain_type(t).replace("commands::", ""));
+                if n != t {
+                    types += &format!("    pub type {n} = {t};\n");
+                }
+            }
+        }
+        out += &format!("/// Types of the app's native commands, from their declarations in TypeScript.\npub mod commands {{\n    pub use recur_runtime::native::{{Failure, Job, Plain}};\n{types}}}\n#[path = {:?}]\nmod app_native;\n", code.display().to_string());
+        Ok(out)
+    }
+}
+
+fn typed(code: &str, rust: &str) -> String {
+    if code == "None" { format!("None::<{rust}>") } else { code.to_string() }
+}
+fn typed_fail(c: &mut Compiler, code: &str) -> String {
+    let t = c.error_type();
+    let t = c.rust(&Ty::func(vec![t], Ty::Void));
+    typed(code, &t)
+}
