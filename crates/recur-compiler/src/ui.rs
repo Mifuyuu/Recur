@@ -585,7 +585,9 @@ impl<'a> Compiler<'a> {
         let mut names = Vec::new();
         match d {
             Declaration::FunctionDeclaration(f) => {
-                let name = f.id.as_ref().unwrap().name.to_string();
+                // Without a name the parser has reported it already, and gone on.
+                let Some(id) = &f.id else { return names };
+                let name = id.name.to_string();
                 self.function(me, &name, f);
                 names.push(name);
             }
@@ -1149,7 +1151,7 @@ impl<'a> Compiler<'a> {
             }
             Statement::FunctionDeclaration(f) => {
                 let l = self.fn_like(f)?;
-                let name = f.id.as_ref().unwrap();
+                let Some(name) = &f.id else { return Err(()) };
                 let (c, t) = self.closure(l, None)?;
                 let v = self.bind(&name.name, t);
                 if l.is_async && self.risky {

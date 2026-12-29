@@ -139,6 +139,9 @@ fn components_and_files() {
     error("import x from \"./gone\";\nexport default function App() {\n  return null;\n}", "", 1, "ไม่พบไฟล์ ./gone");
     error("import { useMemo } from \"recur\";\nexport default function App() {\n  return null;\n}", "", 1, "useMemo");
     error("export function App() {\n  return null;\n}", "", 1, "export default");
+    // Half-typed: the parser reports it and still hands over the function.
+    error("export function () { return 1; }\nexport default function App() {\n  return null;\n}", "", 1, "function name");
+    error(&app("  function () {}\n  return null;"), "", 4, "function name");
     error("class X {}\nexport default function App() {\n  return null;\n}", "", 1, "class");
     error("let x = 1;\nexport default function App() {\n  return null;\n}", "", 1, "const");
     error("function f(n: number) {\n  return n > 1 ? f(n - 1) : 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "วนไปมา");
