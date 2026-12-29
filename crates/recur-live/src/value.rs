@@ -1,7 +1,7 @@
 //! Values of an app that runs from its source. Their types are only known while it runs.
 use crate::run::Live;
 use recur_native::{json, Bad, Json};
-use recur_runtime::store::{Event, Setter};
+use recur_runtime::store::{Dispatch, Event, Setter};
 use recur_runtime::{Dep, Gate, JobRef, Later, NodeRef, PickedFile, Ref, Str, Turn};
 use std::any::Any;
 use std::collections::HashMap;
@@ -57,6 +57,7 @@ pub enum V {
     Maybe(Option<Rc<V>>),
     Fn(Rc<Function>),
     Setter(Setter<V>),
+    Dispatch(Dispatch<V, V>),
     Job(JobRef),
     File(PickedFile),
     Event(Rc<Event>),
@@ -87,7 +88,7 @@ impl V {
     pub fn kind(&self) -> &'static str {
         match self {
             V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Object(_) => "object",
-            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
+            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Dispatch(_) => "dispatch", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
             V::Span(..) => "span", V::Part(..) => "part", V::Fields(_) => "fields",
         }
     }
@@ -98,6 +99,7 @@ impl V {
             V::Bool(b) => Dep::bool(b),
             V::Str(s) => Dep::text(s),
             V::Setter(s) => Dep::setter(s),
+            V::Dispatch(d) => Dep::dispatch(d),
             V::List(l) => Dep::held(l),
             V::Fn(f) => Dep::held(f),
             V::Object(o) => Dep::held(o),

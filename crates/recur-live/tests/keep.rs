@@ -285,3 +285,34 @@ fn going_there_and_back_ends_where_it_began() {
     }
     assert!(start == Try::picture(&mut t.s));
 }
+
+#[test]
+fn memo_and_reducer_survive_hot_reload() {
+    let mut t = Try::with(
+        "
+import { useMemo, useCallback, useReducer } from \"recur\";
+export default function App() {
+  const [n, dispatch] = useReducer((s: number, d: number) => s + d, 10);
+  const [runs, setRuns] = useState(0);
+  const val = useMemo(() => [n * 2], [n]);
+  useEffect(() => { setRuns((r) => r + 1); }, [val]);
+  const bump = useCallback(() => dispatch(1), [dispatch]);
+  return <div><p>val {val[0]!} runs {runs}</p><button onClick={bump}>inc</button></div>;
+}",
+        CSS,
+    );
+    t.shows(&["val 20 runs 1"]);
+    t.s.click("inc");
+    t.shows(&["val 22 runs 2"]);
+    // Editing unrelated text preserves reducer state AND keeps the memoized list identity.
+    t.change(">inc<", ">+1<");
+    t.shows(&["val 22 runs 2", "+1"]);
+    // Editing the memo formula recomputes immediately while keeping reducer state `n = 11`.
+    t.change("useMemo(() => [n * 2], [n])", "useMemo(() => [n * 3], [n])");
+    t.shows(&["val 33 runs 3"]);
+    // Editing the reducer logic applies on the next dispatch while keeping `n = 11`.
+    t.change("s + d", "s + d * 5");
+    t.s.click("+1");
+    t.shows(&["val 48 runs 4"]);
+}
+

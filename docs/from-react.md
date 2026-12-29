@@ -5,7 +5,7 @@ If you already write React, you can use nearly everything you know. This page co
 ## What stays the same
 
 - Components, props, `children`, `key`, `<>...</>` and conditional rendering
-- `useState`, `useEffect` and `useRef`, which run in the same order as in React
+- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback` and `useReducer`, which run in the same order as in React
 - Fields with `value` + `onChange`, and fields with `defaultValue`
 - `async` / `await`, `try` / `catch` and the commonly used parts of TypeScript
 - Flexbox, Grid, `@media`, `transition` and `@keyframes`
@@ -36,9 +36,7 @@ The compiler checks the type of every line, because your code becomes a real pro
 ## Not available yet
 
 - npm packages, because there is no JavaScript engine
-- `useMemo`, `useContext`, `useReducer`, custom hooks and class components
+- `useContext`, custom hooks and class components
 - `new Date()`, `JSON`, `Map`, `Set` and regular expressions
-
-You rarely need `useMemo`, because your code is a compiled program. If a calculation takes long enough to freeze the screen, move it to a [Rust command](guide/native.md).
 
 The full lists are in [supported language](LANGUAGE.md) and [supported CSS](reference/css.md).

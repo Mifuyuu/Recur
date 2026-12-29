@@ -242,10 +242,11 @@ impl Builder {
             p.sites[*n as usize] = id;
             k.sites.push((mark.clone(), id));
         }
-        // State goes by its name and type; an effect by its code, or else by its place.
+        // State and reducer go by their name and type; an effect or memo by its code, or else by its place (and type for memo).
         let mut left: Vec<Option<&(Mark, u32)>> = old.hooks.iter().map(Some).collect();
         let mut found: Vec<Option<u32>> = vec![None; t.hooks.len()];
-        for alike in [(|a, b| a == b) as fn(&Mark, &Mark) -> bool, |a, b| a.kind == "effect" && b.kind == "effect"] {
+        let same_memo = |a: &Mark, b: &Mark| a.kind == "memo" && b.kind == "memo" && a.detail.split_once(':').map(|x| x.1) == b.detail.split_once(':').map(|x| x.1);
+        for alike in [(|a, b| a == b) as fn(&Mark, &Mark) -> bool, |a, b| a.kind == "effect" && b.kind == "effect", same_memo] {
             for ((m, _), f) in t.hooks.iter().zip(&mut found).filter(|(_, f)| f.is_none()) {
                 if let Some(o) = left.iter_mut().find(|o| o.is_some_and(|o| alike(&o.0, m))) {
                     *f = o.take().map(|o| o.1);

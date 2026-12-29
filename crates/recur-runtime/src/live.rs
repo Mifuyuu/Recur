@@ -97,6 +97,21 @@ impl Cx<'_> {
         self.store.make_room(me, slot, false);
         self.use_effect(slot, deps, f)
     }
+    pub fn live_memo<T: Clone + 'static>(&mut self, slot: u32, deps: Vec<crate::Dep>, compute: impl FnOnce(&mut Store) -> T) -> T {
+        let me = self.path_now();
+        self.store.make_room(me, slot, true);
+        self.use_memo(slot, deps, compute)
+    }
+    pub fn live_reducer<S: Clone + 'static, A: 'static>(
+        &mut self,
+        slot: u32,
+        init: impl FnOnce(&mut Store) -> S,
+        reducer: std::rc::Rc<dyn Fn(&mut Store, S, A) -> S>,
+    ) -> (S, crate::store::Dispatch<S, A>) {
+        let me = self.path_now();
+        self.store.make_room(me, slot, true);
+        self.use_reducer(slot, init, reducer)
+    }
     pub fn drop_hook(&mut self, slot: u32) {
         let me = self.path_now();
         let c = self.store.drop_hook(me, slot);

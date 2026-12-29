@@ -1104,6 +1104,19 @@ impl<'a> Cx<'a> {
         self.store.use_state(*self.path.last().unwrap(), slot, init)
     }
 
+    pub fn use_memo<T: Clone + 'static>(&mut self, slot: u32, deps: Vec<Dep>, compute: impl FnOnce(&mut Store) -> T) -> T {
+        self.store.use_memo(*self.path.last().unwrap(), slot, deps, compute)
+    }
+
+    pub fn use_reducer<S: Clone + 'static, A: 'static>(
+        &mut self,
+        slot: u32,
+        init: impl FnOnce(&mut Store) -> S,
+        reducer: Rc<dyn Fn(&mut Store, S, A) -> S>,
+    ) -> (S, crate::store::Dispatch<S, A>) {
+        self.store.use_reducer(*self.path.last().unwrap(), slot, init, reducer)
+    }
+
     pub fn use_effect(&mut self, slot: u32, deps: Option<Vec<Dep>>, f: EffectFn) {
         self.store.use_effect(*self.path.last().unwrap(), slot, deps, f)
     }

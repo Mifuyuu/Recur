@@ -5,7 +5,7 @@
 ## เหมือนเดิม
 
 - คอมโพเนนต์, props, `children`, `key`, `<>...</>` และการแสดงผลตามเงื่อนไข
-- `useState`, `useEffect` และ `useRef` ทำงานตามลำดับเดียวกับ React
+- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback` และ `useReducer` ทำงานตามลำดับเดียวกับ React
 - ช่องกรอกแบบ `value` + `onChange` และแบบ `defaultValue`
 - `async` / `await`, `try` / `catch` และ TypeScript ส่วนที่ใช้บ่อย
 - Flexbox, Grid, `@media`, `transition` และ `@keyframes`
@@ -36,9 +36,7 @@
 ## ยังไม่มี
 
 - แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript
-- `useMemo`, `useContext`, `useReducer`, hook ที่เขียนเอง และ class component
+- `useContext`, hook ที่เขียนเอง และ class component
 - `new Date()`, `JSON`, `Map`, `Set` และ regular expression
-
-`useMemo` มักไม่จำเป็น เพราะโค้ดเป็นโปรแกรมจริง ถ้าคำนวณนานจนจอค้าง ให้ย้ายไปเป็น[คำสั่ง Rust](guide/native.md)
 
 รายการทั้งหมดอยู่ใน[ภาษาที่ใช้ได้](LANGUAGE.md) และ [CSS ที่ใช้ได้](reference/css.md)

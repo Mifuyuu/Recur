@@ -255,7 +255,7 @@ impl<'a> Compiler<'a> {
             };
         };
         if !l.cell {
-            let state = self.frame.scopes.iter().any(|s| s.values().any(|x| matches!(&x.ty, Ty::Setter(t) if **t == l.ty) && l.drawn && x.drawn));
+            let state = self.frame.scopes.iter().any(|s| s.values().any(|x| matches!(&x.ty, Ty::Setter(t) | Ty::Dispatch(t, _) if **t == l.ty) && l.drawn && x.drawn));
             return self.fail_hint(span, format!("`{name}` cannot be changed, because it is not declared with let"), if state { "If it is state, call its setter, such as setCount(count + 1). If not, declare it with let" } else { "Declare it with let, such as let total = 0" });
         }
         if l.drawn && !self.frame.drawing {
@@ -603,6 +603,9 @@ impl<'a> Compiler<'a> {
                 if let (Ty::Setter(t), false) = (&l.ty, l.cell) {
                     return self.set(&l.rust, t, &args, c.span, name);
                 }
+                if let (Ty::Dispatch(_, a), false) = (&l.ty, l.cell) {
+                    return self.dispatch(&l.rust, a, &args, c.span, name);
+                }
             } else if let Some(g) = self.global(name) {
                 if let Sig::Func { rust, params, ret } = self.signature(g)? {
                     return self.call_named(c.span, name, &rust, &params, ret, &args);
@@ -650,6 +653,12 @@ impl<'a> Compiler<'a> {
                     ("useEffect", _) => return self.fail_hint(c.span, "useEffect is not imported", "Add import { useEffect } from \"recur\" at the top"),
                     _ if self.is_use_state(name) => return self.fail_hint(c.span, "useState cannot be used like this", "Write const [value, setValue] = useState(...) at the top level of the component"),
                     ("useState", _) => return self.fail_hint(c.span, "useState is not imported", "Add import { useState } from \"recur\" at the top"),
+                    _ if self.is_hook(name, "useMemo") => return self.fail_hint(c.span, "useMemo cannot be used like this", "Write const value = useMemo(() => ..., [...]) at the top level of the component"),
+                    ("useMemo", _) => return self.fail_hint(c.span, "useMemo is not imported", "Add import { useMemo } from \"recur\" at the top"),
+                    _ if self.is_hook(name, "useCallback") => return self.fail_hint(c.span, "useCallback cannot be used like this", "Write const fn = useCallback((...) => ..., [...]) at the top level of the component"),
+                    ("useCallback", _) => return self.fail_hint(c.span, "useCallback is not imported", "Add import { useCallback } from \"recur\" at the top"),
+                    _ if self.is_hook(name, "useReducer") => return self.fail_hint(c.span, "useReducer cannot be used like this", "Write const [state, dispatch] = useReducer(reducer, initialState) at the top level of the component"),
+                    ("useReducer", _) => return self.fail_hint(c.span, "useReducer is not imported", "Add import { useReducer } from \"recur\" at the top"),
                     _ if self.is_hook(name, "useWindow") => {
                         if !args.is_empty() || !self.hooks_allowed() {
                             return self.fail_hint(c.span, "useWindow must be at the top level of the component, and it takes no values", "Write const { maximized, focused } = useWindow()");
@@ -660,7 +669,7 @@ impl<'a> Compiler<'a> {
                     ("useWindow", _) => return self.fail_hint(c.span, "useWindow is not imported", "Add import { useWindow } from \"recur\" at the top"),
                     _ if self.is_hook(name, "useRef") => return self.fail_hint(c.span, "useRef cannot be used like this", "Write const timer = useRef(0) at the top level of the component"),
                     ("useRef", _) => return self.fail_hint(c.span, "useRef is not imported", "Add import { useRef } from \"recur\" at the top"),
-                    (n, _) if n.starts_with("use") && n[3..].starts_with(|c: char| c.is_uppercase()) => return self.fail_hint(c.span, format!("There is no {n} yet"), "Available: useState, useEffect, useRef and useWindow"),
+                    (n, _) if n.starts_with("use") && n[3..].starts_with(|c: char| c.is_uppercase()) => return self.fail_hint(c.span, format!("There is no {n} yet"), "Available: useState, useEffect, useRef, useMemo, useCallback, useReducer and useWindow"),
                     _ => {}
                 }
             }
@@ -689,6 +698,10 @@ impl<'a> Compiler<'a> {
             Ty::Setter(v) => {
                 let v = v.clone();
                 self.set(&f, &v, args, span, "The state setter")
+            }
+            Ty::Dispatch(_, a) => {
+                let a = a.clone();
+                self.dispatch(&f, &a, args, span, "dispatch")
             }
             Ty::Opt(..) => self.fail_hint(span, "This function may have no value", "Call it with ?.(), such as onPick?.(id)"),
             _ => {
@@ -739,6 +752,16 @@ impl<'a> Compiler<'a> {
         }
         let v = self.expr_as(arg, t)?;
         Ok((format!("{{ let v = {v}; {st}.set({setter}, v) }}"), Ty::Void))
+    }
+
+    fn dispatch(&mut self, d: &str, a: &Ty, args: &[&'a Expression<'a>], span: Span, name: &str) -> R<(String, Ty)> {
+        if self.frame.drawing {
+            return self.fail_hint(span, format!("{name} cannot be called while rendering"), format!("Call it from a button instead, such as onClick={{() => {name}(...)}}"));
+        }
+        let [arg] = args else { return self.fail(span, format!("{name} expects 1 value")) };
+        let st = self.frame.st;
+        let v = self.expr_as(arg, a)?;
+        Ok((format!("{{ let v = {v}; {st}.dispatch({d}, v) }}"), Ty::Void))
     }
 
     fn method(&mut self, c: &'a CallExpression<'a>, m: &'a StaticMemberExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
@@ -964,6 +987,10 @@ impl<'a> Compiler<'a> {
             (Ty::Object(i), _) if self.objects[*i].fields.iter().any(|f| f.0 == name) => {
                 let (f, t) = self.member(m)?;
                 self.call_value(span, f, t, args)
+            }
+            (Ty::Ref(inner), "current") => {
+                let f = format!("{}.get()", o.strip_suffix(".clone()").unwrap_or(&o));
+                self.call_value(span, f, (**inner).clone(), args)
             }
             _ => {
                 let s = self.show(&t);

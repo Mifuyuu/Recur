@@ -368,6 +368,15 @@ impl<'a> Compiler<'a> {
                         "useRef" => {
                             self.modules[me].hooks.insert(x.local.name.to_string(), "useRef");
                         }
+                        "useMemo" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useMemo");
+                        }
+                        "useCallback" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useCallback");
+                        }
+                        "useReducer" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useReducer");
+                        }
                         "VirtualList" => {
                             self.modules[me].hooks.insert(x.local.name.to_string(), "VirtualList");
                         }
@@ -377,9 +386,9 @@ impl<'a> Compiler<'a> {
                         }
                         "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" => {}
                         "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" => {}
-                        n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef and useWindow".into())),
+                        n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer and useWindow".into())),
                         n => {
-                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "useState", "useEffect", "useRef", "useWindow"])).map(|k| format!("Did you mean {k}?"));
+                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useWindow"])).map(|k| format!("Did you mean {k}?"));
                             self.report(x.span, format!("recur has no {n}"), near)
                         }
                     },
@@ -1245,6 +1254,15 @@ impl<'a> Compiler<'a> {
                 if self.is_hook(&i.name, "useRef") && self.local_name_free(&i.name) {
                     return self.use_ref(d, c);
                 }
+                if self.is_hook(&i.name, "useMemo") && self.local_name_free(&i.name) {
+                    return self.use_memo(d, kind, c);
+                }
+                if self.is_hook(&i.name, "useCallback") && self.local_name_free(&i.name) {
+                    return self.use_callback(d, kind, c);
+                }
+                if self.is_hook(&i.name, "useReducer") && self.local_name_free(&i.name) {
+                    return self.use_reducer(d, c);
+                }
             }
         }
         let want = d.type_annotation.as_ref().map(|a| self.annotation(a)).transpose()?;
@@ -1273,6 +1291,23 @@ impl<'a> Compiler<'a> {
 
     pub fn hooks_allowed(&self) -> bool {
         matches!(self.frame.ret, Ret::Render) && self.frame.scopes.len() == 2 && self.frame.captures.is_empty() && !self.frame.after_return
+    }
+
+    /// Compiles a `[a, b]` dependency list for `useEffect`, `useMemo` or `useCallback`.
+    fn dep_list(&mut self, arg: &'a Argument<'a>, hook: &str, usage: &str) -> R<String> {
+        let Some(Expression::ArrayExpression(a)) = arg.as_expression().map(|d| d.without_parentheses()) else {
+            return self.fail_hint(arg.span(), format!("The second value of {hook} must be a [ ] list"), usage);
+        };
+        let mut out = Vec::new();
+        for e in &a.elements {
+            let Some(x) = e.as_expression() else { return self.fail(e.span(), "Only values can go here") };
+            let (code, t) = self.expr(x, None)?;
+            if t == Ty::Void || t.is_vague() || t.is_event() {
+                return self.fail(x.span(), format!("This value cannot be used in the list of {hook}"));
+            }
+            out.push(self.dep(&code, &t));
+        }
+        Ok(format!("vec![{}]", out.join(", ")))
     }
 
     /// What an effect returns: a function to run before the next time, or nothing.
@@ -1311,24 +1346,12 @@ impl<'a> Compiler<'a> {
         if !like.params.items.is_empty() {
             return self.fail(like.params.span, "The function in useEffect takes no parameters");
         }
-        let deps = match deps.map(|d| d.as_expression().map(|d| d.without_parentheses())) {
+        let deps = match deps {
             None => {
                 self.warn(Span::new(c.span.start, c.span.start + 9), "This useEffect has no [ ] list, so it runs again every time the screen changes", Some("Add [] to run it once at the start, or [a, b] to run it again when those values change"));
                 "None".to_string()
             }
-            Some(Some(Expression::ArrayExpression(a))) => {
-                let mut out = Vec::new();
-                for e in &a.elements {
-                    let Some(x) = e.as_expression() else { return self.fail(e.span(), "Only values can go here") };
-                    let (code, t) = self.expr(x, None)?;
-                    if t == Ty::Void || t.is_vague() || t.is_event() {
-                        return self.fail(x.span(), "This value cannot be used in the list of useEffect");
-                    }
-                    out.push(self.dep(&code, &t));
-                }
-                format!("Some(vec![{}])", out.join(", "))
-            }
-            _ => return self.fail_hint(c.arguments[1].span(), "The second value of useEffect must be a [ ] list", usage),
+            Some(d) => format!("Some({})", self.dep_list(d, "useEffect", usage)?),
         };
         let slot = self.frame.hooks;
         self.frame.hooks += 1;
@@ -1396,6 +1419,226 @@ impl<'a> Compiler<'a> {
         let value = names[0].as_ref().map_or("_".into(), |n| self.bind(n, ty.clone()));
         let setter = names.get(1).cloned().flatten().map_or("_".into(), |n| self.bind(&n, Ty::Setter(std::rc::Rc::new(ty))));
         Ok(format!("    let ({value}, {setter}) = cx.use_state::<{rt}>({slot}, |st| {code});\n"))
+    }
+
+    /// `const x = useMemo(() => compute(), [deps])`
+    fn use_memo(&mut self, d: &'a VariableDeclarator<'a>, kind: VariableDeclarationKind, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useMemo must be at the top level of the component", "It cannot be in an if, in an inner function or after a return");
+        }
+        let usage = "Write const value = useMemo(() => ..., [values it uses])";
+        let [f, deps_arg] = &c.arguments[..] else { return self.fail_hint(c.span, "useMemo needs a function and a [ ] list", usage) };
+        let like = match f.as_expression().map(|f| f.without_parentheses()) {
+            Some(Expression::ArrowFunctionExpression(f)) => self.arrow_like(f)?,
+            Some(Expression::FunctionExpression(f)) => self.fn_like(f)?,
+            _ => return self.fail_hint(f.span(), "The first value of useMemo must be a function", usage),
+        };
+        if like.is_async {
+            return self.fail_hint(Span::new(like.span.start, like.span.start + 5), "The function of useMemo cannot be async", "Run async work in useEffect and store its result with useState");
+        }
+        if !like.params.items.is_empty() {
+            return self.fail(like.params.span, "The function in useMemo takes no parameters");
+        }
+        let want = match (c.type_arguments.as_ref().map(|t| &t.params[..]), &d.type_annotation) {
+            (Some([t]), _) => Some(self.ty(t)?),
+            (Some(_), _) => return self.fail(c.span, "useMemo takes one type"),
+            (None, Some(a)) => Some(self.annotation(a)?),
+            (None, None) => None,
+        };
+        let deps = self.dep_list(deps_arg, "useMemo", usage)?;
+        let st = std::mem::replace(&mut self.frame.st, "st");
+        let r = self.inline_fn(like, &[], want.as_ref());
+        self.frame.st = st;
+        let (fn_code, ty) = r?;
+        let (call_code, ty) = match want {
+            Some(w) => (self.coerce(format!("({fn_code})(st)"), &ty, &w, f.span())?, w),
+            None => (format!("({fn_code})(st)"), ty),
+        };
+        if ty.is_vague() {
+            let s = self.show(&ty);
+            return if ty == Ty::EmptyArray {
+                self.fail_hint(f.span(), "This does not say what the empty list holds", "Name the type too, such as useMemo<string[]>(() => [], [])")
+            } else {
+                self.fail_hint(f.span(), format!("This does not say what it holds other than {s}"), format!("Name the type too, such as useMemo<string | {s}>(() => {s}, [])"))
+            };
+        }
+        if ty.is_event() || ty == Ty::Void {
+            return self.fail(f.span(), "This value cannot be kept in useMemo");
+        }
+        let slot = self.frame.hooks;
+        self.frame.hooks += 1;
+        let rt = self.rust(&ty);
+        self.declared(&d.id, kind, format!("cx.use_memo::<{rt}>({slot}, {deps}, |st| {call_code})"), &ty)
+    }
+
+    /// `const fn = useCallback((...) => ..., [deps])`
+    fn use_callback(&mut self, d: &'a VariableDeclarator<'a>, kind: VariableDeclarationKind, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useCallback must be at the top level of the component", "It cannot be in an if, in an inner function or after a return");
+        }
+        let usage = "Write const fn = useCallback((...) => ..., [values it uses])";
+        let [f_arg, deps_arg] = &c.arguments[..] else { return self.fail_hint(c.span, "useCallback needs a function and a [ ] list", usage) };
+        let Some(f_expr) = f_arg.as_expression() else { return self.fail(f_arg.span(), "... cannot be used here") };
+        let want = match (c.type_arguments.as_ref().map(|t| &t.params[..]), &d.type_annotation) {
+            (Some([t]), _) => Some(self.ty(t)?),
+            (Some(_), _) => return self.fail(c.span, "useCallback takes one type"),
+            (None, Some(a)) => Some(self.annotation(a)?),
+            (None, None) => None,
+        };
+        let deps = self.dep_list(deps_arg, "useCallback", usage)?;
+        let (code, ty) = self.expr(f_expr, want.as_ref())?;
+        let (code, ty) = match want {
+            Some(w) => (self.coerce(code, &ty, &w, f_expr.span())?, w),
+            None => (code, ty),
+        };
+        if !matches!(ty, Ty::Func(_)) {
+            return self.fail_hint(f_expr.span(), "The first value of useCallback must be a function", usage);
+        }
+        let risky = self.risky && matches!(f_expr.without_parentheses(), Expression::ArrowFunctionExpression(f) if f.r#async);
+        let slot = self.frame.hooks;
+        self.frame.hooks += 1;
+        let rt = self.rust(&ty);
+        let out = self.declared(&d.id, kind, format!("cx.use_memo::<{rt}>({slot}, {deps}, |_st| {code})"), &ty)?;
+        if let (true, BindingPattern::BindingIdentifier(i)) = (risky, &d.id) {
+            let l = self.frame.scopes.last().unwrap()[i.name.as_str()].rust.clone();
+            self.failing.insert(l);
+        }
+        Ok(out)
+    }
+
+    /// `const [state, dispatch] = useReducer(reducer, initial)` and `useReducer(reducer, arg, init)`
+    fn use_reducer(&mut self, d: &'a VariableDeclarator<'a>, c: &'a CallExpression<'a>) -> R<String> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(c.span, "useReducer must be at the top level of the component", "It cannot be in an if, in an inner function or after a return");
+        }
+        let usage = "Write const [state, dispatch] = useReducer(reducer, initialState)";
+        let names = match &d.id {
+            BindingPattern::ArrayPattern(a) if a.rest.is_none() && (1..=2).contains(&a.elements.len()) => {
+                let mut v = Vec::new();
+                for e in &a.elements {
+                    match e {
+                        Some(BindingPattern::BindingIdentifier(i)) => v.push(Some(i.name.to_string())),
+                        None => v.push(None),
+                        _ => return self.fail(a.span, usage),
+                    }
+                }
+                v
+            }
+            _ => return self.fail(d.id.span(), usage),
+        };
+        let (red_arg, init_arg, init_fn_arg) = match &c.arguments[..] {
+            [r, i] => (r, i, None),
+            [r, i, f] => (r, i, Some(f)),
+            _ => return self.fail_hint(c.span, "useReducer needs a reducer and an initial value", usage),
+        };
+        let Some(red_expr) = red_arg.as_expression() else { return self.fail(red_arg.span(), "... cannot be used here") };
+        let Some(init_expr) = init_arg.as_expression() else { return self.fail(init_arg.span(), "... cannot be used here") };
+        let init_fn_expr = match init_fn_arg {
+            Some(a) => Some(a.as_expression().ok_or_else(|| self.report(a.span(), "... cannot be used here", None))?),
+            None => None,
+        };
+        let (want_state, want_action) = match c.type_arguments.as_ref().map(|t| &t.params[..]) {
+            Some([s]) => (Some(self.ty(s)?), None),
+            Some([s, a]) => (Some(self.ty(s)?), Some(self.ty(a)?)),
+            Some(_) => return self.fail(c.span, "useReducer takes one or two types"),
+            None => (None, None),
+        };
+
+        // Compile initial state helper.
+        let compile_init = |this: &mut Self, want_s: Option<&Ty>| -> R<(String, Ty)> {
+            let st = std::mem::replace(&mut this.frame.st, "st");
+            let res = match init_fn_expr {
+                None => this.expr(init_expr, want_s),
+                Some(init_f) => {
+                    let (a_code, a_ty) = this.expr(init_expr, None)?;
+                    match init_f.without_parentheses() {
+                        Expression::ArrowFunctionExpression(f) => {
+                            let l = this.arrow_like(f)?;
+                            this.inline_fn(l, &[a_ty], want_s).map(|(c, t)| (format!("{{ let a = {a_code}; ({c})(st, a) }}"), t))
+                        }
+                        Expression::FunctionExpression(f) => {
+                            let l = this.fn_like(f)?;
+                            this.inline_fn(l, &[a_ty], want_s).map(|(c, t)| (format!("{{ let a = {a_code}; ({c})(st, a) }}"), t))
+                        }
+                        _ => {
+                            let want_f = want_s.map(|s| Ty::func(vec![a_ty.clone()], s.clone()));
+                            let (f_code, f_ty) = this.expr(init_f, want_f.as_ref())?;
+                            match f_ty {
+                                Ty::Func(ft) if ft.params.len() == 1 => {
+                                    let a_code = this.coerce(a_code, &a_ty, &ft.params[0], init_expr.span())?;
+                                    Ok((format!("{{ let f = {f_code}; let a = {a_code}; f(st, a) }}"), ft.ret.clone()))
+                                }
+                                _ => this.fail(init_f.span(), "The third value of useReducer must be a function taking one value"),
+                            }
+                        }
+                    }
+                }
+            };
+            this.frame.st = st;
+            res
+        };
+
+        // If an inline reducer omits its state parameter type, infer state from the initial value first.
+        let inline_missing_first = match red_expr.without_parentheses() {
+            Expression::ArrowFunctionExpression(f) => f.params.items.first().is_some_and(|p| p.type_annotation.is_none()),
+            Expression::FunctionExpression(f) => f.params.items.first().is_some_and(|p| p.type_annotation.is_none()),
+            _ => false,
+        };
+        let (init_code, init_ty, red_code, red_ty) = if let (Some(s), Some(a)) = (&want_state, &want_action) {
+            let want_red = Ty::func(vec![s.clone(), a.clone()], s.clone());
+            let (rc, rt) = self.expr(red_expr, Some(&want_red))?;
+            let rc = self.coerce(rc, &rt, &want_red, red_expr.span())?;
+            let (ic, it) = compile_init(self, Some(s))?;
+            (ic, it, rc, want_red)
+        } else if inline_missing_first {
+            let (ic, it) = compile_init(self, want_state.as_ref())?;
+            let (ic, s_ty) = match &want_state {
+                Some(w) => (self.coerce(ic, &it, w, init_expr.span())?, w.clone()),
+                None => (ic, it),
+            };
+            let second_ty = match red_expr.without_parentheses() {
+                Expression::ArrowFunctionExpression(f) => f.params.items.get(1).and_then(|p| p.type_annotation.as_ref()).map(|a| self.annotation(a)).transpose()?,
+                Expression::FunctionExpression(f) => f.params.items.get(1).and_then(|p| p.type_annotation.as_ref()).map(|a| self.annotation(a)).transpose()?,
+                _ => None,
+            };
+            let want_red = second_ty.map(|a_ty| Ty::func(vec![s_ty.clone(), a_ty], s_ty.clone()));
+            let (rc, rt) = self.expr(red_expr, want_red.as_ref())?;
+            (ic, s_ty, rc, rt)
+        } else {
+            let (rc, rt) = self.expr(red_expr, None)?;
+            let want_s = match (&want_state, &rt) {
+                (Some(s), _) => Some(s.clone()),
+                (None, Ty::Func(ft)) if ft.params.len() == 2 => Some(ft.params[0].clone()),
+                _ => None,
+            };
+            let (ic, it) = compile_init(self, want_s.as_ref())?;
+            (ic, it, rc, rt)
+        };
+
+        let Ty::Func(ft) = &red_ty else {
+            return self.fail_hint(red_expr.span(), "The first value of useReducer must be a function", "Write (state, action) => newState");
+        };
+        if ft.params.len() != 2 {
+            return self.fail_hint(red_expr.span(), format!("A reducer takes 2 values (state and action), but this takes {}", ft.params.len()), "Write (state, action) => newState");
+        }
+        let state_ty = want_state.unwrap_or_else(|| ft.params[0].clone());
+        let action_ty = want_action.unwrap_or_else(|| ft.params[1].clone());
+        let want_red = Ty::func(vec![state_ty.clone(), action_ty.clone()], state_ty.clone());
+        let red_code = self.coerce(red_code, &red_ty, &want_red, red_expr.span())?;
+        let init_code = self.coerce(init_code, &init_ty, &state_ty, init_expr.span())?;
+        if state_ty.is_vague() {
+            let s = self.show(&state_ty);
+            return self.fail_hint(init_expr.span(), format!("This does not say what the state holds other than {s}"), "Give the reducer or useReducer a type, such as useReducer<string[], Action>(...)");
+        }
+        if state_ty.is_event() || state_ty == Ty::Void {
+            return self.fail(init_expr.span(), "This value cannot be kept in state");
+        }
+        let slot = self.frame.hooks;
+        self.frame.hooks += 1;
+        let (rs, ra) = (self.rust(&state_ty), self.rust(&action_ty));
+        let state = names[0].as_ref().map_or("_".into(), |n| self.bind(n, state_ty.clone()));
+        let dispatch = names.get(1).cloned().flatten().map_or("_".into(), |n| self.bind(&n, Ty::Dispatch(std::rc::Rc::new(state_ty), std::rc::Rc::new(action_ty))));
+        Ok(format!("    let ({state}, {dispatch}) = cx.use_reducer::<{rs}, {ra}>({slot}, |st| {init_code}, {red_code});\n"))
     }
 
     /// `const r = useRef(value)` and `const r = useRef<HTMLInputElement>(null)`

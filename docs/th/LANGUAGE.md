@@ -15,8 +15,9 @@
 - ฟังก์ชันที่ชื่อขึ้นต้นด้วยตัวใหญ่และ return JSX
 - props ต้องบอกชนิด ใส่ `?` กับค่าเริ่มต้นได้ และรับ `children: ReactNode` ได้
 - props ที่ใส่ `?` แล้วไม่มีค่าเริ่มต้น เป็น `undefined` เมื่อไม่ได้ส่งมา ดู [ค่าที่อาจไม่มี](#ค่าที่อาจไม่มี-null-และ-undefined)
-- `useState` ทำงานเหมือน React รวมทั้ง `setX(old => new)` และ state ที่ติดกับ `key`
+- `useState` และ `useReducer` ทำงานเหมือน React รวมทั้ง `setX(old => new)`, ตัวตั้งค่าเริ่มต้นแบบฟังก์ชัน และ state ที่ติดกับ `key`
 - `useEffect` พร้อมฟังก์ชันเก็บกวาดและรายการ `[ ]` ทำงานตามลำดับเดียวกับ React
+- `useMemo` และ `useCallback` เก็บค่าและฟังก์ชันไว้จนกว่ารายการ `[ ]` จะเปลี่ยน
 - `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
 - แยกหลายไฟล์ด้วย `import` / `export` ได้
@@ -43,7 +44,7 @@
 | `img` | `src`, `alt`, `width`, `height`, `onLoad`, `onError` |
 | `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` และเพื่อน, `aria-hidden` |
 
-- `email`, `url`, `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
+- `email`, `url` และ `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
 - เหตุการณ์มี `preventDefault()` และ `stopPropagation()`
 - `onChange` มี `e.target.value` กับ `e.target.checked`
 - `onKeyDown` มี `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`
@@ -62,7 +63,7 @@
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string`, `useMemo` และแพ็กเกจ npm
+ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 

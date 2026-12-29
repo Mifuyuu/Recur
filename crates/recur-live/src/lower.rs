@@ -394,6 +394,18 @@ impl Reader<'_> {
                         out.push(Op::State(hook, a, b, first));
                         return Ok(());
                     }
+                    if m.method == "use_reducer" && m.args.len() == 3 {
+                        let Some(syn::GenericArgument::Type(ty)) = m.turbofish.as_ref().and_then(|t| t.args.first()) else { return unknown("useReducer", m) };
+                        let label = a.as_ref().or(b.as_ref()).map_or("", |n| plain_name(n).map_or(n.as_str(), |p| p.1)).to_string();
+                        let mark = Mark { kind: "reducer".into(), detail: format!("{label}:{}", self.shapes.text(ty, &mut Vec::new())), more: String::new() };
+                        let hook = self.hook(mark);
+                        let Expr::Closure(c) = &m.args[1] else { return unknown("useReducer", m) };
+                        let first = self.boxed(&c.body)?;
+                        let reducer = self.boxed(&m.args[2])?;
+                        let (a, b) = (a.map(|a| self.bind(a)), b.map(|b| self.bind(b)));
+                        out.push(Op::Reducer(hook, a, b, first, reducer));
+                        return Ok(());
+                    }
                 }
                 let v = self.boxed(e)?;
                 let (a, b) = (a.map(|a| self.bind(a)), b.map(|b| self.bind(b)));
@@ -670,7 +682,7 @@ impl Reader<'_> {
             ("Vec", "new" | "with_capacity", _) => Op::List(Vec::new()),
             ("String", "new", _) => Op::One(new_text, Box::new(Op::Fixed(Fixed::Nothing))),
             ("Str", "from", [x]) => Op::One(finish, self.boxed(x)?),
-            ("Rc" | "Box", "new", [x]) | ("Str", "Static", [x]) | ("Key", "key", [x]) | ("Dep", "num" | "text" | "bool" | "setter" | "held", [x]) => return self.expr(x),
+            ("Rc" | "Box", "new", [x]) | ("Str", "Static", [x]) | ("Key", "key", [x]) | ("Dep", "num" | "text" | "bool" | "setter" | "dispatch" | "held", [x]) => return self.expr(x),
             ("Dep", "Fields", [x]) => Op::Fields(self.boxed(x)?),
             ("LogPart", k, [x]) => Op::Part(match k { "Source" => 0, "Text" => 1, "Num" => 2, _ => 3 }, self.boxed(x)?),
             ("", "date_now", []) => Op::Now,
@@ -782,6 +794,18 @@ impl Reader<'_> {
                 let deps = self.boxed(deps)?;
                 Ok(Some(Op::Effect(hook, version, deps, self.boxed(f)?)))
             }
+            ("use_memo", [_, deps, f]) => {
+                let Some(syn::GenericArgument::Type(ty)) = m.turbofish.as_ref().and_then(|t| t.args.first()) else { return unknown("useMemo", m) };
+                let Expr::Closure(c) = f else { return unknown("useMemo", m) };
+                let (mut text, mut uses) = (String::new(), HashSet::new());
+                self.sum(c.body.to_token_stream(), &mut text, &mut uses);
+                let version = self.hash_with_uses(&text, uses);
+                let mark = Mark { kind: "memo".into(), detail: format!("{:x}:{}", version, self.shapes.text(ty, &mut Vec::new())), more: String::new() };
+                let hook = self.hook(mark);
+                let deps = self.boxed(deps)?;
+                let body = self.boxed(&c.body)?;
+                Ok(Some(Op::Memo(hook, version, deps, body)))
+            }
             _ => {
                 let s = match n {
                     "on_click" => Say::Click, "label" => Say::Label, "value" => Say::Value, "default_value" => Say::DefaultValue, "placeholder" => Say::Placeholder, "password" => Say::Password,
@@ -802,7 +826,7 @@ impl Reader<'_> {
     /// Methods of the store.
     fn act(&mut self, n: &str, a: &[&Expr], m: &syn::ExprMethodCall) -> R<Op> {
         let what = match n {
-            "set" => Do::Set, "update" => Do::Update, "timer" => Do::Timer, "clear_timer" => Do::ClearTimer, "cancel" => Do::Cancel, "console" => Do::Console, "show_menu" => Do::Menu, "set_theme" => Do::Theme, "ask_window" => Do::AskWindow, "window_is" => Do::WindowIs,
+            "set" => Do::Set, "update" => Do::Update, "dispatch" => Do::Dispatch, "timer" => Do::Timer, "clear_timer" => Do::ClearTimer, "cancel" => Do::Cancel, "console" => Do::Console, "show_menu" => Do::Menu, "set_theme" => Do::Theme, "ask_window" => Do::AskWindow, "window_is" => Do::WindowIs,
             "read_text" => Do::ReadText, "write_text" => Do::WriteText, "save_data" => Do::SaveData, "delete_file" => Do::DeleteFile, "list_files" => Do::ListFiles,
             "open_file" => Do::OpenFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
             "open_image" => Do::OpenImage, "keep_image" => Do::KeepImage, "check_update" => Do::CheckUpdate, "install_update" => Do::InstallUpdate,

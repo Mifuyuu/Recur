@@ -71,6 +71,9 @@ impl Dep {
     pub fn setter<T>(s: Setter<T>) -> Dep {
         Dep::Bits(s.instance, s.slot as u64 + 2)
     }
+    pub fn dispatch<S, A>(d: Dispatch<S, A>) -> Dep {
+        Dep::Bits(d.instance, d.slot as u64 + 2)
+    }
 }
 
 struct EffectSlot {
@@ -78,6 +81,16 @@ struct EffectSlot {
     cleanup: Option<Task>,
     /// Set while the component renders, taken when the effect runs.
     next: Option<EffectFn>,
+}
+
+struct MemoSlot<T> {
+    deps: Vec<Dep>,
+    value: T,
+}
+
+struct ReducerSlot<S, A> {
+    state: S,
+    reducer: Rc<dyn Fn(&mut Store, S, A) -> S>,
 }
 
 /// A place in the list of a component's hooks that nothing uses, because the code changed while it ran.
@@ -140,6 +153,19 @@ impl<T> Clone for Setter<T> {
     }
 }
 impl<T> Copy for Setter<T> {}
+
+/// The `dispatch` half of `useReducer`.
+pub struct Dispatch<S, A> {
+    instance: u64,
+    slot: u32,
+    _t: PhantomData<fn(S, A)>,
+}
+impl<S, A> Clone for Dispatch<S, A> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<S, A> Copy for Dispatch<S, A> {}
 
 /// What event handlers receive. Each kind of event fills in the parts it has.
 #[derive(Default)]
@@ -263,6 +289,60 @@ impl Store {
         inst.seen = self.generation;
         let v = inst.slots[slot as usize].downcast_ref::<T>().unwrap().clone();
         (v, Setter { instance, slot, _t: PhantomData })
+    }
+
+    pub(crate) fn use_memo<T: Clone + 'static>(&mut self, instance: u64, slot: u32, deps: Vec<Dep>, compute: impl FnOnce(&mut Store) -> T) -> T {
+        if let Some(inst) = self.instances.get_mut(&instance) {
+            if let Some(m) = inst.slots.get(slot as usize).and_then(|s| s.downcast_ref::<MemoSlot<T>>()) {
+                if m.deps == deps {
+                    inst.seen = self.generation;
+                    return m.value.clone();
+                }
+            }
+        }
+        let value = compute(self);
+        let row = self.row;
+        let inst = self.instances.entry(instance).or_default();
+        inst.seen = self.generation;
+        inst.row = row;
+        let cell = Box::new(MemoSlot { deps, value: value.clone() });
+        if inst.slots.len() <= slot as usize {
+            debug_assert_eq!(inst.slots.len(), slot as usize, "hooks must run in order");
+            inst.slots.push(cell);
+        } else {
+            inst.slots[slot as usize] = cell;
+        }
+        value
+    }
+
+    pub(crate) fn use_reducer<S: Clone + 'static, A: 'static>(
+        &mut self,
+        instance: u64,
+        slot: u32,
+        init: impl FnOnce(&mut Store) -> S,
+        reducer: Rc<dyn Fn(&mut Store, S, A) -> S>,
+    ) -> (S, Dispatch<S, A>) {
+        let existing = self.instances.get(&instance).and_then(|i| i.slots.get(slot as usize)).is_some_and(|s| s.is::<ReducerSlot<S, A>>());
+        if !existing {
+            let state = init(self);
+            let row = self.row;
+            let inst = self.instances.entry(instance).or_default();
+            inst.row = row;
+            let cell = Box::new(ReducerSlot { state, reducer });
+            if inst.slots.len() <= slot as usize {
+                debug_assert_eq!(inst.slots.len(), slot as usize, "hooks must run in order");
+                inst.slots.push(cell);
+            } else {
+                inst.slots[slot as usize] = cell;
+            }
+        } else {
+            let inst = self.instances.get_mut(&instance).unwrap();
+            inst.slots[slot as usize].downcast_mut::<ReducerSlot<S, A>>().unwrap().reducer = reducer;
+        }
+        let inst = self.instances.get_mut(&instance).unwrap();
+        inst.seen = self.generation;
+        let v = inst.slots[slot as usize].downcast_ref::<ReducerSlot<S, A>>().unwrap().state.clone();
+        (v, Dispatch { instance, slot, _t: PhantomData })
     }
 
     pub(crate) fn use_effect(&mut self, instance: u64, slot: u32, deps: Option<Vec<Dep>>, f: EffectFn) {
@@ -395,6 +475,25 @@ impl Store {
             let old = v.clone();
             let new = f(self, old);
             self.set(s, new);
+        }
+    }
+
+    /// `dispatch(action)` from `useReducer`. Uses the latest reducer and sees earlier dispatches.
+    pub fn dispatch<S: Clone + 'static, A: 'static>(&mut self, d: Dispatch<S, A>, action: A) {
+        if self.rendering {
+            eprintln!("recur: a reducer dispatch was called while rendering; the call was ignored");
+            return;
+        }
+        let Some((old, reducer)) = self.instances.get(&d.instance).and_then(|i| i.slots.get(d.slot as usize)).and_then(|s| s.downcast_ref::<ReducerSlot<S, A>>()).map(|r| (r.state.clone(), r.reducer.clone())) else {
+            return;
+        };
+        let next = reducer(self, old, action);
+        if let Some(inst) = self.instances.get_mut(&d.instance) {
+            if let Some(r) = inst.slots.get_mut(d.slot as usize).and_then(|s| s.downcast_mut::<ReducerSlot<S, A>>()) {
+                r.state = next;
+                inst.changed = true;
+                self.dirty = true;
+            }
         }
     }
 

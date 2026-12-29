@@ -40,7 +40,7 @@ pub enum Say {
 /// What the app asks of the world outside its window.
 #[derive(Clone, Copy)]
 pub enum Do {
-    Set, Update, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, StartTask,
+    Set, Update, Dispatch, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, StartTask,
     Resolve, Reject, Then, WaitFor, Open, All, Turn, Wish, Theme, AskWindow, WindowIs,
 }
 
@@ -102,6 +102,8 @@ pub enum Op {
     Keyed(u32, B, B),
     Component(u32, B),
     State(u32, Option<u32>, Option<u32>, B),
+    Memo(u32, u64, B, B),
+    Reducer(u32, Option<u32>, Option<u32>, B, B),
     Effect(u32, u64, B, B),
     Do(Do, Vec<Op>),
 }
@@ -488,6 +490,54 @@ impl Live {
             },
             Op::Part(k, o) => V::Part(*k, Rc::new(self.run(o, f, at)?)),
             Op::Fields(o) => V::Fields(list(self.run(o, f, at)?)?),
+            Op::Memo(hook, version, deps, compute) => {
+                let mut d: Vec<Dep> = list(self.run(deps, f, at)?)?.iter().cloned().map(V::dep).collect();
+                d.push(Dep::Bits(*version, 9));
+                let slot = self.program.hooks[*hook as usize];
+                let mut bad = None;
+                let v = at.cx()?.live_memo::<V>(slot, d, |st| self.run(compute, f, &mut At::St(st)).unwrap_or_else(|e| {
+                    bad = Some(e);
+                    V::Nothing
+                }));
+                if let Some(b) = bad {
+                    return Err(b);
+                }
+                v
+            }
+            Op::Reducer(hook, state, disp, first, red) => {
+                let slot = self.program.hooks[*hook as usize];
+                let g = function(self.run(red, f, at)?)?;
+                let mut bad = None;
+                let (v, d) = at.cx()?.live_reducer::<V, V>(
+                    slot,
+                    |st| self.run(first, f, &mut At::St(st)).unwrap_or_else(|e| {
+                        bad = Some(e);
+                        V::Nothing
+                    }),
+                    Rc::new(move |st, s, a| {
+                        let old = s.clone();
+                        match g.call(vec![s, a], &mut At::St(st)) {
+                            Ok(v) => v,
+                            Err(Out::Return(v)) => v,
+                            Err(Out::Stop(m)) => {
+                                trouble(m);
+                                old
+                            }
+                            Err(_) => old,
+                        }
+                    }),
+                );
+                if let Some(b) = bad {
+                    return Err(b);
+                }
+                if let Some(i) = state {
+                    f[*i as usize] = v;
+                }
+                if let Some(i) = disp {
+                    f[*i as usize] = V::Dispatch(d);
+                }
+                V::Nothing
+            }
             Op::Effect(hook, version, deps, g) => {
                 let deps = match maybe(self.run(deps, f, at)?)? {
                     Some(l) => {
@@ -617,6 +667,11 @@ impl Live {
                     })
                 });
                 return bad.map_or(Ok(V::Nothing), Err);
+            }
+            Do::Dispatch => {
+                let (V::Dispatch(d), a) = (next(), next()) else { return stop("recur dev: expected a dispatch") };
+                st.dispatch(d, a);
+                return Ok(V::Nothing);
             }
             Do::Timer => {
                 let (g, ms, again) = (function(next())?, num(next())?, truth(next())?);

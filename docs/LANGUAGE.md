@@ -15,8 +15,9 @@ Topics with their own page:
 - Functions whose name starts with a capital letter and that return JSX
 - Props need types. They can have `?` and default values, and can include `children: ReactNode`.
 - A prop with `?` and no default value is `undefined` when it is not passed. See [values that may be missing](#values-that-may-be-missing-null-and-undefined).
-- `useState` works as in React, including `setX(old => new)` and state that belongs to a `key`.
+- `useState` and `useReducer` work as in React, including `setX(old => new)`, lazy initializers, and state that belongs to a `key`.
 - `useEffect`, with its cleanup function and `[ ]` list, runs in the same order as in React.
+- `useMemo` and `useCallback` cache computed values and functions until their `[ ]` list changes.
 - `useRef`, both for keeping values and for pointing at tags, and `useWindow`, which tells you whether the window is maximized or in use
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` with `key`
 - Several files, with `import` / `export`
@@ -62,7 +63,7 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, `useMemo` and npm packages
+Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 

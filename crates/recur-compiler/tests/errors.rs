@@ -137,7 +137,13 @@ fn components_and_files() {
     error("import { useState } from \"react\";\nexport default function App() {\n  return null;\n}", "", 1, "Change \"react\" to \"recur\"");
     error("import x from \"lodash\";\nexport default function App() {\n  return null;\n}", "", 1, "npm");
     error("import x from \"./gone\";\nexport default function App() {\n  return null;\n}", "", 1, "Cannot find the file ./gone");
-    error("import { useMemo } from \"recur\";\nexport default function App() {\n  return null;\n}", "", 1, "useMemo");
+    error("import { useLayoutEffect } from \"recur\";\nexport default function App() {\n  return null;\n}", "", 1, "useLayoutEffect");
+    error("import { useMemo } from \"recur\";\nexport default function App() {\n  if (true) { const x = useMemo(() => 1, []); }\n  return null;\n}", "", 3, "useMemo must be at the top level");
+    error("import { useMemo } from \"recur\";\nexport default function App() {\n  const x = useMemo(() => 1);\n  return <p>{x}</p>;\n}", "", 3, "useMemo needs a function and a [ ] list");
+    error("import { useMemo } from \"recur\";\nexport default function App() {\n  const x = useMemo(async () => 1, []);\n  return null;\n}", "", 3, "cannot be async");
+    error("import { useCallback } from \"recur\";\nexport default function App() {\n  const f = useCallback(42, []);\n  return null;\n}", "", 3, "must be a function");
+    error("import { useReducer } from \"recur\";\nexport default function App() {\n  const [s, d] = useReducer((x: number) => x + 1, 0);\n  return <p>{s}</p>;\n}", "", 3, "takes 2 values");
+    error("import { useReducer } from \"recur\";\nexport default function App() {\n  const [s, d] = useReducer((x: number, a: number) => x + a, 0);\n  d(1);\n  return <p>{s}</p>;\n}", "", 4, "cannot be called while rendering");
     error("export function App() {\n  return null;\n}", "", 1, "export default");
     // Half-typed: the parser reports it and still hands over the function.
     error("export function () { return 1; }\nexport default function App() {\n  return null;\n}", "", 1, "function name");

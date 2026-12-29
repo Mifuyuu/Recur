@@ -28,6 +28,8 @@ pub enum Ty {
     Func(Rc<FnTy>),
     /// What `useState` returns second.
     Setter(Rc<Ty>),
+    /// What `useReducer` returns second: state type and action type.
+    Dispatch(Rc<Ty>, Rc<Ty>),
     /// What `startTask` and the file functions return.
     Task,
     /// A file that somebody chose.
@@ -98,7 +100,7 @@ impl Ty {
         if let Ty::Opt(t, _) = self {
             return t.is_copy();
         }
-        matches!(self, Ty::Num | Ty::Bool | Ty::Void | Ty::Event(_) | Ty::Target(_) | Ty::Setter(_) | Ty::Task)
+        matches!(self, Ty::Num | Ty::Bool | Ty::Void | Ty::Event(_) | Ty::Target(_) | Ty::Setter(_) | Ty::Dispatch(..) | Ty::Task)
     }
     /// Only lives while an event is being handled.
     pub fn is_event(&self) -> bool {
@@ -140,6 +142,7 @@ impl<'a> Compiler<'a> {
             Ty::Nil(_) => "Option<()>".into(),
             Ty::Object(i) => format!("T{i}"),
             Ty::Setter(t) => format!("Setter<{}>", self.rust(t)),
+            Ty::Dispatch(s, a) => format!("Dispatch<{}, {}>", self.rust(s), self.rust(a)),
             Ty::Func(f) => {
                 let p: String = f.params.iter().map(|p| format!(", {}", self.rust(p))).collect();
                 let r = if f.ret == Ty::Void { String::new() } else { format!(" -> {}", self.rust(&f.ret)) };
@@ -164,10 +167,10 @@ impl<'a> Compiler<'a> {
             Ty::Ref(t) => format!("RefObject<{}>", self.show(t)),
             Ty::NodeRef => "RefObject<HTMLElement>".into(),
             Ty::Spot => "HTMLElement | null".into(),
-            Ty::Opt(t, n) if matches!(**t, Ty::Func(_) | Ty::Setter(_)) => format!("({}) | {}", self.show(t), n.name()),
+            Ty::Opt(t, n) if matches!(**t, Ty::Func(_) | Ty::Setter(_) | Ty::Dispatch(..)) => format!("({}) | {}", self.show(t), n.name()),
             Ty::Opt(t, n) => format!("{} | {}", self.show(t), n.name()),
             Ty::Nil(n) => n.name().into(),
-            Ty::Array(t) if matches!(**t, Ty::Func(_) | Ty::Setter(_) | Ty::Opt(..)) => format!("({})[]", self.show(t)),
+            Ty::Array(t) if matches!(**t, Ty::Func(_) | Ty::Setter(_) | Ty::Dispatch(..) | Ty::Opt(..)) => format!("({})[]", self.show(t)),
             Ty::Array(t) => format!("{}[]", self.show(t)),
             Ty::EmptyArray => "[]".into(),
             Ty::Object(i) => match &self.objects[*i].name {
@@ -175,6 +178,7 @@ impl<'a> Compiler<'a> {
                 None => format!("{{ {} }}", self.objects[*i].fields.iter().map(|(n, t)| format!("{n}: {}", self.show(t))).collect::<Vec<_>>().join("; ")),
             },
             Ty::Setter(t) => format!("(value: {}) => void", self.show(t)),
+            Ty::Dispatch(_, a) => format!("(action: {}) => void", self.show(a)),
             Ty::Func(f) => {
                 let p: Vec<String> = f.params.iter().enumerate().map(|(i, p)| format!("a{i}: {}", self.show(p))).collect();
                 format!("({}) => {}", p.join(", "), self.show(&f.ret))
@@ -374,6 +378,10 @@ impl<'a> Compiler<'a> {
                 let (rt, rf) = (self.rust(t), self.rust(to));
                 return Ok(format!("{{ let s = {code}; let f: {rf} = Rc::new(move |st: &mut Store, v: {rt}| st.set(s, v)); f }}"));
             }
+            (Ty::Dispatch(_, a), Ty::Func(f)) if f.ret == Ty::Void && f.params == [(**a).clone()] => {
+                let (ra, rf) = (self.rust(a), self.rust(to));
+                return Ok(format!("{{ let d = {code}; let f: {rf} = Rc::new(move |st: &mut Store, a: {ra}| st.dispatch(d, a)); f }}"));
+            }
             (Ty::Func(a), Ty::Func(b)) if b.params.starts_with(&a.params) && (a.ret == b.ret || b.ret == Ty::Void) => {
                 let rt = self.rust(to);
                 let params: String = b.params.iter().enumerate().map(|(i, p)| format!(", a{i}: {}", self.rust(p))).collect();
@@ -457,6 +465,7 @@ impl<'a> Compiler<'a> {
             Ty::Str => format!("Dep::text({code})"),
             Ty::Bool => format!("Dep::bool({code})"),
             Ty::Setter(_) => format!("Dep::setter({code})"),
+            Ty::Dispatch(..) => format!("Dep::dispatch({code})"),
             Ty::Task => format!("Dep::num({code}.0 as f64)"),
             Ty::File => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.

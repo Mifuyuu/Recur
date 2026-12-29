@@ -7,6 +7,10 @@ declare module "recur" {
 
   export function useState<T>(first: T | (() => T)): [T, (next: T | ((old: T) => T)) => void];
   export function useEffect(run: () => void | (() => void), deps?: readonly unknown[]): void;
+  export function useMemo<T>(compute: () => T, deps: readonly unknown[]): T;
+  export function useCallback<T extends (...args: any[]) => any>(fn: T, deps: readonly unknown[]): T;
+  export function useReducer<S, A>(reducer: (state: S, action: A) => S, initialState: S): [S, (action: A) => void];
+  export function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initialArg: I, init: (arg: I) => S): [S, (action: A) => void];
   export interface MutableRefObject<T> { current: T }
   export interface RefObject<T> { readonly current: T | null }
   export function useRef<T>(first: T): MutableRefObject<T>;
