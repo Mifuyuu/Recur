@@ -9,6 +9,7 @@ services:
     buildFilter:
       paths:
         - docs/**
+        - Cargo.toml
         - crates/recur-runtime/assets/Sarabun-*
         - render.yaml
     envVars:

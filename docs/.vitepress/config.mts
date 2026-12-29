@@ -1,4 +1,5 @@
 import { defineConfig } from "vitepress";
+import { version } from "../version";
 
 // Render serves the site from the root, GitHub Pages from /Recur/. home/vite.config.ts has the same line.
 const base = process.env.RENDER ? "/" : "/Recur/";
@@ -87,7 +88,7 @@ export default defineConfig({
   },
   locales: {
     root: {
-      label: "English",
+      label: "EN",
       lang: "en",
       description: "Write it like React, ship a single desktop program. No browser inside.",
       themeConfig: {
@@ -102,7 +103,7 @@ export default defineConfig({
       },
     },
     th: {
-      label: "ไทย",
+      label: "TH",
       lang: "th",
       description: "เขียนแบบ React ได้โปรแกรมเดสก์ท็อปไฟล์เดียว ไม่มีเบราว์เซอร์อยู่ข้างใน",
       themeConfig: {
@@ -127,7 +128,7 @@ export default defineConfig({
   },
   themeConfig: {
     logo: { light: "/logo-light.svg", dark: "/logo-dark.svg", alt: "Recur" },
-    siteTitle: false,
+    siteTitle: version,
     socialLinks: [{ icon: "github", link: repo }],
     search: {
       provider: "local",

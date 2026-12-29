@@ -3,6 +3,7 @@ import Beams from "./Beams";
 import Compare from "./Compare";
 import Machine from "./Machine";
 
+declare const VERSION: string; // from vite.config.ts
 const BASE = import.meta.env.BASE_URL;
 const REPO = "https://github.com/Mifuyuu/Recur";
 const START = `git clone ${REPO}.git\ncd Recur\ncargo install --path crates/recur-cli\n\nrecur new my-app\nrecur dev my-app`;
@@ -54,13 +55,16 @@ export default function App({ thai }: { thai: boolean }) {
   return (
     <div className="frame">
       <header>
-        <img src={`${BASE}logo-dark.svg`} alt="Recur" width="109" height="28" />
+        <div className="brand">
+          <img src={`${BASE}logo-dark.svg`} alt="Recur" width="109" height="28" />
+          <span>{VERSION}</span>
+        </div>
         <nav aria-label={t("Site", "เว็บไซต์")}>
           <a href={doc("start")}>{t("Docs", "คู่มือ")}</a>
           <a href={doc("tutorial/1-screen")}>{t("Tutorial", "บทเรียน")}</a>
           <a href={REPO}>GitHub</a>
-          <a href={thai ? BASE : `${BASE}th/`} lang={thai ? "en" : "th"}>
-            {thai ? "English" : "ไทย"}
+          <a href={thai ? BASE : `${BASE}th/`} lang={thai ? "en" : "th"} aria-label={thai ? "EN, English" : "TH, ภาษาไทย"}>
+            {thai ? "EN" : "TH"}
           </a>
         </nav>
       </header>

@@ -42,6 +42,9 @@
   --vp-c-gutter: #0a0f1c;
 }
 
+/* The version, after the logo. */
+.VPNavBarTitle .title span { color: var(--vp-c-text-2); font-size: 13px; font-weight: 400; }
+
 /* Thai letters stack upwards and downwards. */
 .vp-doc p, .vp-doc li, .vp-doc td { line-height: 1.8; }
 .vp-doc h1, .vp-doc h2, .vp-doc h3 { line-height: 1.45; letter-spacing: 0; text-wrap: balance; }
