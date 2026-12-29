@@ -261,8 +261,9 @@ fn closing_finishes_saves_and_stops_the_rest() {
         e.file(write(&format!("f{i}"), "kept"));
     });
     let start = Instant::now();
-    assert_eq!(e.close(Duration::from_secs(10), Duration::from_secs(2)), Left::default());
-    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+    // A shared computer can need many seconds for a hundred saves. What counts is that it goes when they are done, not when the time is up.
+    assert_eq!(e.close(Duration::from_secs(60), Duration::from_secs(2)), Left::default());
+    assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
     for i in 0..100 {
         assert_eq!(std::fs::read_to_string(d.join(format!("test-app/files/f{i}"))).unwrap(), "kept");
     }

@@ -22,6 +22,7 @@ Commands
   recur key <file>          create the secret key that signs updates
   recur update <folder> --key <key file>
                             make an installer and a signed update file, see docs/UPDATE.md
+  recur version             show which version of Recur this is (also -v and --version)
 
 Options of update
   --key <file>         the secret key, can be given more than once while changing keys
@@ -74,6 +75,9 @@ fn main() {
     let command = args.next().unwrap_or_default();
     if matches!(command.as_str(), "" | "help" | "-h" | "--help") {
         return println!("{HELP}");
+    }
+    if matches!(command.as_str(), "version" | "-v" | "-V" | "--version") {
+        return println!(concat!("recur ", env!("CARGO_PKG_VERSION")));
     }
     let mut o = Options { dir: PathBuf::new(), painter: "cpu".into(), target: None, out: None, debug: false, sign: std::env::var("RECUR_SIGN").ok().filter(|s| !s.trim().is_empty()) };
     let (mut keys, mut notes, mut ready) = (Vec::new(), String::new(), None);

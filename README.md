@@ -100,6 +100,7 @@ Run any of the apps in `examples/` with `recur run`, for example `recur run exam
 | `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
 | `recur key C:\keys\my-app.key` | Creates a key for signing updates |
 | `recur update my-app --key ...` | Creates an installer and a signed update file |
+| `recur version` | Shows which version of Recur you have |
 
 ## Performance
 

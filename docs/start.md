@@ -56,6 +56,7 @@ The app window opens. Leave it open, then open `my-app/src/App.tsx` in your code
 | `recur run my-app` | Builds the app and opens it |
 | `recur build my-app` | Creates the program in `my-app/dist/` |
 | `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
+| `recur version` | Shows which version of Recur you have |
 
 ## Next steps
 

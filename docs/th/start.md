@@ -56,6 +56,7 @@ recur dev my-app
 | `recur run my-app` | build แล้วเปิด |
 | `recur build my-app` | สร้างโปรแกรมใน `my-app/dist/` |
 | `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
+| `recur version` | ดูว่าเป็น Recur รุ่นไหน |
 
 ## ไปต่อ
 

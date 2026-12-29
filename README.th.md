@@ -100,6 +100,7 @@ export default function App() {
 | `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
 | `recur key C:\keys\my-app.key` | สร้างกุญแจสำหรับเซ็นไฟล์อัปเดต |
 | `recur update my-app --key ...` | สร้างตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว |
+| `recur version` | ดูว่าเป็น Recur รุ่นไหน |
 
 ## ประสิทธิภาพ
 
