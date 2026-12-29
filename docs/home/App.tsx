@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Beams from "./Beams";
 import Compare from "./Compare";
-import { Asks, Compiled, Rows, Saved } from "./Demos";
+import Compiled, { Code } from "./Compiled";
 import Machine from "./Machine";
 
 declare const VERSION: string; // from vite.config.ts
@@ -110,7 +110,19 @@ export default function App({ thai }: { thai: boolean }) {
             <article>
               <h3>{t("Save, and it is there", "บันทึกแล้วเห็นเลย")}</h3>
               <p>{t("An edit shows about 40 ms after you save it, and what was typed stays typed.", "สิ่งที่แก้ขึ้นจอราว 40 ms หลังบันทึก ข้อความที่พิมพ์ค้างไว้ยังอยู่")}</p>
-              <Saved t={t} />
+              <div className="show live" aria-hidden="true">
+                <pre className="panel">
+                  <code>
+                    <Code>{".add button {\n  background: "}</Code>
+                    <span className="swap">
+                      <span>#1f4bd8</span>
+                      <span>#12a37a</span>
+                    </span>
+                    <Code>{";\n}"}</Code>
+                  </code>
+                </pre>
+                <span className="sample">{t("Add", "เพิ่ม")}</span>
+              </div>
             </article>
             <article>
               <h3>{t("100,000 rows", "รายการ 100,000 แถว")}</h3>
@@ -118,7 +130,15 @@ export default function App({ thai }: { thai: boolean }) {
                 {t("Only the rows near the screen exist. ", "สร้างเฉพาะแถวที่อยู่ใกล้จอ ")}
                 <a href={doc("guide/long-lists")}>VirtualList</a>
               </p>
-              <Rows t={t} />
+              <div className="show rows" aria-hidden="true">
+                <ol>
+                  {Array.from({ length: 24 }, (_, i) => (
+                    <li key={i}>
+                      {(48_200 + (i % 12)).toLocaleString("en")} <i style={{ width: `${35 + ((i % 12) * 37) % 50}%` }} />
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </article>
             <article>
               <h3>{t("Nothing it did not ask for", "ทำได้เท่าที่ขอไว้")}</h3>
@@ -126,7 +146,19 @@ export default function App({ thai }: { thai: boolean }) {
                 {t("An app reaches only the servers and files it lists. ", "แอปเข้าถึงได้เฉพาะเซิร์ฟเวอร์และไฟล์ที่เขียนไว้ ")}
                 <a href={doc("guide/network")}>{t("Permissions", "สิทธิ์ของแอป")}</a>
               </p>
-              <Asks t={t} />
+              <div className="show asks">
+                <pre className="panel" tabIndex={0}>
+                  <code><Code>{'"permissions": [\n  "network:https://api.example.com"\n]'}</Code></code>
+                </pre>
+                <ul>
+                  <li>
+                    api.example.com <b>{t("Allowed", "อนุญาต")}</b>
+                  </li>
+                  <li>
+                    tracker.example.net <b className="no">{t("Refused", "ปฏิเสธ")}</b>
+                  </li>
+                </ul>
+              </div>
             </article>
             <article className="more">
               <h3>{t("And the rest of a desktop app", "และส่วนที่เหลือของแอปเดสก์ท็อป")}</h3>
