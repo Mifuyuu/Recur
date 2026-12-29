@@ -226,7 +226,7 @@ export default function App({ thai }: { thai: boolean }) {
   return (
     <>
       <header>
-        <img src={`${BASE}logo-dark.svg`} alt="Recur" width="107" height="28" />
+        <img src={`${BASE}logo-dark.svg`} alt="Recur" width="109" height="28" />
         <nav aria-label={t("Site", "เว็บไซต์")}>
           <a href={doc("start")}>{t("Docs", "คู่มือ")}</a>
           <a href={doc("tutorial/1-screen")}>{t("Tutorial", "บทเรียน")}</a>
