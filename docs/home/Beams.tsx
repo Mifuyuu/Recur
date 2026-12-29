@@ -4,6 +4,7 @@ const SHADER = `
 precision highp float;
 uniform vec2 size;
 uniform float time;
+uniform vec3 hand; // where the pointer is, and how much it counts
 float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -19,6 +20,8 @@ void main() {
   light += 0.27 * noise(vec2(across * 11.0 + time * 0.05, along * 1.6 - time * 0.11));
   light += 0.14 * noise(vec2(across * 42.0, along * 2.2 + time * 0.16));
   light += 0.07 * noise(vec2(across * 140.0, along * 3.0));
+  vec2 near = p - hand.xy / max(size.y, size.x * 0.45);
+  light += hand.z * 0.26 * exp(-dot(near, near) * 16.0);
   light = smoothstep(0.3, 0.82, light);
   vec3 color = mix(vec3(0.03, 0.05, 0.12), vec3(0.10, 0.25, 0.80), smoothstep(0.05, 0.6, light));
   color = mix(color, vec3(0.50, 0.65, 1.0), smoothstep(0.55, 1.0, light));
@@ -26,7 +29,7 @@ void main() {
   gl_FragColor = vec4(color, 1);
 }`;
 
-/** Light that drifts across the background. Without WebGL the CSS behind it is what shows. */
+/** Light that drifts across the background, and gathers at the pointer. Without WebGL the CSS behind it is what shows. */
 export default function Beams() {
   const canvas = useRef<HTMLCanvasElement>(null);
 
@@ -56,10 +59,13 @@ export default function Beams() {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const size = gl.getUniformLocation(program, "size");
     const time = gl.getUniformLocation(program, "time");
+    const hand = gl.getUniformLocation(program, "hand");
 
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     let seen = false;
+    const aim = [0, 0, 0];
+    const at = [0, 0, 0];
     function draw(now: number) {
       frame = 0;
       // Streaks this soft need no more points than this, whatever the screen has.
@@ -69,6 +75,9 @@ export default function Beams() {
       gl!.viewport(0, 0, w, h);
       gl!.uniform2f(size, w, h);
       gl!.uniform1f(time, still.matches ? 8 : now / 1000);
+      // Follows softly. The pointer counts from the top, and the light from the bottom.
+      aim.forEach((to, i) => (at[i] += (to - at[i]) * 0.07));
+      gl!.uniform3f(hand, at[0] * scale, h - at[1] * scale, still.matches ? 0 : at[2]);
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
       if (seen && !still.matches) frame = requestAnimationFrame(draw);
     }
@@ -80,11 +89,23 @@ export default function Beams() {
     });
     watch.observe(el);
     addEventListener("resize", again);
+    const box = el.parentElement!;
+    const move = (e: PointerEvent) => {
+      const { left, top } = el.getBoundingClientRect();
+      [aim[0], aim[1], aim[2]] = [e.clientX - left, e.clientY - top, 1];
+      // It lights up where the pointer came in, instead of flying there.
+      if (at[2] < 0.02) [at[0], at[1]] = aim;
+    };
+    const leave = () => void (aim[2] = 0);
+    box.addEventListener("pointermove", move);
+    box.addEventListener("pointerleave", leave);
     still.addEventListener("change", again);
     return () => {
       cancelAnimationFrame(frame);
       watch.disconnect();
       removeEventListener("resize", again);
+      box.removeEventListener("pointermove", move);
+      box.removeEventListener("pointerleave", leave);
       still.removeEventListener("change", again);
     };
   }, []);

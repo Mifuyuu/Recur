@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Beams from "./Beams";
 import Compare from "./Compare";
+import { Asks, Compiled, Rows, Saved } from "./Demos";
 import Machine from "./Machine";
 
 declare const VERSION: string; // from vite.config.ts
@@ -9,21 +10,6 @@ const REPO = "https://github.com/Mifuyuu/Recur";
 const START = "recur new my-app\nrecur dev my-app\nrecur build my-app";
 
 export type Words = (en: string, th: string) => string;
-
-// Lines of examples/counter/src/App.tsx, and what `recur build` makes of each.
-const CODE = [
-  ["const [count, setCount] = useState(0);", "let (v1_count, v2_setCount) = cx.use_state::<f64>(0, |st| 0.0f64);"],
-  ["const [step, setStep] = useState(1);", "let (v3_step, v4_setStep) = cx.use_state::<f64>(1, |st| 1.0f64);"],
-  ['<div className={count < 0 ? "number negative" : "number"}>', '{ let c = (if (v1_count < 0.0f64) { Str::Static("number negative") } else { Str::Static("number") }); cx.open_dynamic(Tag::Div, 9, &c); }'],
-  ["  {count}", "{ let t = Str::from(num(v1_count)); cx.text(10, t); }"],
-  ["</div>", "cx.close();"],
-];
-// From the code section of the counter.exe that came out.
-const BYTES =
-  "89 c0 e8 6e 14 1b 00 0f 0b 48 83 ec 28 41 0f b6 c1 0f b6 0c 01 48 83 f9 57 75 09 48 8d 05 66 01 1c 00 eb 0d 49 39 c8 76 1e 48 8d 04 89 48 8d 04 c2 80 38 0a 48 8b 50 18 75 06 48 8b 40 10 eb 02 31 c0 48 83 c4 28 c3 48 8d 05 ca 01 1c 00 4c 89 c2 49 89 c0 e8 1c 14 1b 00 0f 0b 48 83 ec 28 80 f9 57 75 09 48 8d 05 1d 01 1c 00 eb 10 0f b6 c9 49 39 c8 76 1a 48 8d 04 89 48 8d 04 c2 80 38 1a 75 06 48 8b 40 08 eb 02 31 c0 48 83 c4 28 c3 48 8d 05 82 01 1c 00 4c 89 c2 49 89 c0 e8 d4 13 1b 00 0f 0b 48 83 ec 28 41 0f b6 c1 0f b6 0c 01 48 83 f9 57 75 09 48 8d 0d cc 00 1c 00 eb 0d 49 39 c8 76 21 48 8d 04 89 48 8d 0c c2 31 d2 80 39 09 48 0f 44 51 18 b8 01 00 00 00 48 0f 44 41 10 48 83 c4 28 c3 48 8d 05 2d 01 1c 00 4c 89 c2 49 89 c0 e8 7f 13 1b 00 0f 0b 48 83 ec 28 41 0f b6 c1 0f b6 0c 01 48 83 f9 57 75 09 48 8d 0d 77 00 1c 00 eb 0d 49 39 c8 76 1a 48 8d 04 89 48 8d 0c c2 31 c0 80 39 05 0f 94 c0 f3 0f 10 41 04 48 83 c4 28 c3 48 8d 05 df 00 1c 00 4c 89 c2 49 89 c0 e8 31 13 1b 00 0f 0b 48 83 ec 28 41 0f b6 c1 0f b6 0c 01 48 83 f9 57 75 09 48 8d 0d 29 00 1c 00 eb 0d 49 39 c8 76 1a 48 8d 04 89 48 8d 0c c2 31 c0 80 39 04 0f 94 c0 f2 0f 10 41 08 48 83 c4 28 c3 48 8d 05 91 00 1c 00 4c 89 c2 49 89 c0 e8 e3 12";
-
-
-const KNOWN = ["useState", "useEffect", "useRef", "props", "children", "async / await", "flex", "grid"];
 
 const MORE: [string, string, string, string, string][] = [
   ["WINDOW", "Your own title bar", "Drawn in TSX, with snapping and resizing kept.", "แถบหัวหน้าต่างของคุณเอง", "วาดด้วย TSX ยังจัดชิดขอบและปรับขนาดได้"],
@@ -93,15 +79,6 @@ export default function App({ thai }: { thai: boolean }) {
           <Machine label={t("Your .tsx, .css and recur.json go into Recur, and programs for Windows and Linux come out", "ไฟล์ .tsx, .css และ recur.json เข้าไปใน Recur แล้วออกมาเป็นโปรแกรมสำหรับ Windows และ Linux")} />
         </section>
 
-        <section className="known">
-          <h2>{t("You already know these", "ของพวกนี้คุณรู้อยู่แล้ว")}</h2>
-          <ul translate="no">
-            {KNOWN.map((word) => (
-              <li key={word}>{word}</li>
-            ))}
-          </ul>
-        </section>
-
         <section>
           <div className="heading">
             <h2>{t("The same app, a fraction of the memory", "แอปเดียวกัน ใช้แรมน้อยกว่ามาก")}</h2>
@@ -128,36 +105,12 @@ export default function App({ thai }: { thai: boolean }) {
                 <h3>{t("Every line is compiled", "ทุกบรรทัดถูกแปลง")}</h3>
                 <p>{t("Your TSX becomes Rust with every type checked, then one file. This counter app is 2.8 MB.", "TSX กลายเป็น Rust ที่ตรวจชนิดครบ แล้วเป็นไฟล์เดียว แอปตัวนับเลขนี้มีขนาด 2.8 MB")}</p>
               </div>
-              <div className="show lit">
-                <Beams />
-                <div className="panel code">
-                  {CODE.map(([tsx, rust]) => (
-                    <div className="line" key={tsx}>
-                      <code className="tsx">{tsx}</code>
-                      <code className="rust">{rust}</code>
-                    </div>
-                  ))}
-                  <code className="bytes" aria-hidden="true">{BYTES}</code>
-                  <i className="head" />
-                </div>
-              </div>
+              <Compiled t={t} />
             </article>
             <article>
               <h3>{t("Save, and it is there", "บันทึกแล้วเห็นเลย")}</h3>
               <p>{t("An edit shows about 40 ms after you save it, and what was typed stays typed.", "สิ่งที่แก้ขึ้นจอราว 40 ms หลังบันทึก ข้อความที่พิมพ์ค้างไว้ยังอยู่")}</p>
-              <div className="show live" aria-hidden="true">
-                <pre className="panel">
-                  <code>
-                    {".add button {\n  background: "}
-                    <span className="swap">
-                      <span>#1f4bd8</span>
-                      <span>#12a37a</span>
-                    </span>
-                    {";\n}"}
-                  </code>
-                </pre>
-                <span className="sample">{t("Add", "เพิ่ม")}</span>
-              </div>
+              <Saved t={t} />
             </article>
             <article>
               <h3>{t("100,000 rows", "รายการ 100,000 แถว")}</h3>
@@ -165,15 +118,7 @@ export default function App({ thai }: { thai: boolean }) {
                 {t("Only the rows near the screen exist. ", "สร้างเฉพาะแถวที่อยู่ใกล้จอ ")}
                 <a href={doc("guide/long-lists")}>VirtualList</a>
               </p>
-              <div className="show rows" aria-hidden="true">
-                <ol>
-                  {Array.from({ length: 24 }, (_, i) => (
-                    <li key={i}>
-                      {(48_200 + (i % 12)).toLocaleString("en")} <i style={{ width: `${35 + ((i % 12) * 37) % 50}%` }} />
-                    </li>
-                  ))}
-                </ol>
-              </div>
+              <Rows t={t} />
             </article>
             <article>
               <h3>{t("Nothing it did not ask for", "ทำได้เท่าที่ขอไว้")}</h3>
@@ -181,19 +126,7 @@ export default function App({ thai }: { thai: boolean }) {
                 {t("An app reaches only the servers and files it lists. ", "แอปเข้าถึงได้เฉพาะเซิร์ฟเวอร์และไฟล์ที่เขียนไว้ ")}
                 <a href={doc("guide/network")}>{t("Permissions", "สิทธิ์ของแอป")}</a>
               </p>
-              <div className="show asks">
-                <pre className="panel" tabIndex={0}>
-                  <code>{'"permissions": [\n  "network:https://api.example.com"\n]'}</code>
-                </pre>
-                <ul>
-                  <li>
-                    api.example.com <b>{t("Allowed", "อนุญาต")}</b>
-                  </li>
-                  <li>
-                    tracker.example.net <b className="no">{t("Refused", "ปฏิเสธ")}</b>
-                  </li>
-                </ul>
-              </div>
+              <Asks t={t} />
             </article>
             <article className="more">
               <h3>{t("And the rest of a desktop app", "และส่วนที่เหลือของแอปเดสก์ท็อป")}</h3>
