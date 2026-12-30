@@ -213,7 +213,8 @@ fn css_that_is_not_supported() {
         (".a {\n  color: blu;\n}", 2, "a color"),
         (".a {\n  color: #12;\n}", 2, "#12"),
         (".a {\n  color: red !important;\n}", 2, "!important"),
-        (".a {\n  background: conic-gradient(red, blue);\n}", 2, "conic-gradient"),
+        (".a {\n  background: conic-gradient(from bad, red, blue);\n}", 2, "angle"),
+        (".a {\n  --x: var(--x);\n  color: var(--x);\n}", 2, "circle"),
         (".a {\n  border: 1px double red;\n}", 2, "double"),
         (".a {\n  aspect-ratio: 0;\n}", 2, "greater than 0"),
         (".a {\n  visibility: maybe;\n}", 2, "visible, hidden"),
@@ -223,6 +224,9 @@ fn css_that_is_not_supported() {
         (".a {\n  text-shadow: 1px 2px -3px red;\n}", 2, "negative"),
         (".a {\n  border-radius: 50%;\n}", 2, "999px"),
         (".a {\n  color: var(--mian);\n}\n:root { --main: red; }", 2, "Did you mean --main"),
+        (".a {\n  --x: var(--y);\n}\n.b {\n  --y: var(--x);\n}", 2, "refers to itself in a circle"),
+        (".a {\n  --x: calc(var(--x) + 1px);\n}", 2, "refers to itself in a circle"),
+        (".a { --main: red; }\n.b {\n  color: var(--mian);\n}", 3, "Did you mean --main"),
         (".a {\n  font-family: Inter;\n}", 2, "font Inter is not available"),
         (".a {\n  color: red\n  width: 3px;\n}", 2, "; is missing"),
         (".a {\n  margin: 1px 2px 3px 4px 5px;\n}", 2, "1 to 4"),
@@ -262,6 +266,8 @@ fn warnings_do_not_stop_the_build() {
     }
     let r = run(&app("return <div>{[1].map((n) => <p>{n}</p>)}</div>;"), "");
     assert!(r.errors.is_empty() && r.warnings[0].1.contains("key"));
+    let r = run(&app("return <p className=\"a dark\">x</p>;"), ":root { --c: red; }\n.dark { --c: blue; }\n.a { animation: go 1s; }\n@keyframes go {\n  to { color: var(--c); }\n}");
+    assert!(r.errors.is_empty() && r.warnings[0].0 == 5 && r.warnings[0].1.contains("always has its value from :root"), "{:?} {:?}", r.errors, r.warnings);
 }
 
 #[test]
@@ -443,7 +449,7 @@ fn styles_of_v0_4_that_are_not_supported() {
         ("grid-template-columns: repeat(auto-fill, 1fr);", "fixed size"),
         ("grid-template-areas: \"a b\" \"b a\";", "rectangle"),
         ("grid: 100px / 1fr;", "grid"),
-        ("order: 2;", "order"),
+        ("order: 1.5;", "whole number"),
         ("z-index: 1.5;", "1.5"),
         ("top: 4;", "needs a unit"),
         ("transform: rotate(4deg);", "rotate() only works on <svg>"),

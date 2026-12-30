@@ -717,7 +717,7 @@ impl Ui {
             if *a == c {
                 return Change::Nothing;
             }
-            let new_box = a.layout != c.layout || a.outer != c.outer;
+            let new_box = a.layout != c.layout || a.outer != c.outer || a.order != c.order;
             self.layers.stale |= a.layer != c.layer || a.context != c.context || a.z != c.z;
             self.layers.saw(&c);
             self.styles[old] = c;
@@ -739,7 +739,7 @@ impl Ui {
         }
         self.needs_paint = true;
         let (a, b) = (&self.styles[old as usize], &self.styles[index as usize]);
-        let new_box = tag != Tag::Text && (a.layout != b.layout || a.outer != b.outer || (a.text != b.text && (tag.is_edit() || self.more_of(id).map_or(false, |m| !m.runs.is_empty()))));
+        let new_box = tag != Tag::Text && (a.layout != b.layout || a.outer != b.outer || a.order != b.order || (a.text != b.text && (tag.is_edit() || self.more_of(id).map_or(false, |m| !m.runs.is_empty()))));
         let new_text = tag == Tag::Text && !a.text.same_metrics(&b.text);
         let same_layers = a.layer == b.layer && a.context == b.context && a.z == b.z;
         let change = if a.same_for_children(b) { Change::Own } else { Change::Inherited };
