@@ -50,6 +50,8 @@ pub enum Len {
     Vh(f32),
     /// Linear combination `px + pct * basis + vw * viewport_w + vh * viewport_h`.
     Calc(f32, f32, f32, f32),
+    /// `fit-content`, only for width and height.
+    Fit,
 }
 
 /// 0xAARRGGBB, not premultiplied.
@@ -180,9 +182,16 @@ impl Shift {
     pub const NONE: Shift = Shift { x: [0.0; 2], y: [0.0; 2], scale: 1.0, turn: 0.0 };
 }
 
-/// Colours that run into each other, as `background`. Colours without a place are spread evenly.
+/// Colours that run into each other, as `background`. Colours without a place are spread evenly. `oklab` says how they are mixed.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Gradient { pub shape: Run, pub stops: &'static [(BorderPaint, Option<Len>)], pub repeat: bool }
+pub struct Gradient { pub shape: Run, pub stops: &'static [Stop], pub repeat: bool, pub oklab: bool }
+pub type Stop = (BorderPaint, Option<Len>);
+/// `g` with more colours at its end. Each different one is made once and kept.
+fn with_stops(g: &'static [Gradient], more: &'static [Stop]) -> &'static [Gradient] {
+    thread_local!(static MADE: std::cell::RefCell<std::collections::HashMap<(usize, usize), &'static [Gradient]>> = Default::default());
+    let [one] = g else { return g };
+    MADE.with_borrow_mut(|m| *m.entry((g.as_ptr() as usize, more.as_ptr() as usize)).or_insert_with(|| Vec::leak(vec![Gradient { stops: Vec::leak([one.stops, more].concat()), ..*one }])))
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Run {
     /// Degrees; 0 is up, 90 to the right.
@@ -319,6 +328,8 @@ pub enum Decl {
     AnimName(&'static [Option<&'static Keyframes>]), AnimTime(&'static [f32]), AnimDelay(&'static [f32]), AnimEase(&'static [Ease]), AnimTimes(&'static [f32]),
     AnimTurn(&'static [u8]), AnimFill(&'static [u8]), AnimPaused(&'static [bool]),
     Gradients(&'static [Gradient]),
+    /// More of what the declaration before it began: shadows, and colours of a gradient.
+    MoreShadows(&'static [Shadow]), Stops(&'static [Stop]),
     PointerEvents(bool), UserSelect(Select), ScrollStays(bool),
     /// `app-region`: 0 none, 1 drag, 2 no-drag.
     Region(u8),
@@ -328,6 +339,8 @@ pub enum Decl {
     SetVar(u16, u16),
     /// Declaration resolved against scoped CSS custom properties `(var_ids, &[(val_ids, decls)])`.
     VarDecl(&'static [u16], &'static [(&'static [u16], &'static [Decl])]),
+    /// `letter-spacing` in letters of its own size.
+    LetterEm(f32),
     /// Margin in letters of its own size, and letters measured by those around; only the built-in rules use them.
     MarginEm(u8, f32), FontEm(f32),
     /// This box is ticked; only the built-in rules use it.
@@ -814,6 +827,7 @@ struct Build<'a> {
     vp: (f32, f32),
     calcs: &'a std::cell::RefCell<Vec<(f32, f32)>>,
     em: [Option<f32>; 4],
+    letter: Option<f32>,
     trans: (&'static [Prop], &'static [f32], &'static [f32], &'static [Ease]),
     anim: Anims,
 }
@@ -866,6 +880,7 @@ impl Build<'_> {
             Len::Px(v) => Dimension::length(v),
             Len::Pct(v) => Dimension::percent(v),
             Len::Calc(p, pct, ..) => Dimension::calc(self.calc_handle(p, pct)),
+            Len::Fit => Dimension::fit_content(),
             _ => Dimension::auto(),
         }
     }
@@ -981,7 +996,8 @@ impl Build<'_> {
             Decl::FontWeight(v) => self.c.text.weight = v,
             Decl::FontFamily(v) => self.c.text.family = v,
             Decl::LineHeight(v) => self.c.text.line_height = v,
-            Decl::LetterSpacing(v) => self.c.text.letter_spacing = v,
+            Decl::LetterSpacing(v) => (self.letter, self.c.text.letter_spacing) = (None, v),
+            Decl::LetterEm(v) => self.letter = Some(v),
             Decl::TextAlign(v) => self.c.text.align = v,
             Decl::WhiteSpace(v) => self.c.text.white_space = v,
             Decl::TextTransform(v) => self.c.text.transform = v,
@@ -1012,6 +1028,8 @@ impl Build<'_> {
             Decl::Opacity(v) => self.c.opacity = v,
             Decl::Transform(v) => self.c.shift = *v,
             Decl::BoxShadow(v) => self.c.shadows = v.to_vec(),
+            Decl::MoreShadows(v) => self.c.shadows.extend(v),
+            Decl::Stops(v) => self.c.gradients = with_stops(self.c.gradients, v),
             Decl::GridColumns(v) => self.c.layout.grid_template_columns = self.tracks(v),
             Decl::GridRows(v) => self.c.layout.grid_template_rows = self.tracks(v),
             Decl::GridAutoColumns(v) => self.c.layout.grid_auto_columns = v.iter().map(|t| self.track(*t)).collect(),
@@ -1092,7 +1110,7 @@ impl Decl {
     fn sets_var(&self) -> Option<u16> {
         match self {
             Decl::SetVar(k, _) => Some(*k),
-            Decl::VarDecl(_, [(_, [Decl::SetVar(k, _)]), ..]) => Some(*k),
+            Decl::VarDecl(_, [(_, [d]), ..]) => d.sets_var(),
             _ => None,
         }
     }
@@ -1110,12 +1128,16 @@ fn inherited(vars: &[(u16, u16)], id: u16) -> u16 {
 }
 /// The value of a variable on an element whose own rules set `sets`, in whatever order they do. The compiler refuses circles.
 fn variable(id: u16, sets: &[(u16, &Decl)], outer: &[(u16, u16)]) -> u16 {
-    match sets.iter().find(|s| s.0 == id) {
-        None => inherited(outer, id),
-        Some((_, Decl::SetVar(_, v))) => *v,
-        Some((_, d)) => match d.chosen(|id| variable(id, sets, outer)) { [Decl::SetVar(_, v)] => *v, _ => 0 },
+    let Some((_, mut d)) = sets.iter().find(|s| s.0 == id) else { return inherited(outer, id) };
+    loop {
+        d = match d {
+            Decl::SetVar(_, v) => return *v,
+            _ => match d.chosen(|id| variable(id, sets, outer)) { [d] => d, _ => return 0 },
+        }
     }
 }
+/// The bit in the number of a variable that children do not inherit (`@property`).
+const OWN: u16 = 1 << 15;
 
 /// Builds the final style of an element from the rules that match it, weakest first.
 pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = &'static [Decl]>, vp: (f32, f32), calcs: &std::cell::RefCell<Vec<(f32, f32)>>) -> Computed {
@@ -1170,6 +1192,7 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         vp,
         calcs,
         em: [None; 4],
+        letter: None,
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
         anim: Anims { names: &[], time: &[0.0], delay: &[0.0], ease: &[Ease::EASE], times: &[1.0], turn: &[0], fill: &[0], paused: &[false] },
     };
@@ -1204,6 +1227,12 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         }
     }
     let mut c = b.c;
+    if c.vars.as_ref().is_some_and(|v| v.iter().any(|v| v.0 & OWN != 0)) {
+        c.vars = c.vars.map(|v| v.iter().copied().filter(|v| v.0 & OWN == 0).collect()).filter(|v: &std::rc::Rc<[_]>| !v.is_empty());
+    }
+    if let Some(m) = b.letter {
+        c.text.letter_spacing = m * c.text.size;
+    }
     for (i, m) in b.em.iter().enumerate() {
         if let Some(m) = m {
             let v = LengthPercentageAuto::length(m * c.text.size);

@@ -779,7 +779,7 @@ impl Reader<'_> {
         match (n, a) {
             ("open", [t, site, classes]) => {
                 let c = <&'static [u16] as Read>::read(classes, &none)?;
-                let names: Vec<&str> = c.iter().map(|c| self.class_names[*c as usize].0).collect();
+                let names: Vec<&str> = c.iter().filter_map(|c| self.class_names.iter().find(|n| n.1 == *c)).map(|n| n.0).collect();
                 let t = tag(t)?;
                 let site = self.site(&format!("{t:?}"), names.join(" "), site)?;
                 Ok(Some(Op::Open(t, site, c.into())))

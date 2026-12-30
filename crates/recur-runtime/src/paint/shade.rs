@@ -63,6 +63,22 @@ fn parts(c: Color) -> [f32; 4] {
     let a = (c >> 24) as f32;
     [a, (c >> 16 & 255) as f32 * a / 255.0, (c >> 8 & 255) as f32 * a / 255.0, (c & 255) as f32 * a / 255.0]
 }
+/// The same in Oklab, where the middle between two colours looks like the middle.
+// shortcut: colours outside sRGB are cut to it before they are mixed, keep them as floats if a gradient must be exactly that of a browser
+fn to_oklab([a, r, g, b]: [f32; 4]) -> [f32; 4] {
+    let line = |v: f32| { let v = v / a.max(1e-6); if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } };
+    let (r, g, b) = (line(r), line(g), line(b));
+    let l = (0.41222147 * r + 0.53633254 * g + 0.05144599 * b).cbrt();
+    let m = (0.2119035 * r + 0.68069955 * g + 0.10739696 * b).cbrt();
+    let s = (0.08830246 * r + 0.28171884 * g + 0.6299787 * b).cbrt();
+    [a, a * (0.21045426 * l + 0.7936178 * m - 0.004072047 * s), a * (1.9779985 * l - 2.4285922 * m + 0.45059371 * s), a * (0.025904037 * l + 0.78277177 * m - 0.80867577 * s)]
+}
+fn from_oklab([a, l, x, y]: [f32; 4]) -> [f32; 4] {
+    let (l, x, y) = (l / a.max(1e-6), x / a.max(1e-6), y / a.max(1e-6));
+    let (l, m, s) = ((l + 0.39633778 * x + 0.21580376 * y).powi(3), (l - 0.105561346 * x - 0.06385417 * y).powi(3), (l - 0.08948418 * x - 1.2914855 * y).powi(3));
+    let back = |v: f32| a * if v <= 0.0031308 { 12.92 * v.max(0.0) } else { 1.055 * v.min(1.0).powf(1.0 / 2.4) - 0.055 };
+    [a, back(4.0767417 * l - 3.3077116 * m + 0.23096993 * s), back(-1.268438 * l + 2.6097574 * m - 0.3413194 * s), back(-0.0041960863 * l - 0.7034186 * m + 1.7076147 * s)]
+}
 
 impl Blend {
     /// `area` is the box inside the border, which the colours are measured in; `k` is device pixels in
@@ -135,10 +151,11 @@ impl Blend {
             }
             i += 1;
         }
+        let parts = |c| if g.oklab { to_oklab(parts(c)) } else { parts(c) };
         let stops: Vec<(f32, [f32; 4])> = at.iter().zip(g.stops).map(|(a, s)| (a.unwrap(), parts(match s.0 { BorderPaint::Rgba(c) => c, BorderPaint::Current => ink }))).collect();
         let (first, span) = (stops[0].0, (stops[n - 1].0 - stops[0].0).max(1e-5));
         let steps = ((span * long * 2.0) as usize).clamp(STEPS[0], STEPS[1]).next_power_of_two();
-        let pack = |c: &dyn Fn(usize) -> f32| { let c = |i: usize| (c(i) + 0.5) as u32; c(0) << 24 | c(1) << 16 | c(2) << 8 | c(3) };
+        let pack = |c: [f32; 4]| if g.oklab { from_oklab(c) } else { c }.into_iter().fold(0, |all, c| all << 8 | (c + 0.5) as u32);
         let mut i = 0;
         let table: Vec<u32> = (0..steps).map(|s| {
             let t = first + span * (s as f32 + 0.5) / steps as f32;
@@ -147,14 +164,14 @@ impl Blend {
             }
             let (a, b) = (stops[i], stops[(i + 1).min(n - 1)]);
             let f = if b.0 > a.0 { ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 0.0 };
-            pack(&|i| a.1[i] + (b.1[i] - a.1[i]) * f)
+            pack(std::array::from_fn(|i| a.1[i] + (b.1[i] - a.1[i]) * f))
         }).collect();
         let way = match way {
             Way::Line(a, b, c) => Way::Line(a / span, b / span, (c - first) / span),
             Way::Round { mid, per, .. } => Way::Round { mid, per, a: 1.0 / span, b: -first / span },
             Way::Conic { mid, from, .. } => Way::Conic { mid, from, a: 1.0 / span, b: -first / span },
         };
-        let ends = [pack(&|i| stops[0].1[i]), pack(&|i| stops[n - 1].1[i])];
+        let ends = [pack(stops[0].1), pack(stops[n - 1].1)];
         let opaque = table.iter().chain(&ends).all(|c| c >> 24 == 255);
         Blend { rect, radius, way, table, ends, tile: None, repeat: g.repeat, opaque }
     }

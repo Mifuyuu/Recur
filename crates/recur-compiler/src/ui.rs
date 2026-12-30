@@ -7,7 +7,7 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// The error itself is already in `diags`.
@@ -215,6 +215,8 @@ pub struct Compiler<'a> {
     pub(crate) counter: u32,
     pub css: Css,
     pub class_names: Vec<String>,
+    /// The class names of all elements. None once one of them can be anything.
+    pub(crate) worn: Option<BTreeSet<String>>,
     pub diags: Vec<Diag>,
     css_files: Vec<PathBuf>,
     /// CSS of the app itself, until everything is loaded.
@@ -256,7 +258,7 @@ impl<'a> Compiler<'a> {
     pub fn new(arena: &'a Allocator) -> Self {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), blank: Vec::new(), turned: Vec::new(), patches: Vec::new(), frame: Frame::new(Ret::Infer(None)),
-            out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
+            out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), worn: Some(BTreeSet::new()), diags: Vec::new(),
             css_files: Vec::new(), own_css: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(), kinds: Default::default(), only_some: Default::default(), covered: Default::default(), ran: Default::default(),
         }
     }
@@ -322,8 +324,20 @@ impl<'a> Compiler<'a> {
         };
         let root_sig = self.signature(root);
         // Check everything, used or not, so that mistakes show up early.
-        for g in 0..self.globals.len() {
+        let (spare, mine): (Vec<usize>, Vec<usize>) = (0..self.globals.len()).partition(|&g| {
+            let m = &self.modules[self.globals[g].module];
+            m.package.is_some() || m.path == Path::new("recur/ui")
+        });
+        for g in mine {
             let _ = self.signature(g);
+        }
+        // What the app does not take from recur/ui or a package is on no page, and neither are its classes.
+        let worn = self.worn.clone();
+        for g in spare {
+            let _ = self.signature(g);
+        }
+        if let Some(worn) = worn.filter(|_| !self.diags.iter().any(|d| d.level == Level::Error)) {
+            self.css.prune(worn);
         }
         for t in 0..self.types.len() {
             self.module = self.types[t].module;
@@ -386,6 +400,7 @@ impl<'a> Compiler<'a> {
         let Some(package) = crate::packages::owner(&self.packages, &p) else { return self.own_css.push((p, text)) };
         let fonts = self.css.fonts.len();
         self.css.add_file(&p, &text);
+        self.css.packages.push(p.clone());
         let dir = &self.packages[package].dir;
         if self.css.fonts[fonts..].iter().any(|f| !crate::full_path(&f.path).is_some_and(|f| f.starts_with(dir))) {
             self.report(span, format!("{from} uses a font file outside of the package {:?}", self.packages[package].name), Some("Put a copy of the font into the folder of the package".into()));
@@ -1010,6 +1025,33 @@ impl<'a> Compiler<'a> {
     pub fn const_in(&self, module: usize, name: &str) -> Option<(&'a Expression<'a>, usize)> {
         let g = &self.globals[*self.modules[module].values.get(name)?];
         match g.item { Item::Const(e, _) => Some((e, g.module)), _ => None }
+    }
+    /// Every text that a value can be. None if the source alone does not say it.
+    pub(crate) fn texts(&self, e: &'a Expression<'a>, module: usize, depth: usize) -> Option<Vec<String>> {
+        let either = |a: &'a Expression<'a>, b: &'a Expression<'a>| Some([self.texts(a, module, depth)?, self.texts(b, module, depth)?].concat());
+        let joined = |a: Vec<String>, b: Vec<String>| (a.len() * b.len() <= 1000).then(|| a.iter().flat_map(|a| b.iter().map(move |b| format!("{a}{b}"))).collect::<Vec<_>>());
+        match e.without_parentheses() {
+            Expression::StringLiteral(s) => Some(vec![s.value.as_str()?.into()]),
+            Expression::TemplateLiteral(t) => {
+                let mut all = vec![String::new()];
+                for (i, q) in t.quasis.iter().enumerate() {
+                    all = joined(all, vec![q.value.cooked?.as_str()?.into()])?;
+                    if let Some(x) = t.expressions.get(i) {
+                        all = joined(all, self.texts(x, module, depth)?)?;
+                    }
+                }
+                Some(all)
+            }
+            Expression::BinaryExpression(b) if b.operator == oxc_syntax::operator::BinaryOperator::Addition => joined(self.texts(&b.left, module, depth)?, self.texts(&b.right, module, depth)?),
+            Expression::ConditionalExpression(c) => either(&c.consequent, &c.alternate),
+            Expression::LogicalExpression(l) => either(&l.left, &l.right),
+            // A name inside a function can be another than the one of the file.
+            Expression::Identifier(i) if depth < 8 && (depth > 0 || !self.frame.scopes.iter().any(|s| s.contains_key(i.name.as_str()))) => {
+                let (x, m) = self.const_in(module, &i.name)?;
+                self.texts(x, m, depth + 1)
+            }
+            _ => None,
+        }
     }
     /// Whether this global name is an imported picture.
     pub fn is_picture(&self, name: &str) -> bool {

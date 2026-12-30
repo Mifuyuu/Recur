@@ -379,6 +379,7 @@ impl<'a> Compiler<'a> {
                     match &a.value {
                         Some(JSXAttributeValue::StringLiteral(s)) => {
                             let names = s.value.as_str().unwrap_or("");
+                            self.worn.iter_mut().for_each(|w| w.extend(names.split_ascii_whitespace().map(String::from)));
                             let mut ids = Vec::new();
                             for n in names.split_ascii_whitespace() {
                                 match self.class_names.binary_search_by(|x| x.as_str().cmp(n)) {
@@ -392,7 +393,14 @@ impl<'a> Compiler<'a> {
                             ids.dedup();
                             open = format!("cx.open(Tag::{variant}, {site}, &[{}]);\n", ids.join(", "));
                         }
-                        _ => open = format!("{{ let c = {c}; cx.open_dynamic(Tag::{variant}, {site}, &c); }}\n"),
+                        v => {
+                            let texts = match v {
+                                Some(JSXAttributeValue::ExpressionContainer(x)) => x.expression.as_expression().and_then(|x| self.texts(x, self.module, 0)),
+                                _ => None,
+                            };
+                            self.worn = self.worn.take().zip(texts).map(|(mut w, t)| { w.extend(t.iter().flat_map(|t| t.split_ascii_whitespace()).map(String::from)); w });
+                            open = format!("{{ let c = {c}; cx.open_dynamic(Tag::{variant}, {site}, &c); }}\n");
+                        }
                     }
                 }
                 "onClick" => {

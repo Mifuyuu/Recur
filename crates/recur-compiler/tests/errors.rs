@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct Report {
     errors: Vec<(usize, String)>,
     warnings: Vec<(usize, String)>,
+    rust: String,
 }
 
 fn run(app: &str, css: &str) -> Report {
@@ -16,11 +17,11 @@ fn run(app: &str, css: &str) -> Report {
     std::fs::write(dir.join("recur.json"), "{}").unwrap();
     std::fs::write(dir.join("src/App.tsx"), app).unwrap();
     std::fs::write(dir.join("src/app.css"), css).unwrap();
-    let diags = match compile(&dir) {
-        Ok(o) => o.warnings,
-        Err(f) => f.diags,
+    let (diags, rust) = match compile(&dir) {
+        Ok(o) => (o.warnings, o.code),
+        Err(f) => (f.diags, String::new()),
     };
-    let mut r = Report { errors: vec![], warnings: vec![] };
+    let mut r = Report { errors: vec![], warnings: vec![], rust };
     for d in diags {
         let src = std::fs::read_to_string(&d.file).unwrap();
         let line = d.position(&src).0;
@@ -226,13 +227,13 @@ fn css_that_is_not_supported() {
         (".a {\n  color: var(--mian);\n}\n:root { --main: red; }", 2, "Did you mean --main"),
         (".a {\n  --x: var(--y);\n}\n.b {\n  --y: var(--x);\n}", 2, "refers to itself in a circle"),
         (".a {\n  --x: calc(var(--x) + 1px);\n}", 2, "refers to itself in a circle"),
-        (".a { --main: red; }\n.b {\n  color: var(--mian);\n}", 3, "Did you mean --main"),
+        (".a { --main: red; }\np {\n  color: var(--mian);\n}", 3, "Did you mean --main"),
         (".a {\n  font-family: Inter;\n}", 2, "font Inter is not available"),
         (".a {\n  color: red\n  width: 3px;\n}", 2, "; is missing"),
         (".a {\n  margin: 1px 2px 3px 4px 5px;\n}", 2, "1 to 4"),
         (".a {\n  width: 1px 2px;\n}", 2, "Only one can go here"),
         (".a {\n  color: inherit;\n}", 2, "inherit"),
-        (".a {\n  .b { color: red; }\n}", 2, "nesting"),
+        (".a {\n  .b { color: red; }\n}", 2, "starts with &"),
         ("#a {}", 1, "Use a class instead of an id"),
         (".a:visited {}", 1, ":visited"),
         (".a:nth-child(bad) {}", 1, "Invalid expression in :nth-child()"),
@@ -316,7 +317,7 @@ fn run_native(json: &str, app: &str, native: Option<&str>) -> Report {
         Ok(o) => (o.warnings, false),
         Err(f) => (f.diags, true),
     };
-    let mut r = Report { errors: vec![], warnings: vec![] };
+    let mut r = Report { errors: vec![], warnings: vec![], rust: String::new() };
     for d in diags {
         let src = std::fs::read_to_string(&d.file).unwrap_or_default();
         let at = (d.position(&src).0, format!("{} {}", d.message, d.hint.clone().unwrap_or_default()));
@@ -548,7 +549,7 @@ fn gradients_that_are_not_supported() {
 fn window_sizes_that_are_not_understood() {
     for (css, words) in [
         ("@media print { .a {} }", "print"),
-        ("@media (hover: hover) { .a {} }", "hover"),
+        ("@media (color-gamut: p3) { .a {} }", "color-gamut"),
         ("@media not (min-width: 1px) { .a {} }", "not"),
         ("@media (min-width: 1px) or (max-width: 2px) { .a {} }", "or"),
         ("@media (min-width: 100) { .a {} }", "100px"),
@@ -557,13 +558,124 @@ fn window_sizes_that_are_not_understood() {
         ("@media (prefers-contrast: more) { .a {} }", "prefers-contrast"),
         ("@media (min-width: 1px) { @keyframes x { from { top: 0; } } }", "inside @media"),
         ("@container (min-width: 1px) { .a {} }", "@container"),
-        ("@supports (display: grid) { .a {} }", "@supports"),
+        ("@supports broken { .a {} }", "@supports"),
+        ("@property bad { syntax: \"*\"; }", "--"),
+        ("@layer a, b { .a {} }", "with one name"),
     ] {
         error(&app("return <p className=\"a\">x</p>;"), css, 1, words);
     }
     let ok = "@media screen and (min-width: 1px) and (orientation: landscape), (400px <= width < 900px) { .a { color: red; } @media (height > 3px) { .a { top: 0; } } }";
     let r = run(&app("return <p className=\"a\">x</p>;"), ok);
     assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:#?} {:#?}", r.errors, r.warnings);
+}
+
+/// The unusual parts of what Tailwind 4 writes.
+#[test]
+fn css_that_tailwind_writes() {
+    let tw = r#"
+        @layer theme, base, components, utilities;
+        @layer theme {
+          :root, :host {
+            --color-sky-500: oklch(68.5% 0.169 237.323);
+            --spacing: 0.25rem;
+          }
+        }
+        @property --tw-border-style {
+          syntax: "*";
+          inherits: false;
+          initial-value: solid;
+        }
+        @layer utilities {
+          .used {
+            padding-inline: calc(var(--spacing) * 4);
+            border-style: var(--tw-border-style);
+            border-radius: calc(infinity * 1px);
+            background-color: color-mix(in oklab, var(--color-sky-500) 50%, transparent);
+            &:hover {
+              @media (hover: hover) {
+                color: oklab(0.5 0.1 -0.1);
+              }
+            }
+          }
+          .unused { color: red; }
+          @media (hover: none) { .used { color: yellow; } }
+          @media (pointer: coarse) { .used { color: green; } }
+        }
+        @supports (color: color-mix(in lab, red, red)) {
+          .used { margin-block: 4px 8px; }
+        }
+        @supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+          .never-emitted { filter: blur(4px); }
+        }
+    "#;
+    let r = run(&app("return <div className=\"used\">x</div>;"), tw);
+    assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:#?} {:#?}", r.errors, r.warnings);
+    assert!(r.rust.contains("\"used\""), "used class must be kept");
+    assert!(!r.rust.contains("\"unused\""), "unused class must be tree-shaken");
+    assert!(!r.rust.contains("\"never-emitted\""), "false @supports block must be dropped");
+
+    let page = app("return <p className=\"a\">x</p>;");
+    for (css, words) in [
+        ("@property --x { syntax: \"*\"; }", "needs inherits"),
+        ("@property --x { inherits: maybe; }", "true or false"),
+        (".a { background-image: linear-gradient(in hsl, red, blue); }", "in oklab and in srgb"),
+        (".a { background-image: linear-gradient(in oklab, red); }", "at least two colors"),
+        (".b :is(.c .a) { color: red; }", "only be the start of a selector"),
+        (".a { @layer x { color: red; } }", "@layer inside a rule"),
+        (".a { &:hover; }", "{ } is missing"),
+        (".a { width: calc(2 * 3); }", "length"),
+        (".a { translate: 1px; }", "translate is not supported yet"),
+        (".a { font-variant-numeric: tabular-nums; }", "font-variant-numeric is not supported yet"),
+        (".a { color: red !important; }", "!important"),
+    ] {
+        error(&page, css, 1, words);
+    }
+}
+
+#[test]
+fn css_is_only_left_out_when_no_element_can_use_it() {
+    let kept = |app: &str| {
+        let r = run(app, ".good { color: red; }\n.other { color: blue; }\np:not(.other) { top: 0; }");
+        assert!(r.errors.is_empty(), "{app} {:#?}", r.errors);
+        (r.rust.contains("(\"good\", "), r.rust.contains("(\"other\", "))
+    };
+    let whole = |s: &str| format!("import \"./app.css\";\n{s}");
+    for body in ["return <p className=\"x good\">x</p>;", "return <p className={1 < 2 ? \"good\" : \"\"}>x</p>;", "return <p className={`go${\"od\"}`}>x</p>;", "return <p className={\"go\" + \"od\"}>x</p>;"] {
+        assert_eq!(kept(&app(body)), (true, false), "{body}");
+    }
+    assert_eq!(kept(&whole("const A = \"good\";\nexport default function App() { return <p className={A}>x</p>; }")), (true, false));
+    // Names that only the running program knows keep everything.
+    for body in [
+        "const a = \"go\"; return <p className={a + \"od\"}>x</p>;",
+        "let a = \"go\"; a += \"od\"; return <p className={a}>x</p>;",
+        "const kind: string = \"od\"; return <p className={[\"go\", kind].join(\"\")}>x</p>;",
+        "return <p className={\"GOOD\".toLowerCase()}>x</p>;",
+        "return <p className={\"good,other\".split(\",\")[0] ?? \"\"}>x</p>;",
+        "const [a, set] = useState(\"\"); return <input className={a} value={a} onChange={(e) => set(e.target.value)} />;",
+        "return <p className=\"x\">{[\"good\"].map((k) => <i key={k} className={k}>x</i>)}</p>;",
+    ] {
+        assert_eq!(kept(&app(body)), (true, true), "{body}");
+    }
+    // Here `tone` is another than the one of the file.
+    for s in [
+        "const tone = \"other\";\nexport default function App() { return <div>{[\"good\"].map((tone) => <p key={tone} className={tone}>x</p>)}</div>; }",
+        "const tone = \"other\";\nfunction Box({ tone }: { tone: string }) { return <p className={tone}>x</p>; }\nexport default function App() { return <Box tone=\"good\" />; }",
+        "const tone = \"other\";\nexport default function App() { const tone = [\"good\"].join(\"\"); return <div>{[1].map((n) => <p key={n} className={tone}>x</p>)}</div>; }",
+    ] {
+        assert_eq!(kept(&whole(s)), (true, true), "{s}");
+    }
+}
+
+/// The scan of Tailwind also makes classes of words that are none.
+#[test]
+fn mistakes_in_css_that_no_element_uses() {
+    let css = ".a { color: red; }\n.x { filter: blur(2px); &::before { color: red; } }\n.a .x { translate: 1px; }";
+    let r = run(&app("return <p className=\"a\">x</p>;"), css);
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+    assert_eq!(r.warnings.iter().filter(|w| w.1.contains("No element has the class x")).count(), 3, "{:#?}", r.warnings);
+    // One selector of two is on the page, or a name is not known.
+    error(&app("return <p className=\"a\">x</p>;"), ".a, .x { filter: blur(2px); }", 1, "filter is not supported yet");
+    error(&app("const [k] = useState(\"\"); return <p className={k}>x</p>;"), css, 2, "filter is not supported yet");
 }
 
 #[test]
@@ -808,14 +920,14 @@ fn run_files(json: &str, app: &str, files: &[(&str, &str)]) -> Report {
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(f, t).unwrap();
     }
-    let diags = match compile(&dir) {
-        Ok(o) => o.warnings,
-        Err(f) => f.diags,
+    let (diags, rust) = match compile(&dir) {
+        Ok(o) => (o.warnings, o.code),
+        Err(f) => (f.diags, String::new()),
     };
     let _ = std::fs::remove_dir_all(&dir);
     let (errors, warnings): (Vec<_>, Vec<_>) = diags.into_iter().partition(|d| d.level == Level::Error);
     let [errors, warnings] = [errors, warnings].map(|l| l.into_iter().map(|d| (0, format!("{} {}", d.message, d.hint.unwrap_or_default()))).collect());
-    Report { errors, warnings }
+    Report { errors, warnings, rust }
 }
 
 #[test]
@@ -959,6 +1071,25 @@ fn utility_types_and_record_errors() {
             r.errors
         );
     }
+}
+
+#[test]
+fn classes_in_layers_can_change_a_package() {
+    let r = run_files(
+        r#"{"packages":{"kit":"./pk/kit"}}"#,
+        "import \"./app.css\";\nimport { A } from \"kit\";\nexport default function App() { return <A />; }\n",
+        &[
+            ("src/app.css", "@layer utilities { .red { color: #f00; } }"),
+            ("pk/kit/index.tsx", "import \"./kit.css\";\nexport function A() { return <p className=\"kit red\">a</p>; }\nexport function B() { return <p className=\"spare\">b</p>; }\n"),
+            ("pk/kit/kit.css", "p.kit { color: #00f; }\n.spare { color: #0f0; }"),
+        ],
+    );
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+    let at = |s: &str| r.rust.find(s);
+    // The later rule wins, although the one of the package weighs more and is in no layer.
+    assert!(at("Decl::Color(0xff0000ff)").unwrap() < at("Decl::Color(0xffff0000)").unwrap());
+    // Nothing on the page uses the other component.
+    assert_eq!(at("Decl::Color(0xff00ff00)"), None);
 }
 
 #[test]
