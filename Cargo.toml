@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/recur-native", "crates/recur-runtime", "crates/recur-compiler", "crates/recur-cli", "crates/recur-live", "crates/recur-installer", "crates/recur-measure", "tests"]
 
 [workspace.package]
-version = "0.10.1"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.97"
 license = "MIT OR Apache-2.0"
