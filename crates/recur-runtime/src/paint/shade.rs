@@ -51,6 +51,8 @@ pub enum Way {
     Line(f32, f32, f32),
     /// Middle, 1 / radius both ways, then times `a` plus `b`.
     Round { mid: (f32, f32), per: (f32, f32), a: f32, b: f32 },
+    /// Middle, starting angle in radians (0 is up, clockwise), then times `a` plus `b`.
+    Conic { mid: (f32, f32), from: f32, a: f32, b: f32 },
 }
 
 /// How finely the colours are worked out, at least and at most.
@@ -83,7 +85,7 @@ impl Blend {
                         let n = w.hypot(h).max(1e-6);
                         (if right { h / n } else { -h / n }, if down { w / n } else { -w / n })
                     }
-                    Run::Radial(..) => unreachable!(),
+                    Run::Radial(..) | Run::Conic(..) => unreachable!(),
                 };
                 let long = ((w * dx).abs() + (h * dy).abs()).max(1e-6);
                 let (cx, cy) = (area[0] as f32 + w / 2.0, area[1] as f32 + h / 2.0);
@@ -104,6 +106,11 @@ impl Blend {
                 };
                 let (rx, ry) = (rx.max(1e-4), ry.max(1e-4));
                 (rx, Way::Round { mid: (area[0] as f32 + x, area[1] as f32 + y), per: (1.0 / rx, 1.0 / ry), a: 1.0, b: 0.0 })
+            }
+            Run::Conic(from, at) => {
+                let (x, y) = (len(at[0], w), len(at[1], h));
+                let long = (w.max(h) * std::f32::consts::PI).max(1.0);
+                (long, Way::Conic { mid: (area[0] as f32 + x, area[1] as f32 + y), from: from.to_radians(), a: 1.0, b: 0.0 })
             }
         };
         // Places of all colours: the first and last are the ends unless they say something else, none
@@ -145,6 +152,7 @@ impl Blend {
         let way = match way {
             Way::Line(a, b, c) => Way::Line(a / span, b / span, (c - first) / span),
             Way::Round { mid, per, .. } => Way::Round { mid, per, a: 1.0 / span, b: -first / span },
+            Way::Conic { mid, from, .. } => Way::Conic { mid, from, a: 1.0 / span, b: -first / span },
         };
         let ends = [pack(&|i| stops[0].1[i]), pack(&|i| stops[n - 1].1[i])];
         let opaque = table.iter().chain(&ends).all(|c| c >> 24 == 255);
@@ -192,6 +200,11 @@ impl Blend {
                 let (dx, dy) = ((x as f32 + 0.5 - mid.0) * per.0, (y as f32 + 0.5 - mid.1) * per.1);
                 self.pick((dx * dx + dy * dy).sqrt() * a + b)
             }
+            Way::Conic { mid, from, a, b } => {
+                let (dx, dy) = (x as f32 + 0.5 - mid.0, y as f32 + 0.5 - mid.1);
+                let turn = ((dx.atan2(-dy) - from) * (0.5 * std::f32::consts::FRAC_1_PI)).rem_euclid(1.0);
+                self.pick(turn * a + b)
+            }
         }
     }
     /// Calls `each` with every pixel of a part of a row and its colour. The same as `at`, only faster.
@@ -233,6 +246,14 @@ impl Blend {
                 for (d, x) in row.iter_mut().zip(x..) {
                     let dx = (x as f32 + 0.5 - mid.0) * per.0;
                     each(d, self.pick((dx * dx + dy * dy).sqrt() * a + b));
+                }
+            }
+            (_, Way::Conic { mid, from, a, b }) => {
+                let dy = y as f32 + 0.5 - mid.1;
+                for (d, x) in row.iter_mut().zip(x..) {
+                    let dx = x as f32 + 0.5 - mid.0;
+                    let turn = ((dx.atan2(-dy) - from) * (0.5 * std::f32::consts::FRAC_1_PI)).rem_euclid(1.0);
+                    each(d, self.pick(turn * a + b));
                 }
             }
             _ => {}

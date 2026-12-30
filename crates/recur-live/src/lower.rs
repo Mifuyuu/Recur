@@ -603,6 +603,7 @@ impl Reader<'_> {
                     ("Str", "EMPTY") => Op::Fixed(Fixed::Str("")),
                     ("JobRef", "NONE") => Op::Fixed(Fixed::NoJob),
                     ("PickedFile", "NONE") => Op::Fixed(Fixed::NoFile),
+                    ("PickedFolder", "NONE") => Op::Fixed(Fixed::NoFolder),
                     ("Fetch", "JSON") => Op::Fixed(Fixed::Str(recur_runtime::native::Fetch::JSON)),
                     ("Fetch", "TEXT") => Op::Fixed(Fixed::Str(recur_runtime::native::Fetch::TEXT)),
                     ("Wish", k) => Op::Fixed(Fixed::Num(match k { "Focus" => 0.0, "Blur" => 1.0, "Select" => 2.0, _ => 3.0 })),
@@ -691,6 +692,7 @@ impl Reader<'_> {
             // One that can hold itself.
             ("", n, [x]) if type_number(n).is_some() => return self.expr(x),
             ("Later", "all", [x]) => Op::Do(Do::All, vec![self.expr(x)?]),
+            ("Later", "race", [x]) => Op::Do(Do::Race, vec![self.expr(x)?]),
             ("Vec", "new" | "with_capacity", _) => Op::List(Vec::new()),
             ("String", "new", _) => Op::One(new_text, Box::new(Op::Fixed(Fixed::Nothing))),
             ("Str", "from", [x]) => Op::One(finish, self.boxed(x)?),
@@ -806,6 +808,21 @@ impl Reader<'_> {
                 self.trace.sites.last_mut().unwrap().0.more = format!("{:x}", self.effect);
                 Ok(Some(Op::Component(site, self.inside(f)?)))
             }
+            ("hook", [site, f]) => {
+                let what = match f { Expr::Closure(c) => match &*c.body { Expr::Call(c) => name_of(&c.func), _ => None }, _ => None };
+                let what = what.ok_or("no hook")?;
+                let site = self.site("hook", plain_name(&what).map_or(what.clone(), |p| p.1.into()), site)?;
+                self.trace.sites.last_mut().unwrap().0.more = format!("{:x}", self.effect);
+                Ok(Some(Op::Hook(site, self.inside(f)?)))
+            }
+            ("provide", [id, val, f]) => {
+                let id = <u32 as Read>::read(id, &none)?;
+                Ok(Some(Op::Provide(id, self.boxed(val)?, self.inside(f)?)))
+            }
+            ("context", [id]) => {
+                let id = <u32 as Read>::read(id, &none)?;
+                Ok(Some(Op::Context(id)))
+            }
             ("use_effect", [_, deps, f]) => {
                 let mark = Mark { kind: "effect".into(), detail: format!("{:x}", self.effect), more: String::new() };
                 let (hook, version) = (self.hook(mark), self.effect);
@@ -848,7 +865,7 @@ impl Reader<'_> {
         let what = match n {
             "set" => Do::Set, "update" => Do::Update, "dispatch" => Do::Dispatch, "timer" => Do::Timer, "clear_timer" => Do::ClearTimer, "cancel" => Do::Cancel, "console" => Do::Console, "show_menu" => Do::Menu, "set_theme" => Do::Theme, "ask_window" => Do::AskWindow, "window_is" => Do::WindowIs,
             "read_text" => Do::ReadText, "write_text" => Do::WriteText, "save_data" => Do::SaveData, "delete_file" => Do::DeleteFile, "list_files" => Do::ListFiles,
-            "open_file" => Do::OpenFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
+            "open_file" => Do::OpenFile, "open_files" => Do::OpenFiles, "open_folder" => Do::OpenFolder, "list_folder" => Do::ListFolder, "read_folder_file" => Do::ReadFolderFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
             "open_image" => Do::OpenImage, "keep_image" => Do::KeepImage, "check_update" => Do::CheckUpdate, "install_update" => Do::InstallUpdate,
             "read_clipboard" => Do::ReadClipboard, "write_clipboard" => Do::WriteClipboard, "open_url" => Do::OpenUrl,
             "load_data" | "fetch_json" => {
@@ -940,7 +957,7 @@ pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], draw
         for i in 1..r.trace.sites.len() {
             let next = r.trace.sites[i].0.clone();
             let this = &mut r.trace.sites[i - 1].0;
-            if this.kind != "text" && this.kind != "component" {
+            if this.kind != "text" && this.kind != "component" && this.kind != "hook" {
                 this.more += &(next.detail + &next.more);
             }
         }

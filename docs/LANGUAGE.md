@@ -19,6 +19,8 @@ Topics with their own page:
 - `useEffect`, with its cleanup function and `[ ]` list, runs in the same order as in React.
 - `useMemo` and `useCallback` cache computed values and functions until their `[ ]` list changes.
 - `useRef`, both for keeping values and for pointing at tags, and `useWindow`, which tells you whether the window is maximized or in use
+- `createContext` / `useContext`, with `<MyContext.Provider value={...}>` (or `<MyContext value={...}>`) and default values
+- Custom hooks: top-level functions named `useXxx` that call `useState`, `useEffect`, `useRef`, `useWindow`, `useContext`, or other custom hooks
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` with `key`
 - Several files, with `import` / `export`
 
@@ -59,7 +61,7 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Types: `number`, `string`, `boolean`, `T[]`, `{ ... }`, functions, `"a" | "b"`, `enum`, and `type` / `interface`
 - `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, arithmetic, comparing with `===`
 - Destructuring: `{ a, b } = obj` and `[a, b, ...rest] = xs` (including holes and default values)
-- Loops: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
+- Loops: `for (const x of xs)`, `for (const k in obj)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - Changing variables declared with `let`: `=`, `+=`, `++` and the like
 - Text such as `` `Hello ${name}` ``, and joining with `+`
 - `[...items, x]` and `{ ...item, done: true }`
@@ -72,7 +74,7 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`, and `new Date()` with its `get...` and `set...` methods. See [dates and times](guide/dates.md)
 - `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-Not available yet: regular expressions, `class`, `for...in`, mixed types such as `number | string`, and npm packages
+Not available yet: regular expressions, `class`, mixed types such as `number | string`, and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 

@@ -19,6 +19,8 @@
 - `useEffect` พร้อมฟังก์ชันเก็บกวาดและรายการ `[ ]` ทำงานตามลำดับเดียวกับ React
 - `useMemo` และ `useCallback` เก็บค่าและฟังก์ชันไว้จนกว่ารายการ `[ ]` จะเปลี่ยน
 - `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
+- `createContext` / `useContext` พร้อม `<MyContext.Provider value={...}>` (หรือ `<MyContext value={...}>`) และค่าเริ่มต้น
+- Custom hook: ฟังก์ชันระดับบนสุดที่ชื่อขึ้นต้นด้วย `use` ตามด้วยตัวใหญ่ (เช่น `useCounter`) สามารถเรียก `useState`, `useEffect`, `useRef`, `useWindow`, `useContext` หรือ custom hook อื่นได้
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
 - แยกหลายไฟล์ด้วย `import` / `export` ได้
 
@@ -59,7 +61,7 @@
 - ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"`, `enum` และ `type` / `interface`
 - `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, คำนวณ, เทียบด้วย `===`
 - แกะค่า: `{ a, b } = obj` และ `[a, b, ...rest] = xs` (รวมถึงการข้ามช่องและค่าเริ่มต้น)
-- วนซ้ำ: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
+- วนซ้ำ: `for (const x of xs)`, `for (const k in obj)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
 - ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
 - `[...items, x]` และ `{ ...item, done: true }`
@@ -72,7 +74,7 @@
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()` และ `new Date()` พร้อมเมธอด `get...` กับ `set...` ดู [วันที่และเวลา](guide/dates.md)
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: regular expression, `class`, `for...in`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
+ยังไม่มี: regular expression, `class`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 

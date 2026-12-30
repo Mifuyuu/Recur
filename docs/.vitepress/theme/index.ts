@@ -1,10 +1,13 @@
 import DefaultTheme from "vitepress/theme-without-fonts";
 import { withBase, type Theme } from "vitepress";
+import Example from "./Example.vue";
+import Soon from "./Soon.vue";
 import "./style.css";
 
 export default {
   extends: DefaultTheme,
-  enhanceApp({ router }) {
+  enhanceApp({ app, router }) {
+    app.component("Example", Example).component("Soon", Soon);
     // The home pages are not made by VitePress (see docs/home), so the browser has to load them itself.
     if (import.meta.env.DEV || import.meta.env.SSR) return;
     const homes = [withBase("/"), withBase("/th/")];
