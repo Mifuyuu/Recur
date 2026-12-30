@@ -674,6 +674,18 @@ impl Reader<'_> {
             ("Gate", "new", []) => Op::One(new_gate, Box::new(Op::Fixed(Fixed::Nothing))),
             ("NodeRef", "new", []) => Op::One(new_node, Box::new(Op::Fixed(Fixed::Nothing))),
             ("Ref", "new", [x]) => Op::One(new_ref, self.boxed(x)?),
+            ("JsSet", "new", []) => Op::One(new_set, Box::new(Op::Fixed(Fixed::Nothing))),
+            ("JsSet", "from_list", [x]) => Op::One(set_from_list, self.boxed(x)?),
+            ("JsSet", "from_set", [x]) => Op::One(set_from_set, self.boxed(x)?),
+            ("JsMap", "new", []) => Op::One(new_map, Box::new(Op::Fixed(Fixed::Nothing))),
+            ("JsMap", "from_map", [x]) => Op::One(map_from_map, self.boxed(x)?),
+            ("native", "try_parse_json", [x]) => {
+                let seg = p.path.segments.last().unwrap();
+                let syn::PathArguments::AngleBracketed(ab) = &seg.arguments else { return unknown("json type", c) };
+                let Some(syn::GenericArgument::Type(t)) = ab.args.first() else { return unknown("json type", c) };
+                let id = ask(self.shapes.json(t)?);
+                Op::Pair(try_parse_json, Box::new(Op::Fixed(Fixed::Num(id as f64))), self.boxed(x)?)
+            }
             ("Turn", "new", [x]) => Op::NewTurn(self.boxed(x)?),
             ("", "sorted", [a, f]) => Op::Sorted(self.boxed(a)?, self.boxed(f)?),
             // One that can hold itself.
@@ -718,7 +730,7 @@ impl Reader<'_> {
             return Ok(Op::Do(what, std::iter::once(&*m.receiver).chain(args[1..].iter().copied()).map(|e| self.expr(e)).collect::<R<_>>()?));
         }
         Ok(match (n.as_str(), &args[..]) {
-            ("clone" | "iter" | "into_iter" | "cloned" | "into" | "to_string" | "collect", []) => return self.expr(&m.receiver),
+            ("clone" | "iter" | "into_iter" | "cloned" | "into" | "to_string" | "collect" | "dep" | "to_vec", []) => return self.expr(&m.receiver),
             ("shrink_to_fit", []) => Op::Fixed(Fixed::Nothing),
             ("push", [x]) => {
                 let v = self.boxed(x)?;
@@ -735,6 +747,7 @@ impl Reader<'_> {
             ("any" | "position", [f]) => Op::Find(self.boxed(&m.receiver)?, self.boxed(f)?, n == "position"),
             ("map_or", [d, f]) => Op::MapOr(self.boxed(&m.receiver)?, self.boxed(d)?, self.boxed(f)?),
             ("map", [f]) => Op::Map(self.boxed(&m.receiver)?, self.boxed(f)?),
+            ("set", [k, v]) => Op::Many(map_set, vec![self.expr(&m.receiver)?, self.expr(k)?, self.expr(v)?]),
             (_, []) if method(&n).is_some() => Op::One(method(&n).unwrap(), self.boxed(&m.receiver)?),
             (_, [x]) if method_two(&n).is_some() => Op::Pair(method_two(&n).unwrap(), self.boxed(&m.receiver)?, self.boxed(x)?),
             _ => return unknown("method", m),

@@ -134,7 +134,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Marks the types inside `t` for going through JSON or to native code, or says why they cannot.
-    fn portable(&mut self, t: &Ty, json: bool, span: Span) -> R<()> {
+    pub(crate) fn portable(&mut self, t: &Ty, json: bool, span: Span) -> R<()> {
         match t {
             Ty::Num | Ty::Str | Ty::Bool => Ok(()),
             Ty::Array(t) | Ty::Opt(t, _) => self.portable(t, json, span),

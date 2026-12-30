@@ -36,6 +36,6 @@ The compiler checks the type of every line, because your code becomes a real pro
 
 - npm packages, because there is no JavaScript engine
 - `useContext`, custom hooks and class components
-- `new Date()`, `JSON`, `Map`, `Set` and regular expressions
+- `new Date()` and regular expressions
 
 The full lists are in [supported language](LANGUAGE.md) and [supported CSS](reference/css.md).

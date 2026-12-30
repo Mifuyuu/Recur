@@ -400,6 +400,9 @@ impl<'a> Compiler<'a> {
                         "VirtualList" => {
                             self.modules[me].hooks.insert(x.local.name.to_string(), "VirtualList");
                         }
+                        "parseJson" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "parseJson");
+                        }
                         n if crate::native::FUNCTIONS.contains(&n) => {
                             let n = crate::native::FUNCTIONS.iter().find(|f| **f == n).unwrap();
                             self.modules[me].hooks.insert(x.local.name.to_string(), n);
@@ -408,7 +411,7 @@ impl<'a> Compiler<'a> {
                         "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" | "UIEvent" => {}
                         n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer and useWindow".into())),
                         n => {
-                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useWindow"])).map(|k| format!("Did you mean {k}?"));
+                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "parseJson", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useWindow"])).map(|k| format!("Did you mean {k}?"));
                             self.report(x.span, format!("recur has no {n}"), near)
                         }
                     },

@@ -42,9 +42,16 @@ pub fn is_null(e: &Expression) -> Option<Nil> {
     }
 }
 
+/// A loop over a Set or Map, `at` being where it is.
+pub fn walk(label: &str, of: &str) -> String {
+    format!("'{label}: while {{ at = {of}.after(at); at >= 0f64 }}")
+}
+
 /// The head of a `for (const x of list)`.
 pub struct Each<'a> {
     pub list: String,
+    /// For a Set or Map: what reads the value at a place in it.
+    pub walk: Option<&'static str>,
     pub item: Ty,
     kind: VariableDeclarationKind,
     name: Option<&'a BindingPattern<'a>>,
@@ -225,6 +232,10 @@ impl<'a> Compiler<'a> {
         let (body, test) = match s {
             Statement::ForOfStatement(f) => {
                 let e = self.each(f)?;
+                if let Some(read) = e.walk {
+                    let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, &format!("a.{read}(at)"), "")? + &c.inside(&label, &f.body)?)))?;
+                    return Ok(format!("    {{ let a = {}; let mut at = -1f64; {} {{\n{code}    }} }}\n", e.list, walk(&label, "a")));
+                }
                 let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, "x.clone()", "(i as f64)")? + &c.inside(&label, &f.body)?)))?;
                 return Ok(format!("    {{ let a = {}; '{label}: for (i, x) in a.iter().enumerate() {{\n{code}    }} }}\n", e.list));
             }
@@ -319,16 +330,27 @@ impl<'a> Compiler<'a> {
             }
         }
         let (code, t) = self.expr(list, None)?;
+        if let (Ty::Set(_), Some(_)) = (&t, index) {
+            return self.fail_hint(list.span(), "for...of over the entries of a Set is not supported yet", "Use for (const value of set)");
+        }
+        // Loops over a Set or Map see what the loop itself adds and takes away.
+        let mut walk = matches!(t, Ty::Set(_)).then_some("key_at");
         let (list, item) = match &t {
             Ty::Array(i) => (code, (**i).clone()),
+            Ty::Set(i) => (code, (**i).clone()),
+            Ty::Iter(i) => {
+                let of = [(".to_list()", "key_at"), (".keys_list()", "key_at"), (".values_list()", "value_at")].into_iter().find_map(|(end, read)| Some((code.strip_suffix(end)?.to_string(), read)));
+                walk = of.as_ref().map(|o| o.1);
+                (of.map_or(code, |o| o.0), (**i).clone())
+            }
             Ty::Str => (format!("chars(&{code})"), Ty::Str),
             Ty::Opt(..) => return self.perhaps_nothing(list.span(), &t),
             _ => {
                 let s = self.show(&t);
-                return self.fail(list.span(), format!("Cannot loop over {s}. Lists and strings work"));
+                return self.fail(list.span(), format!("Cannot loop over {s}. Lists, Sets, Map keys/values and strings work"));
             }
         };
-        Ok(Each { list, item, kind: v.kind, name, index })
+        Ok(Each { list, walk, item, kind: v.kind, name, index })
     }
     pub fn each_names(&mut self, e: &Each<'a>, value: &str, index: &str) -> R<String> {
         let mut out = String::new();
@@ -405,7 +427,7 @@ impl<'a> Compiler<'a> {
     fn chained(&mut self, e: &'a ChainElement<'a>, objects: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         let Some((o, rest)) = objects.split_first() else {
             return match e {
-                ChainElement::CallExpression(c) => self.call(c, false),
+                ChainElement::CallExpression(c) => self.call(c, false, None),
                 ChainElement::StaticMemberExpression(m) => self.member(m),
                 ChainElement::ComputedMemberExpression(m) => self.index(m),
                 e => self.fail(e.span(), "This use of ?. is not supported yet"),

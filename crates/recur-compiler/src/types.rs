@@ -43,6 +43,10 @@ pub enum Ty {
     Spot,
     /// `[]` before anything says what it holds.
     EmptyArray,
+    Set(Rc<Ty>),
+    Map(Rc<Ty>, Rc<Ty>),
+    /// Iterable returned by `set.values()`, `map.keys()`, `map.values()`.
+    Iter(Rc<Ty>),
     /// `T | null` and the like.
     Opt(Rc<Ty>, Nil),
     /// `null` or `undefined` before anything says what else could be there.
@@ -138,6 +142,9 @@ impl<'a> Compiler<'a> {
             Ty::NodeRef | Ty::Spot => "NodeRef".into(),
             Ty::Array(t) => format!("List<{}>", self.rust(t)),
             Ty::EmptyArray => "List<()>".into(),
+            Ty::Set(t) => format!("JsSet<{}>", self.rust(t)),
+            Ty::Map(k, v) => format!("JsMap<{}, {}>", self.rust(k), self.rust(v)),
+            Ty::Iter(t) => format!("List<{}>", self.rust(t)),
             Ty::Opt(t, _) => format!("Option<{}>", self.rust(t)),
             Ty::Nil(_) => "Option<()>".into(),
             Ty::Object(i) => format!("T{i}"),
@@ -173,6 +180,9 @@ impl<'a> Compiler<'a> {
             Ty::Array(t) if matches!(**t, Ty::Func(_) | Ty::Setter(_) | Ty::Dispatch(..) | Ty::Opt(..)) => format!("({})[]", self.show(t)),
             Ty::Array(t) => format!("{}[]", self.show(t)),
             Ty::EmptyArray => "[]".into(),
+            Ty::Set(t) => format!("Set<{}>", self.show(t)),
+            Ty::Map(k, v) => format!("Map<{}, {}>", self.show(k), self.show(v)),
+            Ty::Iter(t) => format!("Iterable<{}>", self.show(t)),
             Ty::Object(i) => match &self.objects[*i].name {
                 Some(n) => n.clone(),
                 None => format!("{{ {} }}", self.objects[*i].fields.iter().map(|(n, t)| format!("{n}: {}", self.show(t))).collect::<Vec<_>>().join("; ")),
@@ -288,6 +298,24 @@ impl<'a> Compiler<'a> {
                 let args: Vec<&'a TSType<'a>> = r.type_arguments.iter().flat_map(|a| a.params.iter()).collect();
                 match (name.as_str(), &args[..]) {
                     ("Array" | "ReadonlyArray", [t]) => Ok(Ty::array(self.ty(t)?)),
+                    ("Set" | "ReadonlySet", [t]) => {
+                        let k = self.ty(t)?;
+                        if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
+                            return self.fail_hint(span, format!("Set<{}> is not supported yet", self.show(&k)), "Set values must be string, number or boolean");
+                        }
+                        Ok(Ty::Set(Rc::new(k)))
+                    }
+                    ("Map" | "ReadonlyMap", [k, v]) => {
+                        let k = self.ty(k)?;
+                        if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
+                            return self.fail_hint(span, format!("Map key {} is not supported yet", self.show(&k)), "Map keys must be string, number or boolean");
+                        }
+                        let v = self.ty(v)?;
+                        if v.is_event() || v == Ty::Void {
+                            return self.fail(span, format!("{} cannot be kept in a Map", self.show(&v)));
+                        }
+                        Ok(Ty::Map(Rc::new(k), Rc::new(v)))
+                    }
                     ("Promise", [t]) => {
                         let t = self.ty(t)?;
                         if t.is_event() || matches!(t, Ty::Promise(_)) {
@@ -501,6 +529,7 @@ impl<'a> Compiler<'a> {
             Ty::File => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.
             Ty::Ref(_) | Ty::NodeRef => "Dep::bool(true)".into(),
+            Ty::Set(_) | Ty::Map(..) => format!("{code}.dep()"),
             // One that can hold itself is the same as long as it is the same one, as in React.
             Ty::Object(i) if self.holds_itself(*i) => format!("Dep::held({code}.0)"),
             Ty::Object(i) => {

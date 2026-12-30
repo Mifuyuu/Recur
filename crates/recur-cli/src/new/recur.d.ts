@@ -16,6 +16,8 @@ declare module "recur" {
   export function useRef<T>(first: T): MutableRefObject<T>;
   export function useRef<T extends HTMLElement>(first: null): RefObject<T>;
   export function useWindow(): { maximized: boolean; focused: boolean };
+  /** Parses JSON text into `T`, or returns `null` if the text is invalid or has the wrong shape. */
+  export function parseJson<T>(text: string): T | null;
 
   /** Only makes the rows near the screen. Every row needs a `key`. */
   export function VirtualList<T>(props: JSX.Common<HTMLDivElement> & { items: readonly T[]; children: (item: T, index: number) => ReactNode }): JSX.Element;

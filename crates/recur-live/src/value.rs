@@ -2,7 +2,7 @@
 use crate::run::Live;
 use recur_native::{json, Bad, Json};
 use recur_runtime::store::{Dispatch, Event, Setter};
-use recur_runtime::{Dep, Gate, JobRef, Later, NodeRef, PickedFile, Ref, Str, Turn};
+use recur_runtime::{Dep, Gate, JobRef, JsMap, JsSet, Key, Later, MapKey, NodeRef, PickedFile, Ref, Str, Turn};
 use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -53,6 +53,8 @@ pub enum V {
     /// Text that is still being put together.
     Text(String),
     List(Rc<Vec<V>>),
+    Set(JsSet<V>),
+    Map(JsMap<V, V>),
     Object(Rc<Object>),
     Maybe(Option<Rc<V>>),
     Fn(Rc<Function>),
@@ -78,6 +80,17 @@ pub enum V {
     Fields(Rc<Vec<V>>),
 }
 
+impl MapKey for V {
+    fn map_key(&self) -> Key {
+        match self {
+            V::Num(n) => Key::num(*n),
+            V::Str(s) => Key::Str(s.clone()),
+            V::Bool(b) => Key::Bool(*b),
+            _ => Key::Bool(false),
+        }
+    }
+}
+
 impl V {
     pub fn some(v: V) -> V {
         V::Maybe(Some(Rc::new(v)))
@@ -87,7 +100,7 @@ impl V {
     }
     pub fn kind(&self) -> &'static str {
         match self {
-            V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Object(_) => "object",
+            V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Set(_) => "set", V::Map(_) => "map", V::Object(_) => "object",
             V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Dispatch(_) => "dispatch", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
             V::Span(..) => "span", V::Part(..) => "part", V::Fields(_) => "fields",
         }
@@ -101,6 +114,8 @@ impl V {
             V::Setter(s) => Dep::setter(s),
             V::Dispatch(d) => Dep::dispatch(d),
             V::List(l) => Dep::held(l),
+            V::Set(s) => s.dep(),
+            V::Map(m) => m.dep(),
             V::Fn(f) => Dep::held(f),
             V::Object(o) => Dep::held(o),
             V::Fields(f) => Dep::Fields(f.iter().cloned().map(V::dep).collect()),

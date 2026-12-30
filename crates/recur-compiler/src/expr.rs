@@ -1,6 +1,6 @@
 //! Expressions. Each becomes a Rust expression that owns its value.
 use crate::diag::closest;
-use crate::flow::is_null;
+use crate::flow::{is_null, walk};
 use crate::types::{ident, key_name, Ev, Nil, Ty};
 use crate::ui::{Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
@@ -176,7 +176,7 @@ impl<'a> Compiler<'a> {
             }
             Expression::StaticMemberExpression(m) => self.member(m),
             Expression::ComputedMemberExpression(m) => self.index(m),
-            Expression::CallExpression(c) => self.call(c, want == Some(&Ty::Task)),
+            Expression::CallExpression(c) => self.call(c, want == Some(&Ty::Task), want),
             Expression::ArrowFunctionExpression(f) => {
                 let l = self.arrow_like(f)?;
                 self.closure(l, want)
@@ -548,6 +548,7 @@ impl<'a> Compiler<'a> {
         match (&t, name) {
             (Ty::Opt(..), _) => self.perhaps_nothing(m.object.span(), &t),
             (Ty::Array(_) | Ty::EmptyArray, "length") => Ok((format!("({o}.len() as f64)"), Ty::Num)),
+            (Ty::Set(_) | Ty::Map(..), "size") => Ok((format!("{o}.size()"), Ty::Num)),
             (Ty::Ref(t), "current") => Ok((format!("{}.get()", o.strip_suffix(".clone()").unwrap_or(&o)), (**t).clone())),
             (Ty::NodeRef, "current") => Ok((o, Ty::Spot)),
             (Ty::File, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
@@ -612,7 +613,7 @@ impl<'a> Compiler<'a> {
 
     // ---- calls ----
 
-    pub fn call(&mut self, c: &'a CallExpression<'a>, keep: bool) -> R<(String, Ty)> {
+    pub fn call(&mut self, c: &'a CallExpression<'a>, keep: bool, want: Option<&Ty>) -> R<(String, Ty)> {
         let mut args: Vec<&'a Expression<'a>> = Vec::new();
         for a in &c.arguments {
             match a.as_expression() {
@@ -625,7 +626,7 @@ impl<'a> Compiler<'a> {
             return self.call_value(c.span, f, t, &args);
         }
         if let Expression::StaticMemberExpression(m) = c.callee.without_parentheses() {
-            return self.method(c, m, &args);
+            return self.method(c, m, &args, want);
         }
         if let Expression::Identifier(i) = c.callee.without_parentheses() {
             let name = i.name.as_str();
@@ -641,6 +642,20 @@ impl<'a> Compiler<'a> {
                     return self.call_named(c.span, name, &rust, &params, ret, &args);
                 }
             } else {
+                if self.is_hook(name, "parseJson") {
+                    let [arg] = &args[..] else { return self.fail(c.span, format!("parseJson expects 1 value, but got {}", args.len())) };
+                    let Some([t]) = c.type_arguments.as_ref().map(|a| &a.params[..]) else {
+                        return self.fail_hint(c.span, "parseJson needs a type", "Such as parseJson<User>(text)");
+                    };
+                    let t = self.ty(t)?;
+                    self.portable(&t, true, c.span)?;
+                    let s = self.expr_as(arg, &Ty::Str)?;
+                    let rt = self.rust(&t);
+                    return Ok((format!("native::try_parse_json::<{rt}>(&{s})"), t.opt(Nil::Null)));
+                }
+                if name == "parseJson" {
+                    return self.fail_hint(c.span, "parseJson is not imported", "Add import { parseJson } from \"recur\" at the top");
+                }
                 if let Some(f) = self.native_function(name) {
                     return self.native_call(f, c, &args, keep);
                 }
@@ -794,7 +809,7 @@ impl<'a> Compiler<'a> {
         Ok((format!("{{ let v = {v}; {st}.dispatch({d}, v) }}"), Ty::Void))
     }
 
-    fn method(&mut self, c: &'a CallExpression<'a>, m: &'a StaticMemberExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+    fn method(&mut self, c: &'a CallExpression<'a>, m: &'a StaticMemberExpression<'a>, args: &[&'a Expression<'a>], want: Option<&Ty>) -> R<(String, Ty)> {
         let name = m.property.name.as_str();
         let span = c.span;
         if let Expression::Identifier(i) = &m.object {
@@ -810,6 +825,7 @@ impl<'a> Compiler<'a> {
                 "Promise" if free => return self.promise_static(name, args, span),
                 "Array" if free && name == "from" => return self.array_from(span, args),
                 "Object" if free => return self.object_static(span, name, args),
+                "JSON" if free => return self.json_static(span, name, args, want),
                 "console" if free && matches!(name, "log" | "warn" | "error") => {
                     let mut parts = String::new();
                     for (i, a) in args.iter().enumerate() {
@@ -840,6 +856,40 @@ impl<'a> Compiler<'a> {
                     return self.fail_hint(span, "A task cannot be cancelled while rendering", "Call it in a button or in useEffect");
                 }
                 Ok((format!("{{ let j = {o}; {st}.cancel(j) }}"), Ty::Void))
+            }
+            (Ty::Set(item), _) => {
+                let item = (**item).clone();
+                match name {
+                    "has" => { count(self, 1)?; let v = self.expr_as(args[0], &item)?; Ok((format!("{o}.has(&{v})"), Ty::Bool)) }
+                    "add" => { count(self, 1)?; let v = self.expr_as(args[0], &item)?; Ok((format!("{o}.add({v})"), t)) }
+                    "delete" => { count(self, 1)?; let v = self.expr_as(args[0], &item)?; Ok((format!("{o}.delete(&{v})"), Ty::Bool)) }
+                    "clear" => { count(self, 0)?; Ok((format!("{o}.clear()"), Ty::Void)) }
+                    "values" | "keys" => { count(self, 0)?; Ok((format!("{o}.to_list()"), Ty::Iter(std::rc::Rc::new(item)))) }
+                    "forEach" => {
+                        count(self, 1)?;
+                        let (f, _) = self.callback(args[0], &[item.clone(), item], Some(&Ty::Void))?;
+                        Ok((format!("{{ let a = {o}; let mut f = {f}; let mut at = -1f64; {} {{ let x = a.key_at(at); f({st}, x.clone(), x); }} }}", walk("each", "a")), Ty::Void))
+                    }
+                    _ => self.fail_hint(m.property.span, format!(".{name}() on a Set is not supported yet"), "Available: has, add, delete, clear, values, keys, forEach and size"),
+                }
+            }
+            (Ty::Map(k, v), _) => {
+                let (k, v) = ((**k).clone(), (**v).clone());
+                match name {
+                    "has" => { count(self, 1)?; let key = self.expr_as(args[0], &k)?; Ok((format!("{o}.has(&{key})"), Ty::Bool)) }
+                    "get" => { count(self, 1)?; let key = self.expr_as(args[0], &k)?; Ok(self.maybe_item(format!("{o}.get(&{key})"), &v)) }
+                    "set" => { count(self, 2)?; let key = self.expr_as(args[0], &k)?; let val = self.expr_as(args[1], &v)?; Ok((format!("{o}.set({key}, {val})"), t)) }
+                    "delete" => { count(self, 1)?; let key = self.expr_as(args[0], &k)?; Ok((format!("{o}.delete(&{key})"), Ty::Bool)) }
+                    "clear" => { count(self, 0)?; Ok((format!("{o}.clear()"), Ty::Void)) }
+                    "keys" => { count(self, 0)?; Ok((format!("{o}.keys_list()"), Ty::Iter(std::rc::Rc::new(k)))) }
+                    "values" => { count(self, 0)?; Ok((format!("{o}.values_list()"), Ty::Iter(std::rc::Rc::new(v)))) }
+                    "forEach" => {
+                        count(self, 1)?;
+                        let (f, _) = self.callback(args[0], &[v, k], Some(&Ty::Void))?;
+                        Ok((format!("{{ let a = {o}; let mut f = {f}; let mut at = -1f64; {} {{ f({st}, a.value_at(at), a.key_at(at)); }} }}", walk("each", "a")), Ty::Void))
+                    }
+                    _ => self.fail_hint(m.property.span, format!(".{name}() on a Map is not supported yet"), "Available: get, set, has, delete, clear, keys, values, forEach and size"),
+                }
             }
             (Ty::Array(item), _) => {
                 let item = (**item).clone();
@@ -1063,9 +1113,19 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// `Array.from({ length: n }, (_, i) => ...)`
+    /// `Array.from({ length: n }, (_, i) => ...)` and `Array.from(iterable)`
     fn array_from(&mut self, span: Span, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
-        let usage = "Write Array.from({ length: 10 }, (_, i) => ...)";
+        if let [arg] = args {
+            let (c, t) = self.expr(arg, None)?;
+            return match t {
+                Ty::Set(item) => Ok((format!("{c}.to_list()"), Ty::array((*item).clone()))),
+                Ty::Iter(item) => Ok((c, Ty::array((*item).clone()))),
+                Ty::Array(item) => Ok((format!("Rc::new({c}.to_vec())"), Ty::array((*item).clone()))),
+                Ty::Str => Ok((format!("chars(&{c})"), Ty::array(Ty::Str))),
+                _ => self.fail_hint(arg.span(), format!("Array.from cannot use {}", self.show(&t)), "Pass a Set, Map.keys()/values(), list, string, or { length: n } with a function"),
+            };
+        }
+        let usage = "Write Array.from({ length: 10 }, (_, i) => ...) or Array.from(set)";
         let [Expression::ObjectExpression(o), f] = args else { return self.fail(span, usage) };
         let [ObjectPropertyKind::ObjectProperty(p)] = &o.properties[..] else { return self.fail(span, usage) };
         if key_name(&p.key).as_deref() != Some("length") {
@@ -1142,6 +1202,30 @@ impl<'a> Compiler<'a> {
             }
             "assign" => self.fail_hint(span, "Object.assign is not supported", "Use { ...a, ...b } instead"),
             _ => self.fail_hint(span, format!("There is no Object.{name} yet"), "Available: Object.keys and Object.values"),
+        }
+    }
+
+    /// `JSON.stringify(value)`
+    fn json_static(&mut self, span: Span, name: &str, args: &[&'a Expression<'a>], want: Option<&Ty>) -> R<(String, Ty)> {
+        match name {
+            "stringify" => {
+                let [arg] = args else { return self.fail_hint(span, format!("JSON.stringify expects 1 value, but got {}", args.len()), "Write JSON.stringify(value)") };
+                let (c, t) = self.expr(arg, None)?;
+                match &t {
+                    Ty::EmptyArray => Ok((literal("[]"), Ty::Str)),
+                    Ty::Nil(Nil::Null) => Ok((literal("null"), Ty::Str)),
+                    _ => {
+                        self.portable(&t, true, arg.span())?;
+                        Ok((format!("native::to_json(&{c})"), Ty::Str))
+                    }
+                }
+            }
+            // It throws for text that is wrong, and only errors of `await` can be caught.
+            "parse" => {
+                let t = want.filter(|t| !t.is_vague()).map_or("MyType".into(), |t| self.show(t));
+                self.fail_hint(span, "JSON.parse is not supported, because nothing could catch the error it throws for text that is wrong", format!("Import {{ parseJson }} from \"recur\" and use parseJson<{t}>(text), which is null for such text"))
+            }
+            _ => self.fail_hint(span, format!("There is no JSON.{name} yet"), "Available: JSON.stringify, and parseJson from \"recur\""),
         }
     }
 
@@ -1240,6 +1324,11 @@ impl<'a> Compiler<'a> {
                 ArrayExpressionElement::SpreadElement(s) => {
                     let w = item.clone().map(Ty::array);
                     let (c, t) = self.expr(&s.argument, w.as_ref())?;
+                    let (c, t) = match t {
+                        Ty::Set(el) => (format!("{c}.to_list()"), Ty::Array(el)),
+                        Ty::Iter(el) => (c, Ty::Array(el)),
+                        other => (c, other),
+                    };
                     let c = match (&w, &t) {
                         (Some(w), _) => self.coerce(c, &t, w, s.span)?,
                         (None, Ty::Array(t)) => {

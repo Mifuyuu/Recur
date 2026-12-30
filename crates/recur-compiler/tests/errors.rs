@@ -166,6 +166,14 @@ fn components_and_files() {
         error(&keys(made), "", 9, "list the fields of this one differently");
     }
     error("export default function App() {\n  const xs = Object.values({ a: 1, b: \"x\" });\n  return <p>{xs.length}</p>;\n}", "", 2, "same type");
+    error("export default function App() {\n  const x = JSON.parse(\"{}\");\n  return null;\n}", "", 2, "JSON.parse is not supported");
+    // Nothing in the finished program could catch its error, not even try.
+    error("export default function App() {\n  async function load() {\n    try {\n      const n = JSON.parse(\"x\") as number;\n      console.log(n);\n    } catch (e) {\n    }\n  }\n  return <button onClick={() => { load(); }}>a</button>;\n}", "", 4, "JSON.parse is not supported");
+    error("export default function App() {\n  const s = new Set([1]);\n  let n = 0;\n  for (const [i, v] of s.entries()) n += i + v;\n  return <p>{n}</p>;\n}", "", 4, "entries of a Set");
+    error("export default function App() {\n  const x = parseJson<number>(\"1\");\n  return null;\n}", "", 2, "parseJson is not imported");
+    error("export default function App() {\n  const s = new Set();\n  return null;\n}", "", 2, "what the Set holds");
+    error("export default function App() {\n  const s = new Set<{ a: number }>();\n  return null;\n}", "", 2, "Set values must be string, number or boolean");
+    error("export default function App() {\n  const m = new Map<{ a: number }, number>();\n  return null;\n}", "", 2, "Map keys must be string, number or boolean");
 }
 
 #[test]

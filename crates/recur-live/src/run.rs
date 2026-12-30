@@ -997,6 +997,7 @@ pub fn one(name: &str) -> Option<One> {
             if n >= 4294967296.0 { stop(format!("Array.from: length {n} is too large")) } else { Ok(V::Num(value::array_len(n) as f64)) }
         },
         "body" => |v| Ok(V::Str(native::body(&v).into())),
+        "to_json" => |v| Ok(V::Str(native::to_json(&v))),
         "as_ptr" => |v| Ok(V::Num(Rc::as_ptr(&list(v)?) as *const () as usize as f64)),
         "Some" => |v| Ok(V::some(v)),
         _ => return None,
@@ -1053,6 +1054,11 @@ pub fn many(name: &str) -> Option<Many> {
 pub fn method(name: &str) -> Option<One> {
     Some(match name {
         "len" => |v| Ok(V::Num(list(v)?.len() as f64)),
+        "size" => |v| match v { V::Set(s) => Ok(V::Num(s.size())), V::Map(m) => Ok(V::Num(m.size())), v => wrong("a set or map", &v) },
+        "clear" => |v| match v { V::Set(s) => { s.clear(); Ok(V::Nothing) } V::Map(m) => { m.clear(); Ok(V::Nothing) } v => wrong("a set or map", &v) },
+        "to_list" => |v| match v { V::Set(s) => Ok(V::List(s.to_list())), v => wrong("a set", &v) },
+        "keys_list" => |v| match v { V::Map(m) => Ok(V::List(m.keys_list())), v => wrong("a map", &v) },
+        "values_list" => |v| match v { V::Map(m) => Ok(V::List(m.values_list())), v => wrong("a map", &v) },
         "to_uppercase" => |v| Ok(V::Str(text(v)?.to_uppercase().into())),
         "to_lowercase" => |v| Ok(V::Str(text(v)?.to_lowercase().into())),
         "trim" => |v| Ok(V::Str(text(v)?.trim().to_string().into())),
@@ -1078,7 +1084,16 @@ pub fn method_two(name: &str) -> Option<Pair> {
         "contains" => |a, b| Ok(V::Bool(text(a)?.contains(&*text(b)?))),
         "starts_with" => |a, b| Ok(V::Bool(text(a)?.starts_with(&*text(b)?))),
         "ends_with" => |a, b| Ok(V::Bool(text(a)?.ends_with(&*text(b)?))),
-        "get" => |a, b| Ok(list(a)?.get(num(b)? as usize).cloned().map_or(V::Maybe(None), V::some)),
+        "has" => |a, b| match a { V::Set(s) => Ok(V::Bool(s.has(&b))), V::Map(m) => Ok(V::Bool(m.has(&b))), a => wrong("a set or map", &a) },
+        "add" => |a, b| match a { V::Set(s) => Ok(V::Set(s.add(b))), a => wrong("a set", &a) },
+        "delete" => |a, b| match a { V::Set(s) => Ok(V::Bool(s.delete(&b))), V::Map(m) => Ok(V::Bool(m.delete(&b))), a => wrong("a set or map", &a) },
+        "after" => |a, b| match a { V::Set(s) => Ok(V::Num(s.after(num(b)?))), V::Map(m) => Ok(V::Num(m.after(num(b)?))), a => wrong("a set or map", &a) },
+        "key_at" => |a, b| match a { V::Set(s) => Ok(s.key_at(num(b)?)), V::Map(m) => Ok(m.key_at(num(b)?)), a => wrong("a set or map", &a) },
+        "value_at" => |a, b| match a { V::Map(m) => Ok(m.value_at(num(b)?)), a => wrong("a map", &a) },
+        "get" => |a, b| match a {
+            V::Map(m) => Ok(option(m.get(&b))),
+            a => Ok(list(a)?.get(num(b)? as usize).cloned().map_or(V::Maybe(None), V::some)),
+        },
         _ => return None,
     })
 }
@@ -1106,4 +1121,30 @@ pub fn new_node(_: V) -> Done {
 }
 pub fn new_ref(v: V) -> Done {
     Ok(V::Ref(Ref::new(v)))
+}
+pub fn new_set(_: V) -> Done {
+    Ok(V::Set(recur_runtime::JsSet::new()))
+}
+pub fn set_from_list(v: V) -> Done {
+    Ok(V::Set(recur_runtime::JsSet::from_list(&list(v)?)))
+}
+pub fn set_from_set(v: V) -> Done {
+    match v { V::Set(s) => Ok(V::Set(recur_runtime::JsSet::from_set(&s))), v => wrong("a set", &v) }
+}
+pub fn new_map(_: V) -> Done {
+    Ok(V::Map(recur_runtime::JsMap::new()))
+}
+pub fn map_from_map(v: V) -> Done {
+    match v { V::Map(m) => Ok(V::Map(recur_runtime::JsMap::from_map(&m))), v => wrong("a map", &v) }
+}
+pub fn map_set(a: Vec<V>) -> Done {
+    let [m, k, v]: [V; 3] = a.try_into().map_err(|_| Out::Stop("recur dev: map.set expects 2 values".into()))?;
+    match m { V::Map(m) => Ok(V::Map(m.set(k, v))), m => wrong("a map", &m) }
+}
+pub fn try_parse_json(n: V, s: V) -> Done {
+    let (n, s) = (num(n)? as usize, text(s)?);
+    Ok(match crate::value::parse(&s, n).ok().and_then(|b| b.downcast::<crate::value::Raw>().ok()) {
+        Some(r) => V::some(r.value()),
+        None => V::Maybe(None),
+    })
 }
