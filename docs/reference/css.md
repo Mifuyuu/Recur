@@ -4,8 +4,10 @@ If you write something that is not supported, the compiler reports an error with
 
 - Selectors: tags, `.class`, `*`, space (descendant), `>` (child), `+` (next sibling), `~` (following sibling), comma
 - `input[type="checkbox"]`, `input[type="radio"]` and `input[type="range"]`. Other `[attribute]` selectors are not supported yet
-- States and structural pseudo-classes: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
-- Variables in `:root` and scoped to any selector, with `var(--x)` and fallbacks
+- States and structural pseudo-classes: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`, `:is()`, `:where()`
+- Rules inside rules, which start with `&`: `&:hover { ... }`, `& > p { ... }`. `@media` and `@supports` can be inside a rule too
+- `@layer`, also one inside another, and `@supports`
+- Variables in `:root` (or `:host`) and scoped to any selector, with `var(--x)` and fallbacks. `@property` gives a variable its first value, and `inherits: false` keeps it from the children
 - `@font-face` with `.ttf` or `.otf` files
 - Colors: hex, named colors, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`, `lab()`, and `color-mix()`
 - Units and math: `px`, `%`, `rem`, `vw`, `vh`, and `calc()` with `+`, `-`, `*`, `/`, parentheses, `infinity`, `pi`, and `e`
@@ -20,7 +22,7 @@ If you write something that is not supported, the compiler reports an error with
 | Moving | `transform`, only `translate`, `translateX`, `translateY`, `scale`, and `rotate` on `<svg>` |
 | Smooth changes | `transition*` for colors, sizes, distances, corners, shadows, `opacity` and `transform`, with `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | Animation | `animation` and its parts: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| Size | `width`, `height`, `inline-size`, `block-size`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
+| Size | `width`, `height`, `inline-size`, `block-size`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing`. `width` and `height` can be `fit-content` |
 | Spacing | `margin*` (including `-inline*` and `-block*`), `padding*` (including `-inline*` and `-block*`) |
 | Border | `border*` (solid, dashed, dotted, none, including `-inline*` and `-block*`), `border-radius`, `outline*` |
 | Color | `color`, `background`, `background-color`, `background-image` (one color or a gradient), `accent-color` |
@@ -71,6 +73,7 @@ A variable in `@keyframes` always has its value from `:root`. The compiler warns
 - The direction is an angle, or `to right`, `to bottom right` and so on. Color positions are in `%` or `px` (angles or `%` for `conic-gradient`).
 - `radial-gradient` accepts `circle`, `ellipse`, `closest-side` and so on, your own size, and `at x y`.
 - `conic-gradient` accepts `from <angle>` and `at x y`.
+- `in oklab` after the direction mixes the colors as people see them: `linear-gradient(to right in oklab, #0ea5e9, #ec4899)`. Colors too strong for sRGB are cut to it first, so near them the mix can differ a little from browsers.
 - **Not yet:** `in oklch`, midpoints without a color, gradients in text and gradients in borders.
 
 ## Adapting to the window size
@@ -81,10 +84,16 @@ A variable in `@keyframes` always has its value from `:root`. The compiler warns
 @media (400px <= width < 900px) { ... }
 ```
 
-- Conditions: `width`, `height` (with `min-` and `max-`, and with `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`
+- Conditions: `width`, `height` (with `min-` and `max-`, and with `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`, `hover`, `pointer`, `any-hover`, `any-pointer`. A program always has a mouse, so `(hover: hover)` and `(pointer: fine)` always hold
 - You can change variables in `:root` or on any selector (such as `.dark { --bg: #111; }`), including inside `@media`.
-- A variable can be made of others, as in browsers. A declaration whose variable has no value here and no fallback is skipped, so write a fallback: `var(--x, red)`. One declaration can combine at most 64 different sets of values.
+- A variable can be made of others, as in browsers. A declaration whose variable has no value here and no fallback is skipped, so write a fallback: `var(--x, red)`. If the variables of one declaration can have more than about 2,000 different values together, the compiler reports an error.
 - Combine conditions with `and` and commas. `@media` can be nested, and the units are `px`, `rem` and `em`.
-- **Not yet:** `not`, `or`, `print`, `hover`, `prefers-contrast`, and `@container`.
+- **Not yet:** `not`, `or`, `print`, `prefers-contrast`, and `@container`.
 
 The default styles of each tag (such as the margin of `h1`) follow browsers.
+
+## CSS that is not used
+
+Rules for classes that no element has are left out of the program, but only when the source says what every `className` can be. Otherwise all of them stay. More about it in [Tailwind CSS](../guide/tailwind.md#css-that-is-not-used).
+
+A mistake in a rule that is left out is only a warning.

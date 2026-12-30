@@ -17,13 +17,9 @@ Today there is no plugin system. An app can only use its own files, `recur`, `re
 
 ## Tailwind CSS
 
-Tailwind writes plain CSS, so an app could use it. Its version 4 output does not pass yet, because Recur does not know some of the CSS in it.
+How to use it is in [the guide](docs/guide/tailwind.md), with the classes that do not work yet.
 
-- [ ] **1. The CSS that is missing:** `@layer`, `@property`, `oklch()`, `padding-inline` and the like, `@media (hover)`. Then try the output of a real app again, because more may turn up.
-  - เพิ่ม CSS ที่ Tailwind ใช้แต่ Recur ยังไม่รู้จัก
-- [ ] **2. Leave out CSS that no app code uses,** so that programs stay small. This also helps `recur/ui`.
-  - ตัด CSS ที่ไม่ได้ใช้ออกตอน build
-- [ ] **3. A guide** that shows how to set it up, alone and together with `recur/ui`.
-  - หน้าสอนตั้งค่า
+- [ ] **The most used of those classes:** `translate-*`, `scale-*` and `rotate-*`, `before:` and `after:`, `line-clamp-*`, `tabular-nums`, `sr-only`, `data-*:`.
+  - เพิ่ม class ของ Tailwind ที่คนใช้บ่อยแต่ยังใช้ไม่ได้
 
 Not planned: using shadcn/ui as it is. It needs npm packages made for browsers, such as Radix. `recur/ui` keeps names close to it instead, so that people find their way.

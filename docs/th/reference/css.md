@@ -4,8 +4,10 @@
 
 - selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), `+` (พี่น้องถัดไปทันที), `~` (พี่น้องที่ตามมา), จุลภาค
 - `input[type="checkbox"]`, `input[type="radio"]` และ `input[type="range"]` ส่วน `[attribute]` แบบอื่นยังไม่รองรับ
-- สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
-- ตัวแปรใน `:root` และกำหนดขอบเขตบน selector ใดก็ได้ พร้อม `var(--x)` และค่าสำรอง
+- สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`, `:is()`, `:where()`
+- กฎซ้อนในกฎ ขึ้นต้นด้วย `&`: `&:hover { ... }`, `& > p { ... }` และใส่ `@media` กับ `@supports` ในกฎได้ด้วย
+- `@layer` รวมถึงแบบซ้อนกัน และ `@supports`
+- ตัวแปรใน `:root` (หรือ `:host`) และกำหนดขอบเขตบน selector ใดก็ได้ พร้อม `var(--x)` และค่าสำรอง `@property` บอกค่าเริ่มต้นของตัวแปร และ `inherits: false` ทำให้ลูกไม่ได้รับค่านั้นต่อ
 - `@font-face` กับไฟล์ `.ttf` หรือ `.otf`
 - สี: hex, ชื่อสี, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`, `lab()` และ `color-mix()`
 - หน่วยและการคำนวณ: `px`, `%`, `rem`, `vw`, `vh` และ `calc()` ด้วย `+`, `-`, `*`, `/`, วงเล็บ, `infinity`, `pi` และ `e`
@@ -20,7 +22,7 @@
 | ขยับ | `transform` เฉพาะ `translate`, `translateX`, `translateY`, `scale` และ `rotate` กับ `<svg>` |
 | เปลี่ยนอย่างนุ่มนวล | `transition*` กับสี ขนาด ระยะ มุม เงา `opacity` และ `transform` จังหวะ `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | ภาพเคลื่อนไหว | `animation` และแบบแยก: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| ขนาด | `width`, `height`, `inline-size`, `block-size`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
+| ขนาด | `width`, `height`, `inline-size`, `block-size`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` โดย `width` และ `height` เป็น `fit-content` ได้ |
 | ระยะห่าง | `margin*` (รวม `-inline*` และ `-block*`), `padding*` (รวม `-inline*` และ `-block*`) |
 | ขอบ | `border*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี รวม `-inline*` และ `-block*`), `border-radius`, `outline*` |
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
@@ -71,6 +73,7 @@ svg.busy { animation: spin 800ms linear infinite; }
 - ทิศทางเป็นมุมหรือ `to right`, `to bottom right` และบอกตำแหน่งสีเป็น `%` หรือ `px` (หรือมุม / `%` สำหรับ `conic-gradient`)
 - `radial-gradient` ใช้ `circle`, `ellipse`, `closest-side` ฯลฯ ขนาดเอง และ `at x y`
 - `conic-gradient` ใช้ `from <angle>` และ `at x y`
+- ใส่ `in oklab` หลังทิศทาง สีจะผสมกันแบบที่ตาคนเห็น: `linear-gradient(to right in oklab, #0ea5e9, #ec4899)` สีที่จัดเกิน sRGB จะถูกตัดให้อยู่ใน sRGB ก่อน ใกล้สีนั้นจึงอาจต่างจากเบราว์เซอร์เล็กน้อย
 - **ยังไม่ได้:** `in oklch`, จุดกึ่งกลางที่ไม่มีสี, ไล่สีในตัวอักษร และไล่สีในเส้นขอบ
 
 ## ปรับตามขนาดหน้าต่าง
@@ -81,10 +84,16 @@ svg.busy { animation: spin 800ms linear infinite; }
 @media (400px <= width < 900px) { ... }
 ```
 
-- เงื่อนไข: `width`, `height` (รวม `min-` กับ `max-` และเครื่องหมาย `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`
+- เงื่อนไข: `width`, `height` (รวม `min-` กับ `max-` และเครื่องหมาย `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`, `hover`, `pointer`, `any-hover`, `any-pointer` โปรแกรมมีเมาส์เสมอ `(hover: hover)` และ `(pointer: fine)` จึงเป็นจริงเสมอ
 - เปลี่ยนตัวแปรใน `:root` หรือบน selector ใดก็ได้ (เช่น `.dark { --bg: #111; }`) รวมถึงข้างใน `@media` ได้
-- ตัวแปรอ้างตัวแปรอื่นได้เหมือนในเบราว์เซอร์ ถ้าตัวแปรไม่มีค่าตรงนั้นและไม่มีค่าสำรอง บรรทัดนั้นจะถูกข้าม จึงควรใส่ค่าสำรอง: `var(--x, red)` บรรทัดหนึ่งผสมชุดค่าที่ต่างกันได้ไม่เกิน 64 ชุด
+- ตัวแปรอ้างตัวแปรอื่นได้เหมือนในเบราว์เซอร์ ถ้าตัวแปรไม่มีค่าตรงนั้นและไม่มีค่าสำรอง บรรทัดนั้นจะถูกข้าม จึงควรใส่ค่าสำรอง: `var(--x, red)` ถ้าตัวแปรในบรรทัดเดียวรวมกันแล้วเป็นค่าต่างกันได้เกินราว 2,000 แบบ ตัวแปลจะแจ้ง error
 - รวมด้วย `and` และจุลภาค ซ้อน `@media` ในกันได้ หน่วย `px`, `rem` และ `em`
-- **ยังไม่ได้:** `not`, `or`, `print`, `hover`, `prefers-contrast` และ `@container`
+- **ยังไม่ได้:** `not`, `or`, `print`, `prefers-contrast` และ `@container`
 
 ค่าเริ่มต้นของแต่ละแท็ก (เช่น margin ของ `h1`) ตั้งตามเบราว์เซอร์
+
+## CSS ที่ไม่ได้ใช้
+
+กฎของ class ที่ไม่มี element ไหนใช้จะไม่อยู่ในโปรแกรม แต่ตัดเฉพาะเมื่อโค้ดบอกได้ว่า `className` ทุกตัวเป็นอะไรได้บ้าง ถ้าบอกไม่ได้ กฎทั้งหมดจะอยู่ครบ อ่านต่อใน [Tailwind CSS](../guide/tailwind.md#css-ที่ไม่ได้ใช้)
+
+ข้อผิดพลาดในกฎที่ถูกตัดออกเป็นแค่คำเตือน
