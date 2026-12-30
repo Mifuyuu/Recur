@@ -141,8 +141,8 @@ fn a_chosen_picture_can_be_kept() {
     std::fs::write(&p, file("turned.jpg")).unwrap();
     let q = p.clone();
     s.engine().set_chooser(Box::new(move |ask| {
-        assert!(!ask.save && ask.types.contains(&".webp"));
-        Some(q.clone())
+        assert!(ask.mode == recur_native::Mode::Open && ask.types.contains(&".webp"));
+        vec![q.clone()]
     }));
     s.click("open");
     ready(&mut s);
@@ -265,7 +265,7 @@ fn a_chosen_file_is_the_one_that_was_chosen() {
     for (name, want) in [("a.gif", "not_image"), ("cut", "not_image")] {
         std::fs::write(&p, if name == "cut" { file("a.png")[..20].to_vec() } else { file(name) }).unwrap();
         let q = p.clone();
-        s.engine().set_chooser(Box::new(move |_| Some(q.clone())));
+        s.engine().set_chooser(Box::new(move |_| vec![q.clone()]));
         s.click("clear");
         s.click("open");
         ready(&mut s);
@@ -287,7 +287,7 @@ fn a_chosen_file_is_the_one_that_was_chosen() {
         assert!(log(&s).ends_with("not_image: This image cannot be opened. Only JPEG, PNG and WebP images work;"), "{}", log(&s));
     }
     // Closing the window for choosing is told apart.
-    s.engine().set_chooser(Box::new(|_| None));
+    s.engine().set_chooser(Box::new(|_| vec![]));
     s.click("clear");
     s.click("open");
     ready(&mut s);

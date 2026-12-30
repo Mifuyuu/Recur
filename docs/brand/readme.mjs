@@ -52,13 +52,13 @@ function performance(th) {
   return picture(960, end + 50, label, ".bar{transform-box:fill-box;transform-origin:0 0;animation:grow .9s cubic-bezier(.2,.8,.2,1) backwards}@keyframes grow{from{transform:scaleX(0)}}", b);
 }
 
-// How high a platform stands says how sure it is. 0 is not there yet.
+// How high a platform stands says how sure it is.
 const PLATFORMS = [
   ["Windows 11 24H2", "Windows 11 24H2", 34, "Tested on a real computer", "ทดสอบบนเครื่องจริง", "win"],
   ["Windows 10, other 11", "Windows 10 และ 11 รุ่นอื่น", 10, "Expected to work, not tested", "น่าจะใช้ได้ ยังไม่ได้ทดสอบ", "win"],
   ["Ubuntu 24.04", "Ubuntu 24.04", 34, "Tested on a virtual display", "ทดสอบบนจอจำลอง", "linux"],
   ["Other Linux", "Linux อื่น ๆ", 10, "Expected to work, not tested", "น่าจะใช้ได้ ยังไม่ได้ทดสอบ", "linux"],
-  ["macOS", "macOS", 0, "Not supported yet", "ยังไม่รองรับ", ""],
+  ["macOS", "macOS", 10, "Not tested by hand", "ยังไม่ได้ลองด้วยมือ", "mac"],
 ];
 const flat = (x, y, inner) => `<g transform="translate(${x} ${y}) matrix(.866 -.5 .866 .5 0 0)">${inner}</g>`;
 const square = (s, more) => `<rect x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" rx="${s * 0.14}" ${more}/>`;
@@ -66,6 +66,7 @@ const square = (s, more) => `<rect x="${-s / 2}" y="${-s / 2}" width="${s}" heig
 const slab = (x, y, s, high, edge) => Array.from({ length: high }, (_, i) => flat(x, y - i, square(s, 'fill="url(#side)"'))).join("") + flat(x, y - high, square(s, `fill="#0d1530" stroke="${edge}" stroke-width="1.5"`));
 // Turned to whoever looks at them, like the logo.
 const MARKS = {
+  mac: '<path d="M-5-5V-9a4 4 0 1 0-4 4H9a4 4 0 1 0-4-4V9a4 4 0 1 0 4-4H-9a4 4 0 1 0 4 4z" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
   win: '<path d="M-17-12h34v24h-34zM-17-4.500h34" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
   linux: '<path d="M-15-9l9 9-9 9M0 10h15" fill="none" stroke="#9db5ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
 };
@@ -78,13 +79,13 @@ function platforms(th) {
   b += `<ellipse cx="${cx}" cy="${cy}" rx="330" ry="130" fill="url(#glow)"/>`;
   PLATFORMS.forEach(([, , high], i) => {
     const way = `M${cx} ${cy}V236H${at(i)}V${floor}`.replace(`H${cx}`, "");
-    b += `<path d="${way}" fill="none" stroke="#5d82f5" stroke-width="1.5" opacity="${high ? 0.55 : 0.4}" ${high ? "" : 'stroke-dasharray="4 6"'}/>`;
+    b += `<path d="${way}" fill="none" stroke="#5d82f5" stroke-width="1.5" opacity=".55"/>`;
     if (high > 20) b += `<path class="pulse" style="animation-delay:${i * -0.7}s" d="${way}" pathLength="100" fill="none" stroke="#dbe4ff" stroke-width="2.5" stroke-linecap="round"/>`;
   });
   b += slab(cx, cy, 128, 30, "#7d9dff") + `<g transform="translate(${cx} ${cy - 30}) scale(.8 .46) translate(-50 -50)"><path d="${LEG}" fill="#fff"/><path d="${ECHO}" fill="#4d79ff"/></g>`;
   PLATFORMS.forEach(([en, thai, high, now, nowThai, mark], i) => {
     const x = at(i);
-    b += high ? slab(x, floor, 84, high, high > 20 ? "#7d9dff" : "#4a63b8") + `<g transform="translate(${x} ${floor - high}) scale(1 .64)">${MARKS[mark]}</g>` : flat(x, floor, square(84, 'fill="#0a1022" stroke="#6478ba" stroke-width="1.5" stroke-dasharray="5 5"'));
+    b += slab(x, floor, 84, high, high > 20 ? "#7d9dff" : "#4a63b8") + `<g transform="translate(${x} ${floor - high}) scale(1 .64)">${MARKS[mark]}</g>`;
     b += text(x, floor + 74, 15, "#f2f5ff", t(en, thai), 'text-anchor="middle" font-weight="600"') + text(x, floor + 96, 12.5, high > 20 ? "#9db5ff" : "#9aa8cc", t(now, nowThai), 'text-anchor="middle"');
   });
   return picture(960, floor + 124, PLATFORMS.map((p) => `${t(p[0], p[1])}: ${t(p[3], p[4])}`).join(". "), ".pulse{stroke-dasharray:7 93;animation:run 3.2s linear infinite}@keyframes run{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.pulse{display:none}}", b);

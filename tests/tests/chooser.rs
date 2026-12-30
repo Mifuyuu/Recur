@@ -1,5 +1,5 @@
 //! Files that people choose themselves, from the side of an app.
-use recur_native::Ask;
+use recur_native::{Ask, Mode};
 use recur_runtime::Session;
 use recur_tests::{chooser, folder, native, open};
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ fn answer(s: &mut Session, p: Option<PathBuf>) -> Arc<Mutex<Vec<Ask>>> {
     let a = asked.clone();
     s.engine().set_chooser(Box::new(move |ask| {
         a.lock().unwrap().push(ask.clone());
-        p.clone()
+        p.iter().cloned().collect()
     }));
     asked
 }
@@ -42,7 +42,7 @@ fn open_change_and_save() {
     assert!(after(&mut s, "save").starts_with("no_file"));
     let asked = answer(&mut s, Some(p.clone()));
     assert_eq!(after(&mut s, "open"), "opened บันทึก.txt");
-    assert_eq!(asked.lock().unwrap()[0], Ask { save: false, name: String::new(), types: vec![".txt", ".md"], owner: 0 });
+    assert_eq!(asked.lock().unwrap()[0], Ask { mode: Mode::Open, name: String::new(), types: vec![".txt", ".md"], owner: 0 });
     // Windows' line ends are not the app's business, but they stay in the file.
     assert_eq!(s.value_of("text"), "บรรทัดแรก\nสอง\n");
     assert_eq!(after(&mut s, "save"), "saved บันทึก.txt");
@@ -68,7 +68,7 @@ fn save_somewhere_new() {
     let asked = answer(&mut s, Some(d.join("a.txt")));
     assert_eq!(after(&mut s, "save as"), "saved as a.txt");
     let a = asked.lock().unwrap()[0].clone();
-    assert_eq!((a.save, &*a.name), (true, "new note.txt"));
+    assert_eq!((a.mode, &*a.name), (Mode::Save, "new note.txt"));
     assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "hello");
     put(&mut s, "hello again");
     assert_eq!(after(&mut s, "save"), "saved a.txt");
@@ -110,7 +110,7 @@ fn one_window_at_a_time_and_cancel() {
     let wait = Mutex::new(wait);
     s.engine().set_chooser(Box::new(move |_| {
         let _ = wait.lock().unwrap().recv();
-        None
+        vec![]
     }));
     s.click("open");
     let id_text = |s: &mut Session| {
@@ -139,7 +139,7 @@ fn an_app_without_the_right_gets_nothing() {
     let asked = answer(&mut s, Some(d.join("a.txt")));
     let e = s.engine();
     e.choose(Ask::default(), String::new());
-    e.choose(Ask { save: true, name: "a.txt".into(), ..Default::default() }, "x".into());
+    e.choose(Ask { mode: Mode::Save, name: "a.txt".into(), ..Default::default() }, "x".into());
     e.save(1, "x".into(), true);
     let (notes, _) = e.poll(8);
     assert_eq!(notes.len(), 3);

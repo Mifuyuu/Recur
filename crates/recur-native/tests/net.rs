@@ -453,7 +453,7 @@ fn trusted() -> Option<Authority> {
         let c = p.self_signed(&k).unwrap();
         return Some(Authority(rcgen::Issuer::new(p, k), c));
     }
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "macos")) {
         return None;
     }
     let ca = authority("Recur test");
@@ -477,7 +477,7 @@ fn servers_have_to_prove_who_they_are() {
     let mut all: Vec<&str> = bad.iter().map(|b| b.1 .0.as_str()).collect();
     all.extend([right.as_str(), &plain]);
     let e = engine(&all);
-    let want = if cfg!(windows) && std::env::var_os("RECUR_TEST_CA").is_none() { "certificate" } else { "ok" };
+    let want = if cfg!(any(windows, target_os = "macos")) && std::env::var_os("RECUR_TEST_CA").is_none() { "certificate" } else { "ok" };
     assert_eq!(code(&e, get(&right)), want);
     for (what, (at, seen)) in &bad {
         let r = Request { headers: vec![("Authorization".into(), "secret".into())], ..get(at) };

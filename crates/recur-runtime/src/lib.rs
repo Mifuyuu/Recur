@@ -38,7 +38,7 @@ pub use dom::{Cx, Element, On};
 pub use images::ImageFile;
 pub use later::{Gate, Later, NodeRef, OnTrouble, Ref, Trouble, Turn, Wish};
 pub use menu::MenuItem;
-pub use native::{FileInfo, JobRef, LogPart, PickedFile};
+pub use native::{FileInfo, JobRef, LogPart, PickedFile, PickedFolder};
 pub use recur_native::Update;
 pub use store::{Dep, Dispatch, EffectFn, Event, Setter, Store, Task};
 pub use date::JsDate;

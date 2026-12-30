@@ -36,6 +36,7 @@ pub enum Ty {
     Task,
     /// A file that somebody chose.
     File,
+    Folder,
     /// What an `async` function gives back.
     Promise(Rc<Ty>),
     /// What `useRef` gives back: for a value, and for an element.
@@ -142,6 +143,7 @@ impl<'a> Compiler<'a> {
             Ty::Element => "Element".into(),
             Ty::Task => "JobRef".into(),
             Ty::File => "PickedFile".into(),
+            Ty::Folder => "PickedFolder".into(),
             Ty::Promise(t) => format!("Later<{}>", self.rust(t)),
             Ty::Ref(t) => format!("Ref<{}>", self.rust(t)),
             Ty::NodeRef | Ty::Spot => "NodeRef".into(),
@@ -177,6 +179,7 @@ impl<'a> Compiler<'a> {
             Ty::Element => "ReactNode".into(),
             Ty::Task => "Task".into(),
             Ty::File => "PickedFile".into(),
+            Ty::Folder => "PickedFolder".into(),
             Ty::Promise(t) => format!("Promise<{}>", self.show(t)),
             Ty::Ref(t) => format!("RefObject<{}>", self.show(t)),
             Ty::NodeRef => "RefObject<HTMLElement>".into(),
@@ -479,6 +482,10 @@ impl<'a> Compiler<'a> {
                     ("RefObject" | "MutableRefObject" | "React.RefObject" | "React.MutableRefObject", [t]) => {
                         if self.is_element(t) { Ok(Ty::NodeRef) } else { Ok(Ty::Ref(Rc::new(self.ty(t)?))) }
                     }
+                    ("Ref" | "React.Ref", [t]) => {
+                        let inner = if self.is_element(t) { Ty::NodeRef } else { Ty::Ref(Rc::new(self.ty(t)?)) };
+                        Ok(inner.opt(Nil::Both))
+                    }
                     _ => {
                         if let Some(i) = self.type_named(&name) {
                             return self.named_type(i, span);
@@ -488,6 +495,7 @@ impl<'a> Compiler<'a> {
                             "Date" => Ok(Ty::Date),
                             "Task" => Ok(Ty::Task),
                             "PickedFile" => Ok(Ty::File),
+                            "PickedFolder" => Ok(Ty::Folder),
                             "CommandError" | "Error" => Ok(self.error_type()),
                             "FileInfo" => Ok(self.info_type()),
                             "Reply" => Ok(self.reply_type()),
@@ -703,7 +711,7 @@ impl<'a> Compiler<'a> {
             Ty::Setter(_) => format!("Dep::setter({code})"),
             Ty::Dispatch(..) => format!("Dep::dispatch({code})"),
             Ty::Task => format!("Dep::num({code}.0 as f64)"),
-            Ty::File => format!("Dep::num({code}.number())"),
+            Ty::File | Ty::Folder => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.
             Ty::Ref(_) | Ty::NodeRef => "Dep::bool(true)".into(),
             Ty::Set(_) | Ty::Map(..) | Ty::Dict(_) | Ty::Date => format!("{code}.dep()"),

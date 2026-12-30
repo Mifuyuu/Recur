@@ -191,6 +191,8 @@ pub enum Run {
     Corner(bool, bool),
     /// From a point outwards: whether round, how far, and the point.
     Radial(bool, Reach, [Len; 2]),
+    /// Around a point clockwise: starting angle in degrees (0 is up), and the center point.
+    Conic(f32, [Len; 2]),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Reach { ClosestSide, FarthestSide, ClosestCorner, FarthestCorner, Size(Len, Len) }
@@ -320,6 +322,12 @@ pub enum Decl {
     PointerEvents(bool), UserSelect(Select), ScrollStays(bool),
     /// `app-region`: 0 none, 1 drag, 2 no-drag.
     Region(u8),
+    /// Flex/grid item ordering (`order`).
+    Order(i32),
+    /// Scoped CSS custom property assignment `(var_id, val_id)`.
+    SetVar(u16, u16),
+    /// Declaration resolved against scoped CSS custom properties `(var_ids, &[(val_ids, decls)])`.
+    VarDecl(&'static [u16], &'static [(&'static [u16], &'static [Decl])]),
     /// Margin in letters of its own size, and letters measured by those around; only the built-in rules use them.
     MarginEm(u8, f32), FontEm(f32),
     /// This box is ticked; only the built-in rules use it.
@@ -464,6 +472,10 @@ pub struct Computed {
     pub scroll_stays: bool,
     /// `app-region`: whether it moves the window.
     pub region: u8,
+    /// Flex/grid item ordering (`order`).
+    pub order: i32,
+    /// Scoped CSS custom properties inherited from ancestors (`None` when unused — zero heap cost).
+    pub vars: Option<std::rc::Rc<[(u16, u16)]>>,
     pub select: Select,
     /// Drawn on its own, after or before the plain content of the page.
     pub layer: bool,
@@ -479,7 +491,7 @@ impl Computed {
     }
     /// Whether children could look different under `o`.
     pub fn same_for_children(&self, o: &Computed) -> bool {
-        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.marker == o.marker && self.layout.display == o.layout.display
+        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.marker == o.marker && self.layout.display == o.layout.display && self.vars == o.vars
     }
     /// How far shadows and the ring around it reach out of the box.
     pub fn reach(&self) -> f32 {
@@ -1031,6 +1043,12 @@ impl Build<'_> {
             Decl::UserSelect(v) => self.c.select = v,
             Decl::ScrollStays(v) => self.c.scroll_stays = v,
             Decl::Region(v) => self.c.region = v,
+            Decl::Order(v) => self.c.order = v,
+            Decl::SetVar(..) => {}
+            Decl::VarDecl(..) => {
+                let vars = self.c.vars.clone();
+                d.chosen(|id| inherited(vars.as_deref().unwrap_or(&[]), id)).iter().for_each(|d| self.apply(*d));
+            }
             Decl::Ticked => {
                 self.ticked = true;
                 self.tick();
@@ -1066,6 +1084,36 @@ fn content(a: Align) -> AlignContent {
         Align::Center => AlignContent::CENTER, Align::Stretch => AlignContent::STRETCH,
         Align::SpaceBetween => AlignContent::SPACE_BETWEEN, Align::SpaceAround => AlignContent::SPACE_AROUND, Align::SpaceEvenly => AlignContent::SPACE_EVENLY,
         _ => AlignContent::NORMAL,
+    }
+}
+
+impl Decl {
+    /// The variable it sets, whichever value that will have.
+    fn sets_var(&self) -> Option<u16> {
+        match self {
+            Decl::SetVar(k, _) => Some(*k),
+            Decl::VarDecl(_, [(_, [Decl::SetVar(k, _)]), ..]) => Some(*k),
+            _ => None,
+        }
+    }
+    /// What it comes to with these values of the variables in it.
+    fn chosen(&self, value: impl Fn(u16) -> u16) -> &'static [Decl] {
+        let Decl::VarDecl(ids, table) = self else { return &[] };
+        let now: Vec<u16> = ids.iter().map(|id| value(*id)).collect();
+        table.iter().find(|t| *t.0 == now[..]).map_or(&[], |t| t.1)
+    }
+}
+
+/// The value of a variable around an element; 0 is the one from `:root`.
+fn inherited(vars: &[(u16, u16)], id: u16) -> u16 {
+    vars.binary_search_by_key(&id, |v| v.0).map_or(0, |i| vars[i].1)
+}
+/// The value of a variable on an element whose own rules set `sets`, in whatever order they do. The compiler refuses circles.
+fn variable(id: u16, sets: &[(u16, &Decl)], outer: &[(u16, u16)]) -> u16 {
+    match sets.iter().find(|s| s.0 == id) {
+        None => inherited(outer, id),
+        Some((_, Decl::SetVar(_, v))) => *v,
+        Some((_, d)) => match d.chosen(|id| variable(id, sets, outer)) { [Decl::SetVar(_, v)] => *v, _ => 0 },
     }
 }
 
@@ -1105,6 +1153,8 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             animations: Vec::new(),
             gradients: &[],
             region: 0,
+            order: 0,
+            vars: parent.and_then(|p| p.vars.clone()),
             hits: parent.map_or(true, |p| p.hits),
             scroll_stays: false,
             select: parent.map_or(Select::Auto, |p| p.select),
@@ -1123,7 +1173,32 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
         anim: Anims { names: &[], time: &[0.0], delay: &[0.0], ease: &[Ease::EASE], times: &[1.0], turn: &[0], fill: &[0], paused: &[false] },
     };
+    let mut stack: [&'static [Decl]; 16] = [&[]; 16];
+    let mut len = 0usize;
+    let mut extra: Vec<&'static [Decl]> = Vec::new();
+    let mut sets: Vec<(u16, &Decl)> = Vec::new();
     for list in decls {
+        for d in list {
+            if let Some(k) = d.sets_var() {
+                sets.retain(|s| s.0 != k);
+                sets.push((k, d));
+            }
+        }
+        if len < stack.len() {
+            stack[len] = list;
+            len += 1;
+        } else {
+            extra.push(list);
+        }
+    }
+    if !sets.is_empty() {
+        let old = b.c.vars.take();
+        let mut new: Vec<(u16, u16)> = old.as_deref().unwrap_or(&[]).iter().copied().filter(|v| sets.iter().all(|s| s.0 != v.0)).collect();
+        new.extend(sets.iter().map(|s| (s.0, variable(s.0, &sets, old.as_deref().unwrap_or(&[])))));
+        new.sort();
+        b.c.vars = Some(old.filter(|o| **o == new[..]).unwrap_or_else(|| new.into()));
+    }
+    for &list in stack[..len].iter().chain(&extra) {
         for d in list {
             b.apply(*d);
         }

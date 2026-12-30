@@ -242,10 +242,15 @@ impl<'a> Compiler<'a> {
                 let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, "x.clone()", "(i as f64)")? + &c.inside(&label, &f.body)?)))?;
                 return Ok(format!("    {{ let a = {}; '{label}: for (i, x) in a.iter().enumerate() {{\n{code}    }} }}\n", e.list));
             }
+            Statement::ForInStatement(f) => {
+                let e = self.each_in(f)?;
+                let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, "x.clone()", "(i as f64)")? + &c.inside(&label, &f.body)?)))?;
+                return Ok(format!("    {{ let a = {}; '{label}: for (i, x) in a.iter().enumerate() {{\n{code}    }} }}\n", e.list));
+            }
             Statement::WhileStatement(w) => (&w.body, Some(&w.test)),
             Statement::DoWhileStatement(w) => (&w.body, Some(&w.test)),
             Statement::ForStatement(f) => (&f.body, f.test.as_ref()),
-            _ => return self.fail_hint(Span::new(s.span().start, s.span().start + 3), "for...in is not supported yet", "Use for (const x of list) with a list, or write the names of the fields"),
+            _ => return self.fail(s.span(), "This kind of loop is not supported yet"),
         };
         self.scoped(|c| {
             let (mut start, mut next) = (String::new(), String::new());
@@ -411,6 +416,27 @@ impl<'a> Compiler<'a> {
             }
         };
         Ok(Each { list, walk, item, index_ty: Ty::Num, kind: v.kind, name, index })
+    }
+    pub fn each_in(&mut self, f: &'a ForInStatement<'a>) -> R<Each<'a>> {
+        let like = "Such as for (const key in item) { ... }";
+        let ForStatementLeft::VariableDeclaration(v) = &f.left else { return self.fail_hint(f.left.span(), "This must declare a new name", like) };
+        if v.kind == VariableDeclarationKind::Var {
+            return self.fail_hint(v.span, "This kind of for is not supported yet", like);
+        }
+        let id = &v.declarations[0].id;
+        if !matches!(id, BindingPattern::BindingIdentifier(_)) {
+            return self.fail_hint(id.span(), "for...in needs a single variable name", like);
+        }
+        let (code, t) = self.expr(&f.right, None)?;
+        let list = match &t {
+            Ty::Object(obj_id) => self.object_keys_code(code, *obj_id),
+            Ty::Opt(..) => return self.perhaps_nothing(f.right.span(), &t),
+            _ => {
+                let s = self.show(&t);
+                return self.fail_hint(f.right.span(), format!("for...in expects an object, but got {s}"), "Use for...of for lists, Sets, Maps and strings");
+            }
+        };
+        Ok(Each { list, walk: None, item: Ty::Str, index_ty: Ty::Num, kind: v.kind, name: Some(id), index: None })
     }
     pub fn each_names(&mut self, e: &Each<'a>, value: &str, index: &str) -> R<String> {
         let mut out = String::new();

@@ -18,7 +18,7 @@ As of December 26, 2026. This page keeps "tested" apart from "expected to work".
 | Ubuntu 24.04 x64 (X11) | **Tested** | The whole test suite passes, including real windows on a virtual display |
 | Other Linux distributions, x64 (X11) | Expected to work | Not tried |
 | Linux with Wayland | Expected to work through XWayland | No native support, and not tried |
-| macOS | Not supported | Not built yet |
+| macOS (Apple Silicon & Intel) | Expected to work | Native Cocoa window, CoreGraphics/Metal painter, `osascript` file dialogs, `~/Library/Application Support`, macOS system fonts, `Cmd`/`Option` editing shortcuts, and `macos-latest` CI job added. Interactive window, Thai IME and Retina rendering have not been tested by hand yet |
 
 ## Custom title bars, dark mode and async
 
@@ -27,6 +27,7 @@ As of December 26, 2026. This page keeps "tested" apart from "expected to work".
 | Ubuntu 24.04 x64 (X11 with Openbox) | **Tested** with a real mouse pointer on a virtual display | **Tested** only in the test suite. Reading the setting of a real desktop (`gsettings`) has not been tried | **Tested**, with the same results as Node.js |
 | Wine 9.0 | **Tested**, 18 of 18 checks, at 100% and 150%, and changing the scale while open | **Tested** reading the setting on opening, and following a change after coming back to the window. An immediate change while the window is in the background has not been tried | **Tested** with a test app |
 | Real Windows 11 24H2 | **Tested**. The checker passed 18 of 18 checks at 100% (one computer, one round), and a user ticked off all 8 checks by hand | **Tested**. The checker passed, and a user ticked off switching in Settings | **Tested** with the journal app (one computer) |
+| macOS | Expected to work (uses native `fullsize_content_view` + transparent title bar, keeping native resize and shadows). Not tried by hand | Expected to work (`NSAppearance` / live `ThemeChanged`). Not tried by hand | Does not depend on the system |
 | Wayland | Not tried | Not tried | Does not depend on the system |
 
 Wine cannot tell us about the Windows 11 layout menu, snapping, shadows and rounded corners, or dragging between screens. A user ticked off all of these on one real Windows computer. The check for dragging between screens said "if you have two screens", and we do not know the scale of either screen.
@@ -58,6 +59,7 @@ Wine is not Windows. It cannot tell us about SmartScreen, Smart App Control, ant
 | Other Windows 11 versions, and Windows 10, x64 | Expected to work, not tried | Expected to work, not tried |
 | Wine 9.0 | **Tested** with a simulated server, 11 of 11 checks, and picking an image in the file dialog works | **Tested**, 20 of 20 checks, including 11 kinds of forged and damaged files and being closed halfway 18 times |
 | Ubuntu 24.04 x64 | **Tested** with a simulated server | Not supported, you get `not_installed` (looking for a new version works) |
+| macOS | Expected to work (uses `osascript` for picking files) | Not supported, you get `not_installed` (looking for a new version works) |
 
 Wine cannot tell us whether the image helper's rights are really restricted. That check passed on real Windows. Computers with Smart App Control turned on have not been tried.
 
@@ -66,6 +68,7 @@ Wine cannot tell us whether the image helper's rights are really restricted. Tha
 | Computer you build on | Status |
 |---|---|
 | Linux x64, for Linux and Windows apps (`x86_64-pc-windows-gnu`) | **Tested** with Rust 1.100.1 |
+| macOS (ARM64 & x64), for macOS apps | Expected to work (needs Xcode Command Line Tools: `xcode-select --install`) |
 | Windows x64 with GNU Rust | Expected to work |
 | Windows x64 with MSVC Rust | **Tested** with Rust 1.101.0 on one Windows 11 24H2 computer: the app opens, its buttons work, it closes, and the installer can be created (but was not installed from) |
 
@@ -75,6 +78,7 @@ Wine cannot tell us whether the image helper's rights are really restricted. Tha
 |---|---|---|
 | Windows | WinHTTP, which comes with Windows, with the computer's certificates and proxy settings | **Tested** on real Windows 11 24H2, 9 of 9 checks with a simulated server, and it got data from the real Frankfurter website (v0.7 and v0.8, one computer, one round each) |
 | Linux | The `ureq` and `rustls` libraries inside the app, with the computer's certificates | **Tested** with a simulated server on the same computer |
+| macOS | `ureq` and `rustls` with Apple `Security.framework` certificates (env-var proxies) | Expected to work |
 
 On Linux it has never been tried with a real website, because the computer used for development could not reach one.
 
@@ -83,6 +87,7 @@ On Linux it has never been tried with a real website, because the computer used 
 | System | Status |
 |---|---|
 | Linux x64 (X11) | **Tested** with a real window on a virtual display |
+| macOS | Expected to work (`Cmd+Shift+R` or `Ctrl+Shift+R` restarts the app) |
 | Wine 9.0 | **Tested** with only `recur.exe`, without Rust |
 | Real Windows 11 24H2 | **Tested** with the checkers of v0.7 to v0.9, 4 of 4 checks (one computer, one round each), and a user edited files by hand and ticked it off |
 
@@ -91,6 +96,7 @@ On Linux it has never been tried with a real website, because the computer used 
 | System | How to run them | What they cover |
 |---|---|---|
 | Linux | `cargo test` and the scripts in `tests/` | Everything except what exists only on Windows |
+| macOS | `cargo test --workspace` (also runs on `macos-latest` in GitHub Actions) | Compiler, runtime, native files/network, live interpreter and CLI |
 | Wine | `tests/installer/wine.py` | The installer and the title bar, about 2 minutes |
 | Real Windows | Double-click `tests/windows/recur-check.exe` | Title bar and dark mode (18 checks), images (12), self-updating (20), network (9), live editing (4), installer (22), the memory and CPU of every app, and the CPU of the weather app in v0.8 and v0.9 in turns. About 5 minutes |
 

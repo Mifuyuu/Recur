@@ -183,14 +183,29 @@ impl Spool {
     fn again(&self) -> std::io::Result<File> {
         #[cfg(windows)]
         return File::open(&self.path);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
-            File::open(format!("/proc/self/fd/{}", self.f.as_raw_fd())).or_else(|_| {
-                let mut f = self.f.try_clone()?;
-                f.seek(SeekFrom::Start(0))?;
-                Ok(f)
-            })
+            if let Ok(f) = File::open(format!("/proc/self/fd/{}", self.f.as_raw_fd())) {
+                return Ok(f);
+            }
+        }
+        // Without /proc, whatever opens this file again shares the place to read from. Only a copy has its own.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            let (mut copy, mut b, mut at) = (Spool::new()?, vec![0; 1 << 16], 0);
+            loop {
+                match self.f.read_at(&mut b, at)? {
+                    0 => break,
+                    n => {
+                        copy.write(&b[..n])?;
+                        at += n as u64;
+                    }
+                }
+            }
+            copy.f.seek(SeekFrom::Start(0))?;
+            Ok(copy.f)
         }
     }
 }

@@ -99,15 +99,18 @@ fn check_target(target: &str, problems: &mut usize) {
         if command_on_path("x86_64-w64-mingw32-gcc") {
             ok("MinGW linker (x86_64-w64-mingw32-gcc) found");
         } else {
-            fail_check(
-                problems,
-                "MinGW linker x86_64-w64-mingw32-gcc not found (Ubuntu: sudo apt install gcc-mingw-w64-x86-64)",
-            );
+            let install = if cfg!(target_os = "macos") {
+                "brew install mingw-w64"
+            } else {
+                "sudo apt install gcc-mingw-w64-x86-64"
+            };
+            fail_check(problems, format!("MinGW linker x86_64-w64-mingw32-gcc not found ({install})"));
         }
     }
 }
 
-fn check_platform(_problems: &mut usize) {
+fn check_platform(problems: &mut usize) {
+    let _ = problems;
     #[cfg(target_os = "linux")]
     {
         if command_on_path("zenity") {
@@ -116,6 +119,19 @@ fn check_platform(_problems: &mut usize) {
             ok("File dialog helper: kdialog");
         } else {
             warn("Neither zenity nor kdialog found on PATH (needed if an app opens file dialogs on Linux)");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if command_on_path("osascript") {
+            ok("File dialog helper: osascript");
+        } else {
+            warn("osascript not found on PATH (needed if an app opens file dialogs on macOS)");
+        }
+        if command_on_path("cc") {
+            ok("C linker (cc / Xcode Command Line Tools) found");
+        } else {
+            fail_check(problems, "C linker (cc) not found. Install Xcode Command Line Tools with: xcode-select --install");
         }
     }
 }

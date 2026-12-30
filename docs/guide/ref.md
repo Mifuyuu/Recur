@@ -12,5 +12,6 @@ const round = useRef(0);
 
 - **Keeping a value:** with `useRef(0)`, changing `.current` does not redraw the screen. You can change it in buttons, in `useEffect` and in async functions, but not while the screen is being drawn.
 - **Pointing at a tag:** `useRef<HTMLElement>(null)` offers four things: `focus()`, `blur()`, `select()` and `scrollIntoView()`. Write `?.` as in React. If the tag is not on the page at that moment, nothing happens.
+- **Passing `ref` to a component:** accept `ref?: Ref<HTMLInputElement>` (or `RefObject<HTMLInputElement>`) as a regular prop — no `forwardRef` needed — and forward it to a tag with `ref={ref}`.
 - In a `VirtualList`, the ref of a row is empty while the row is scrolled out of view.
-- **Not yet:** reading sizes or values from a tag's ref, and passing `ref` to a component.
+- **Not yet:** reading sizes or values from a tag's ref.

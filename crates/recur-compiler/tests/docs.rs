@@ -1,4 +1,4 @@
-//! What the tutorial tells people to copy must work, page after page.
+//! What the tutorial and the pages about components tell people to copy must work.
 use recur_compiler::compile;
 use std::path::Path;
 
@@ -15,6 +15,28 @@ fn the_tutorial_compiles_after_every_page() {
 #[test]
 fn the_thai_tutorial_compiles_after_every_page() {
     follow("th/tutorial");
+}
+
+#[test]
+fn every_example_of_a_component_compiles() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    let dir = std::env::temp_dir().join(format!("recur-components-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let mut seen = 0;
+    for folder in ["components/examples", "th/components/examples"] {
+        for example in std::fs::read_dir(docs.join(folder)).unwrap() {
+            let example = example.unwrap().path();
+            std::fs::copy(&example, dir.join("src/App.tsx")).unwrap();
+            // As the page about it says.
+            let bar = if example.ends_with("window.tsx") { "custom" } else { "system" };
+            std::fs::write(dir.join("recur.json"), format!(r#"{{ "titleBar": "{bar}" }}"#)).unwrap();
+            let said = match compile(&dir) { Ok(o) => o.warnings, Err(f) => f.diags };
+            assert!(said.is_empty(), "{}: {}", example.display(), said[0].message);
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn follow(tutorial: &str) {
