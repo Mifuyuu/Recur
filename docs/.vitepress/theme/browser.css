@@ -1,0 +1,20 @@
+/* Comes before ui.css, and takes away what a browser adds to plain tags and Recur does not. */
+button, input, textarea { margin: 0; font-family: inherit; letter-spacing: inherit; }
+textarea { display: block; resize: none; }
+hr { border: 0; }
+input[type="checkbox"], input[type="radio"] { appearance: none; display: grid; place-content: center; flex-shrink: 0; }
+/* The tick and the dot, as crates/recur-runtime/src/paint/mod.rs draws them. */
+input[type="checkbox"]:checked::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.3 8.4 6.9 10.9 11.8 5.4' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+input[type="radio"]:checked { border-color: var(--ui-main) !important; }
+input[type="radio"]:checked::before { content: ""; width: 9.4px; height: 9.4px; border-radius: 50%; background: var(--ui-main); }
+input[type="radio"]:checked:disabled { border-color: #9ca3af !important; }
+input[type="radio"]:checked:disabled::before { background: #9ca3af; }
+
+body { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+#app { max-width: 100%; }
