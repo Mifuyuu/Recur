@@ -42,6 +42,21 @@ task.cancel();
 - งานหยุดได้เมื่อเรียก `job.check()`, `job.send()` หรือ `job.latest()` งานที่ไม่เรียกเลยจะทำต่อจนจบ แต่ผลถูกทิ้ง
 - `job.send(x)` ส่งครบทุกตัวตามลำดับ `job.latest(x)` ส่งเฉพาะตัวล่าสุด เหมาะกับแถบความคืบหน้า
 - ถ้าโค้ด Rust panic งานนั้นได้ `crashed` แอปไม่ปิด
-- `native/mod.rs` ใช้ได้เฉพาะไลบรารีมาตรฐานของ Rust ยังเพิ่ม crate อื่นไม่ได้
+
+## ใช้ Rust crate จากภายนอก
+
+ถ้าต้องการใช้ crate จาก crates.io, git หรือโฟลเดอร์ในเครื่อง (เช่น SQLite, เสียง, PDF, บีบอัดไฟล์) ให้สร้างไฟล์ `native/Cargo.toml` ไว้ข้าง `native/mod.rs`:
+
+```toml
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+my-helper = { path = "../my-helper" }
+```
+
+- crate ที่ประกาศใต้ `[dependencies]`, `[target.'cfg(...)'.dependencies]` หรือ `[patch.crates-io]` จะถูกคอมไพล์รวมเข้าแอป และเรียกใช้ด้วย `use` ใน `native/mod.rs` (รวมถึงไฟล์ `.rs` อื่นใน `native/`) ได้ทันที
+- `path` แบบสัมพัทธ์จะอ้างอิงจากโฟลเดอร์ `native/`
+- ไม่ต้องประกาศ `recur-runtime` ใน `native/Cargo.toml` เพราะ Recur เพิ่มให้อัตโนมัติ
+- ถ้าต้องการล็อกเวอร์ชัน crate ให้ตรงกันทุกเครื่อง สามารถวาง `native/Cargo.lock` ไว้ข้าง `native/Cargo.toml` ได้
+- แอปที่ไม่มี `native/Cargo.toml` จะไม่มีภาระ build หรือแรมเพิ่มเลย
 
 **สิทธิ์คุมว่าหน้าจอเรียกคำสั่งไหนได้ ไม่ได้คุมว่าโค้ด Rust ของคุณทำอะไร** โค้ดใน `native/` ทำได้ทุกอย่างที่โปรแกรมทั่วไปทำได้ จึงควรตรวจข้อมูลเข้าเองเสมอ

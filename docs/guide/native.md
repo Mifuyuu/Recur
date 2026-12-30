@@ -42,6 +42,21 @@ task.cancel();
 - Work can stop where it calls `job.check()`, `job.send()` or `job.latest()`. If it never calls them, it runs to the end and the result is thrown away.
 - `job.send(x)` delivers every event in order. `job.latest(x)` delivers only the newest one, which suits a progress bar.
 - If the Rust code panics, that task gets `crashed` and the app stays open.
-- `native/mod.rs` can use only the Rust standard library. You cannot add other crates yet.
+
+## Using external Rust crates
+
+To use crates from crates.io, git, or a local folder (for SQLite, audio, PDF, compression, etc.), add a `native/Cargo.toml` next to `native/mod.rs`:
+
+```toml
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+my-helper = { path = "../my-helper" }
+```
+
+- Any crate listed under `[dependencies]`, `[target.'cfg(...)'.dependencies]`, or `[patch.crates-io]` is compiled into your app and can be imported with `use` in `native/mod.rs` (and in other `.rs` files in `native/`).
+- Relative `path` entries are resolved relative to `native/`.
+- Do not declare `recur-runtime` in `native/Cargo.toml` — Recur adds it automatically.
+- To pin exact dependency versions across machines, place a `native/Cargo.lock` next to `native/Cargo.toml`.
+- Apps without `native/Cargo.toml` pay zero extra build time or memory.
 
 **Permissions control which commands the screen can call. They do not control what your Rust code does.** Code in `native/` can do anything a normal program can, so always check its input.

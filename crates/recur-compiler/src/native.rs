@@ -59,9 +59,27 @@ impl Native {
     pub fn has_commands(&self) -> bool {
         !self.commands.is_empty()
     }
-    /// The app's own Rust file, if its commands need one.
-    pub fn file(&self) -> Option<PathBuf> {
-        self.has_commands().then(|| self.code.clone())
+    /// The app's own Rust files and `native/Cargo.toml`, if its commands need them.
+    pub fn files(&self) -> Vec<PathBuf> {
+        if !self.has_commands() {
+            return Vec::new();
+        }
+        let mut out = vec![self.code.clone()];
+        if let Some(dir) = self.code.parent() {
+            let manifest = dir.join("Cargo.toml");
+            if manifest.exists() {
+                out.push(manifest);
+            }
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p != self.code && p.extension().is_some_and(|e| e == "rs") {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        out
     }
 }
 

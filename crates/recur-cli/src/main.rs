@@ -266,6 +266,8 @@ struct Program<'a> {
     features: &'a str,
     /// Where Cargo keeps what it made, inside the usual folder.
     group: &'a str,
+    /// Optional app-supplied `native/Cargo.lock` to pin external crate versions.
+    lock: Option<&'a Path>,
     /// Icon, version and manifest, for Windows.
     resources: Option<&'a resource::Resources>,
     /// What went wrong if Cargo says so.
@@ -274,9 +276,14 @@ struct Program<'a> {
 
 /// Runs Cargo. Returns the finished file, where Cargo put it.
 fn cargo(o: &Options, p: &Program) -> PathBuf {
-    // The same dependency versions that Recur itself was tested with.
-    if !p.from.join("Cargo.lock").exists() {
-        let _ = std::fs::copy(home().join("Cargo.lock"), p.from.join("Cargo.lock"));
+    let dest_lock = p.from.join("Cargo.lock");
+    if let Some(app_lock) = p.lock {
+        if let Ok(bytes) = std::fs::read(app_lock) {
+            write_bytes(&dest_lock, &bytes);
+        }
+    } else if !dest_lock.exists() {
+        // The same dependency versions that Recur itself was tested with.
+        let _ = std::fs::copy(home().join("Cargo.lock"), &dest_lock);
     }
     let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or(work_folder(o, &app_name(&o.dir)).join("target"), PathBuf::from).join(p.group);
     let _ = std::fs::create_dir_all(&target_dir);
@@ -385,11 +392,22 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     // A mistake in the app's own Rust code should end that command, not the app. Being able to do that
     // makes the program larger, so only apps with such code pay for it.
     let panic = if out.commands { "unwind" } else { "abort" };
+    let mut extra_deps = String::new();
+    for d in &out.native_deps.deps {
+        extra_deps.push_str(d);
+        extra_deps.push('\n');
+    }
+    let mut extra_sections = String::new();
+    for s in &out.native_deps.sections {
+        extra_sections.push('\n');
+        extra_sections.push_str(s);
+        extra_sections.push('\n');
+    }
     write(
         &work.join("Cargo.toml"),
         &format!(
             "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{name}\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[features]\ncpu = [\"recur-runtime/painter-cpu\"]\ngpu = [\"recur-runtime/painter-gpu\"]\n\n\
-             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n\n\
+             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n{extra_deps}{extra_sections}\n\
              [profile.release]\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\npanic = \"{panic}\"\nstrip = true\n",
             package(name, &work)
         ),
@@ -403,6 +421,8 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     let known = o.target.as_ref().map_or(cfg!(target_arch = "x86_64"), |t| t.starts_with("x86_64"));
     eprintln!("Building {name} (the first time takes longer than the next ones)");
     let commands = out.commands;
+    let has_native_deps = !out.native_deps.is_empty();
+    let native_lock = o.dir.join("native").join("Cargo.lock");
     cargo(
         o,
         &Program {
@@ -410,9 +430,12 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
             name,
             features: &o.painter,
             group: &o.painter,
+            lock: (has_native_deps && native_lock.exists()).then_some(native_lock.as_path()),
             resources: (o.windows() && known).then_some(&resources),
             blame: &|text| {
-                if commands && text.lines().any(|l| l.trim_start().starts_with("-->") && l.replace('\\', "/").contains("native/")) {
+                if has_native_deps && (text.contains("failed to select a version") || text.contains("no matching package") || text.contains("failed to parse manifest") || text.contains("failed to get `")) {
+                    "The build failed while resolving crates from native/Cargo.toml. Check the crate names, versions, and paths in native/Cargo.toml"
+                } else if commands && text.lines().any(|l| l.trim_start().starts_with("-->") && l.replace('\\', "/").contains("native/")) {
                     "The build failed. The app's own Rust code (the native folder) has something to fix. See the lines above that start with -->"
                 } else {
                     "The build failed. If the text above mentions src/app.rs, this is a bug in the Recur compiler, not in your code"

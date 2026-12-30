@@ -9,6 +9,7 @@ mod flow;
 mod jsx;
 mod later;
 mod native;
+pub mod native_deps;
 pub mod svg;
 mod types;
 mod ui;
@@ -73,6 +74,8 @@ pub struct Output {
     pub needs_cpu: bool,
     /// Whether the app has native commands of its own.
     pub commands: bool,
+    /// External Rust crate dependencies from `native/Cargo.toml`.
+    pub native_deps: native_deps::NativeDeps,
     /// Whether the app asks servers for something.
     pub network: bool,
     /// Whether it can show pictures from outside, and find newer versions of itself.
@@ -216,7 +219,18 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
         }
     }
     let mut files = c.files();
-    files.extend(c.native.file());
+    files.extend(c.native.files());
+    let mut native_deps = native_deps::load(dir, &mut c.diags);
+    if !native_deps.is_empty() && !c.native.has_commands() {
+        c.diags.push(Diag {
+            level: Level::Warning,
+            file: dir.join("native").join("Cargo.toml"),
+            span: (0, 0),
+            message: "native/Cargo.toml lists dependencies, but the app does not declare any native commands".into(),
+            hint: Some("Declare a command with command(...) in TypeScript, or remove native/Cargo.toml".into()),
+        });
+        native_deps = native_deps::NativeDeps::default();
+    }
     let mut diags = std::mem::take(&mut c.css.diags);
     diags.append(&mut c.diags);
     // The same mistake can be reached twice when a function is used from two places.
@@ -260,5 +274,5 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
          pub static APP: App = App {{ title: {:?}, width: {:?}, height: {:?}, sheet: &SHEET, fonts: &[{fonts}], images: &[{images}], drawings: &[{}], image_memory: {}, root: {root}, id: {:?}, permissions: &{:?}, file_limit: {}, network_limit: {}, own_bar: {}, update: {update} }};\n\n{}\n{shapes}{items}",
         config.title, config.width, config.height, drawn.join(", "), c.image_memory, config.id, config.permissions, (config.file_limit * 1048576.0) as usize, (config.network_limit * 1048576.0) as usize, config.own_bar, c.css.emit(&names)
     );
-    Ok(Output { code, config, files, warnings: diags, pictures: c.pictures.len(), outside: c.native.pictures, update: c.native.update, needs_cpu: c.css.needs_cpu() || !c.drawings.is_empty() || c.native.pictures, commands: c.native.has_commands(), network: c.native.network })
+    Ok(Output { code, config, files, warnings: diags, pictures: c.pictures.len(), outside: c.native.pictures, update: c.native.update, needs_cpu: c.css.needs_cpu() || !c.drawings.is_empty() || c.native.pictures, commands: c.native.has_commands(), native_deps, network: c.native.network })
 }
