@@ -198,6 +198,11 @@ pub struct Compiler<'a> {
     pub(crate) reordered: Vec<(usize, usize, Span)>,
     /// The types that `Object.keys` or `Object.values` is used on.
     pub(crate) listed: Vec<usize>,
+    /// Places that may put `undefined` into an optional field: the type, the field, the file and the place.
+    pub(crate) blank: Vec<(usize, String, usize, Span)>,
+    /// Types made into other types, and optional fields that must tell whether they were left out.
+    pub(crate) turned: Vec<(usize, usize)>,
+    pub(crate) patches: Vec<(usize, String)>,
     pub(crate) frame: Frame,
     out: String,
     pub(crate) counter: u32,
@@ -232,7 +237,7 @@ impl Frame {
 impl<'a> Compiler<'a> {
     pub fn new(arena: &'a Allocator) -> Self {
         Compiler {
-            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
+            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), blank: Vec::new(), turned: Vec::new(), patches: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
             css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
@@ -300,6 +305,7 @@ impl<'a> Compiler<'a> {
             let _ = self.named_type(t, Span::new(0, 0));
         }
         self.check_order();
+        self.check_patches();
         self.module = m;
         let span = self.globals[root].span;
         match root_sig? {

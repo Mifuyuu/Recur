@@ -1,7 +1,6 @@
 //! What is known at a place in the code from the checks around it, loops, `switch` and `?.`.
-use crate::expr::literal;
 use crate::later::go_back;
-use crate::types::{ident, Nil, Ty};
+use crate::types::{Nil, Ty};
 use crate::ui::{always_returns, Compiler, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -335,48 +334,16 @@ impl<'a> Compiler<'a> {
                         let index = p.elements[0].as_ref();
                         let name = p.elements.get(1).and_then(|x| x.as_ref());
                         let (code, t) = self.expr(arg, None)?;
-                        match t {
-                            Ty::Dict(val_ty) => {
-                                return Ok(Each { list: code, walk: Some("value_at"), item: (*val_ty).clone(), index_ty: Ty::Str, kind: v.kind, name, index });
+                        let (list, item) = match &t {
+                            Ty::Dict(v) => (code, (**v).clone()),
+                            Ty::Object(i) => {
+                                let v = self.field_type(*i, "Object.entries", arg.span())?;
+                                (self.coerce(code, &t, &Ty::Dict(std::rc::Rc::new(v.clone())), arg.span())?, v)
                             }
-                            Ty::Object(oid) => {
-                                self.listed.push(oid);
-                                let all = self.objects[oid].fields.clone();
-                                let fields: Vec<(String, Ty)> = Self::listed_order(all.iter().map(|f| f.0.clone())).iter().filter_map(|n| all.iter().find(|f| f.0 == *n).cloned()).collect();
-                                let optional = self.objects[oid].optional.clone();
-                                if fields.is_empty() {
-                                    return self.fail(arg.span(), "Object.entries needs an object with at least one field");
-                                }
-                                let mut elem = fields[0].1.clone();
-                                for (_, ft) in &fields[1..] {
-                                    let merged = match (&elem, ft) {
-                                        (a, b) if a == b => Some(a.clone()),
-                                        (Ty::Opt(a, na), Ty::Opt(b, nb)) if a == b => Some(Ty::Opt(a.clone(), na.and(*nb))),
-                                        (Ty::Opt(a, na), b) if **a == *b => Some(Ty::Opt(a.clone(), *na)),
-                                        (a, Ty::Opt(b, nb)) if *a == **b => Some(Ty::Opt(b.clone(), *nb)),
-                                        _ => None,
-                                    };
-                                    let Some(m) = merged else {
-                                        return self.fail_hint(arg.span(), "Object.entries needs all fields of the object to have the same type", "Lists in Recur can only hold one type of value");
-                                    };
-                                    elem = m;
-                                }
-                                let re = self.rust(&elem);
-                                let mut body = format!("let o = {code}; let m = JsMap::<Str, {re}>::new(); ");
-                                for (fname, ft) in &fields {
-                                    let lit = literal(fname);
-                                    let read = format!("o.f_{}.clone()", ident(fname));
-                                    if optional.contains(fname) {
-                                        body += &format!("match {read} {{ Some(v) => {{ let _ = m.set({lit}, Some(v)); }}, None => {{}} }} ");
-                                    } else {
-                                        let val = self.coerce(read, ft, &elem, arg.span())?;
-                                        body += &format!("let _ = m.set({lit}, {val}); ");
-                                    }
-                                }
-                                return Ok(Each { list: format!("{{ {body}m }}"), walk: Some("value_at"), item: elem, index_ty: Ty::Str, kind: v.kind, name, index });
-                            }
+                            Ty::Opt(..) => return self.perhaps_nothing(arg.span(), &t),
                             _ => return self.fail(arg.span(), format!("Object.entries expects an object, but got {}", self.show(&t))),
-                        }
+                        };
+                        return Ok(Each { list, walk: Some("value_at"), item, index_ty: Ty::Str, kind: v.kind, name, index });
                     }
                 }
             }
@@ -430,6 +397,7 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(&f.right, None)?;
         let list = match &t {
             Ty::Object(obj_id) => self.object_keys_code(code, *obj_id),
+            Ty::Dict(_) => format!("{code}.keys_list()"),
             Ty::Opt(..) => return self.perhaps_nothing(f.right.span(), &t),
             _ => {
                 let s = self.show(&t);

@@ -1,5 +1,4 @@
 //! The types Recur knows, and reading them from TypeScript annotations.
-use crate::diag::closest;
 use crate::expr::literal;
 use crate::ui::{Compiler, R};
 use oxc_ast::ast::*;
@@ -106,6 +105,9 @@ impl Ty {
     pub fn is_vague(&self) -> bool {
         matches!(self, Ty::EmptyArray | Ty::Nil(_))
     }
+    pub fn may_be_undefined(&self) -> bool {
+        matches!(self, Ty::Nil(n) | Ty::Opt(_, n) if Nil::Undefined.within(*n))
+    }
     pub fn is_copy(&self) -> bool {
         if let Ty::Opt(t, _) = self {
             return t.is_copy();
@@ -122,9 +124,14 @@ impl Ty {
 pub fn key_name(k: &PropertyKey) -> Option<String> {
     match k {
         PropertyKey::StaticIdentifier(i) => Some(i.name.to_string()),
-        PropertyKey::StringLiteral(s) => s.value.as_str().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_')).map(String::from),
+        PropertyKey::StringLiteral(s) => s.value.as_str().filter(|s| plain_word(s)).map(String::from),
         _ => None,
     }
+}
+
+/// Whether text in quotes can be the name of a field. Vowels and tone marks that stand on a letter count too, as in Thai.
+pub fn plain_word(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| oxc_syntax::identifier::is_identifier_part(c) && !matches!(c, '\u{200c}' | '\u{200d}'))
 }
 
 /// A name that is safe in Rust. Thai names stay readable.
@@ -265,9 +272,10 @@ impl<'a> Compiler<'a> {
             }
             TSType::TSTypeOperatorType(o) if o.operator == TSTypeOperatorOperator::Keyof => {
                 let target = self.ty(&o.type_annotation)?;
-                let Ty::Object(id) = target else {
-                    return self.fail(o.span, format!("keyof expects an object type, but got {}", self.show(&target)));
-                };
+                if let Ty::Dict(_) = target {
+                    return Ok(None);
+                }
+                let id = self.whole_object(target, "keyof", o.span)?;
                 Ok(Some(self.objects[id].fields.iter().map(|f| f.0.clone()).collect()))
             }
             TSType::TSTypeReference(r) if r.type_arguments.is_none() => {
@@ -283,6 +291,18 @@ impl<'a> Compiler<'a> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// The object that `Partial` and the like are made from.
+    fn whole_object(&mut self, t: Ty, what: &str, span: Span) -> R<usize> {
+        let Ty::Object(id) = t else {
+            return self.fail(span, format!("{what} expects an object type, but got {}", self.show(&t)));
+        };
+        // Its fields are not known before the end of the type that this is written in.
+        if self.objects[id].fields.first().is_some_and(|f| f.0.starts_with('\0')) {
+            return self.fail_hint(span, format!("{what} cannot be used on {} inside of {0} itself", self.show(&t)), "Write out the fields that are needed there");
+        }
+        Ok(id)
     }
 
     pub fn annotation(&mut self, t: &'a TSTypeAnnotation<'a>) -> R<Ty> {
@@ -372,9 +392,7 @@ impl<'a> Compiler<'a> {
                     },
                     ("Partial", [t]) => {
                         let base = self.ty(t)?;
-                        let Ty::Object(id) = base else {
-                            return self.fail(span, format!("Partial expects an object type, but got {}", self.show(&base)));
-                        };
+                        let id = self.whole_object(base, "Partial", span)?;
                         let src = self.objects[id].fields.clone();
                         let fields: Vec<(String, Ty)> = src.iter().map(|(n, ft)| (n.clone(), ft.clone().opt(Nil::Undefined))).collect();
                         let optional: Vec<String> = src.iter().map(|(n, _)| n.clone()).collect();
@@ -382,9 +400,7 @@ impl<'a> Compiler<'a> {
                     }
                     ("Required", [t]) => {
                         let base = self.ty(t)?;
-                        let Ty::Object(id) = base else {
-                            return self.fail(span, format!("Required expects an object type, but got {}", self.show(&base)));
-                        };
+                        let id = self.whole_object(base, "Required", span)?;
                         let src = self.objects[id].fields.clone();
                         let opt_names = self.objects[id].optional.clone();
                         let fields: Vec<(String, Ty)> = src.into_iter().map(|(n, ft)| {
@@ -403,20 +419,14 @@ impl<'a> Compiler<'a> {
                     }
                     ("Pick", [t, k]) => {
                         let base = self.ty(t)?;
-                        let Ty::Object(id) = base else {
-                            return self.fail(span, format!("Pick expects an object type, but got {}", self.show(&base)));
-                        };
+                        let id = self.whole_object(base, "Pick", span)?;
                         let Some(keys) = self.key_literals(k, 0)? else {
                             return self.fail_hint(k.span(), "Pick keys must be string literals", "Such as Pick<User, \"id\" | \"name\">");
                         };
                         let src = self.objects[id].fields.clone();
                         let opt_names = self.objects[id].optional.clone();
-                        for key in &keys {
-                            if !src.iter().any(|(n, _)| n == key) {
-                                let near = closest(key, src.iter().map(|f| f.0.as_str())).map(|m| format!("Did you mean {m}?"));
-                                self.report(k.span(), format!("{} has no field {key}", self.show(&Ty::Object(id))), near);
-                                return Err(());
-                            }
+                        if let Some(key) = keys.iter().find(|k| !src.iter().any(|f| f.0 == **k)) {
+                            return self.no_field(id, key, k.span());
                         }
                         let fields: Vec<(String, Ty)> = src.into_iter().filter(|(n, _)| keys.contains(n)).collect();
                         let optional: Vec<String> = opt_names.into_iter().filter(|n| keys.contains(n)).collect();
@@ -424,9 +434,7 @@ impl<'a> Compiler<'a> {
                     }
                     ("Omit", [t, k]) => {
                         let base = self.ty(t)?;
-                        let Ty::Object(id) = base else {
-                            return self.fail(span, format!("Omit expects an object type, but got {}", self.show(&base)));
-                        };
+                        let id = self.whole_object(base, "Omit", span)?;
                         let Some(keys) = self.key_literals(k, 0)? else {
                             return self.fail_hint(k.span(), "Omit keys must be string literals", "Such as Omit<User, \"password\">");
                         };
@@ -442,10 +450,11 @@ impl<'a> Compiler<'a> {
                             return self.fail(v.span(), format!("{} cannot be kept in a Record", self.show(&v_ty)));
                         }
                         if let Some(keys) = self.key_literals(k, 0)? {
-                            if let Some(bad) = keys.iter().find(|s| s.is_empty() || !s.chars().all(|c| c.is_alphanumeric() || c == '_')) {
-                                return self.fail(k.span(), format!("Record key {bad:?} must be a plain word"));
+                            if let Some(bad) = keys.iter().find(|s| !plain_word(s)) {
+                                return self.fail_hint(k.span(), format!("The key \"{bad}\" must be a plain word"), "Use Record<string, ...> for keys with other characters");
                             }
-                            let fields: Vec<(String, Ty)> = keys.into_iter().map(|n| (n, v_ty.clone())).collect();
+                            // JSON goes by the order of the fields in the type.
+                            let fields: Vec<(String, Ty)> = Self::listed_order(keys.into_iter()).into_iter().map(|n| (n, v_ty.clone())).collect();
                             return Ok(self.object_type(None, fields, Vec::new()));
                         }
                         let k_ty = self.ty(k)?;
@@ -548,7 +557,7 @@ impl<'a> Compiler<'a> {
     /// The names of the fields the way JavaScript lists them: those that look like numbers come first.
     pub fn listed_order(names: impl Iterator<Item = String>) -> Vec<String> {
         let mut v: Vec<String> = names.collect();
-        v.sort_by_key(|n| n.parse::<u32>().ok().filter(|i| i.to_string() == *n).map_or((1, 0), |i| (0, i)));
+        v.sort_by_key(|n| n.parse::<u32>().ok().filter(|i| *i < u32::MAX && i.to_string() == *n).map_or((1, 0), |i| (0, i)));
         v
     }
 
@@ -571,7 +580,38 @@ impl<'a> Compiler<'a> {
             self.module = module;
             let order = Self::listed_order(self.objects[i].fields.iter().map(|f| f.0.clone())).join(", ");
             let of = self.show(&Ty::Object(i));
-            self.report(span, format!("Object.keys or Object.values is used on {of}, and JavaScript would list the fields of this one differently"), Some(format!("Give it these fields in this order: {order}. In the type, put fields that are added later last")));
+            self.report(span, format!("The fields of {of} are listed, as with Object.keys, and JavaScript would list the fields of this one differently"), Some(format!("Give it these fields in this order: {order}. In the type, put fields that are added later last")));
+        }
+    }
+
+    /// Remembers a place that may put `undefined` into an optional field, where it looks like one that was left out.
+    /// That is only wrong where it matters which it is, as in `{ ...a, ...b }`, which `check_patches` knows.
+    pub fn note_blank(&mut self, i: usize, field: &str, t: &Ty, span: Span) {
+        if t.may_be_undefined() && self.objects[i].optional.iter().any(|n| n == field) {
+            self.blank.push((i, field.into(), self.module, span));
+        }
+    }
+    pub fn check_patches(&mut self) {
+        // What is turned into one of these counts too.
+        let mut n = 0;
+        while let Some((to, field)) = self.patches.get(n).cloned() {
+            let more = self.turned.iter().filter(|t| t.1 == to).map(|t| (t.0, field.clone())).filter(|p| !self.patches.contains(p)).collect::<Vec<_>>();
+            self.patches.extend(more);
+            n += 1;
+        }
+        let mut wrong = std::mem::take(&mut self.blank);
+        wrong.retain(|w| self.patches.iter().any(|p| p.0 == w.0 && p.1 == w.1));
+        wrong.dedup();
+        for (_, field, module, span) in wrong {
+            self.module = module;
+            self.report(span, format!("{field} may be undefined here, and later this object is spread over another one with ... or its fields are listed. Recur cannot tell there whether {field} was left out"), Some(format!("Leave {field} out when it has no value, or write the fields one by one there")));
+        }
+    }
+    /// Refuses an optional field that can be `null` where it matters whether it was left out.
+    pub fn told_apart(&mut self, field: &str, t: &Ty, span: Span) -> R<()> {
+        match t {
+            Ty::Opt(_, Nil::Both) => self.fail_hint(span, format!("{field} can be left out or null, and Recur cannot tell here which it is"), "Take ? or | null away from it in the type, or write the fields one by one"),
+            _ => Ok(()),
         }
     }
 
@@ -614,6 +654,7 @@ impl<'a> Compiler<'a> {
                 let want = self.objects[*b].fields.clone();
                 let have = self.objects[*a].fields.clone();
                 self.note_order(*b, have.iter().map(|f| f.0.clone()), span);
+                self.turned.push((*a, *b));
                 let mut out = Vec::new();
                 for (n, t) in &want {
                     let Some((_, h)) = have.iter().find(|h| h.0 == *n) else {
@@ -623,29 +664,29 @@ impl<'a> Compiler<'a> {
                         }
                         return self.fail(span, format!("This value is missing the field {n}, which {} needs", self.show(to)));
                     };
+                    if !self.objects[*a].optional.contains(n) {
+                        self.note_blank(*b, n, h, span);
+                    }
                     out.push(format!("f_{0}: {1}", ident(n), self.coerce(format!("o.f_{}.clone()", ident(n)), h, t, span)?));
                 }
                 return Ok(format!("{{ let o = {code}; {} }}", self.make(*b, &out.join(", "))));
             }
             (Ty::Object(a), Ty::Dict(v)) => {
-                let have = self.objects[*a].fields.clone();
-                let opt_names = self.objects[*a].optional.clone();
-                let rv = self.rust(v);
+                self.listed.push(*a);
                 let mut sets = String::new();
-                for (n, h) in &have {
-                    let key = literal(n);
-                    let read = format!("o.f_{}.clone()", ident(n));
-                    if opt_names.contains(n) {
-                        if let Ty::Opt(inner, _) = h {
-                            let val = self.coerce("val".into(), inner, v, span)?;
-                            sets += &format!("match {read} {{ Some(val) => {{ let _ = m.set({key}, {val}); }}, None => {{}} }} ");
-                        }
+                for (n, h) in self.objects[*a].fields.clone() {
+                    let (key, read) = (literal(&n), format!("o.f_{}.clone()", ident(&n)));
+                    if let (Ty::Opt(inner, _), true) = (&h, self.objects[*a].optional.contains(&n)) {
+                        self.told_apart(&n, &h, span)?;
+                        self.patches.push((*a, n));
+                        let val = self.coerce("v".into(), inner, v, span)?;
+                        sets += &format!("match {read} {{ Some(v) => {{ let _ = m.set({key}, {val}); }}, None => {{}} }} ");
                     } else {
-                        let val = self.coerce(read, h, v, span)?;
+                        let val = self.coerce(read, &h, v, span)?;
                         sets += &format!("let _ = m.set({key}, {val}); ");
                     }
                 }
-                return Ok(format!("{{ let o = {code}; let m = JsMap::<Str, {rv}>::new(); {sets}m }}"));
+                return Ok(format!("{{ let o = {code}; let m = JsMap::<Str, {}>::new(); {sets}m.as_record() }}", self.rust(v)));
             }
             _ => {}
         }
