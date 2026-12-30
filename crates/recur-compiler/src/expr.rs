@@ -48,9 +48,9 @@ impl<'a> Compiler<'a> {
     /// `a ?? b`, where `a` was read already.
     fn or_else(&mut self, l: &'a LogicalExpression<'a>, a: String, t: Ty, want: Option<&Ty>) -> R<(String, Ty)> {
         match &t {
-            Ty::Nil(_) => self.expr(&l.right, want),
+            Ty::Nil(_) => self.branched(|c| c.expr(&l.right, want)),
             Ty::Opt(i, _) => {
-                let (b, tb) = self.expr(&l.right, Some(i))?;
+                let (b, tb) = self.branched(|c| c.expr(&l.right, Some(i)))?;
                 // `a ?? b ?? c`: `b` may be nothing as well.
                 let (some, out) = match &tb { Ty::Opt(_, n) | Ty::Nil(n) => ("Some(v)", Ty::Opt(i.clone(), *n)), _ => ("v", (**i).clone()) };
                 let b = self.coerce(b, &tb, &out, l.right.span())?;
@@ -132,7 +132,7 @@ impl<'a> Compiler<'a> {
                 if want == Some(&Ty::Bool) && l.operator != L::Coalesce {
                     let a = self.condition(&l.left)?;
                     let (op, known) = if l.operator == L::And { ("&&", yes) } else { ("||", no) };
-                    let b = self.with(known, |c| c.condition(&l.right))?;
+                    let b = self.branched(|c| c.with(known, |c| c.condition(&l.right)))?;
                     return Ok((format!("({a} {op} {b})"), Ty::Bool));
                 }
                 let (a, t) = self.expr(&l.left, None)?;
@@ -140,18 +140,18 @@ impl<'a> Compiler<'a> {
                     (L::Coalesce, _) => self.or_else(l, a, t, want),
                     // `name || "nobody"`
                     (L::Or, Ty::Str | Ty::Num) => {
-                        let b = self.expr_as(&l.right, &t)?;
+                        let b = self.branched(|c| c.expr_as(&l.right, &t))?;
                         let empty = if t == Ty::Str { "(str_len(&a) == 0f64)" } else { "((a == 0f64) || f64::is_nan(a))" };
                         Ok((format!("{{ let a = {a}; if {empty} {{ {b} }} else {{ a }} }}"), t))
                     }
                     (L::Or, Ty::Opt(i, _)) if **i == Ty::Str => {
-                        let b = self.expr_as(&l.right, &Ty::Str)?;
+                        let b = self.branched(|c| c.expr_as(&l.right, &Ty::Str))?;
                         Ok((format!("{{ let a = (match {a} {{ Some(v) => v, None => Str::EMPTY }}); if (str_len(&a) == 0f64) {{ {b} }} else {{ a }} }}"), Ty::Str))
                     }
                     (op, _) => {
                         let a = self.truth(a, &t, l.left.span())?;
                         let (op, known) = if op == L::And { ("&&", yes) } else { ("||", no) };
-                        let b = self.with(known, |c| c.condition(&l.right))?;
+                        let b = self.branched(|c| c.with(known, |c| c.condition(&l.right)))?;
                         Ok((format!("({a} {op} {b})"), Ty::Bool))
                     }
                 }
@@ -159,8 +159,8 @@ impl<'a> Compiler<'a> {
             Expression::ConditionalExpression(c) => {
                 let test = self.condition(&c.test)?;
                 let (yes, no) = self.proves(&c.test);
-                let (a, ta) = self.with(yes, |x| x.expr(&c.consequent, want))?;
-                let (b, tb) = self.with(no, |x| x.expr(&c.alternate, want.or(Some(&ta).filter(|t| !t.is_vague()))))?;
+                let (a, ta) = self.branched(|x| x.with(yes, |x| x.expr(&c.consequent, want)))?;
+                let (b, tb) = self.branched(|x| x.with(no, |x| x.expr(&c.alternate, want.or(Some(&ta).filter(|t| !t.is_vague())))))?;
                 let t = match (want, &ta, &tb) {
                     (Some(w), ..) => w.clone(),
                     (_, Ty::Element, Ty::Nil(_)) | (_, Ty::Nil(_), Ty::Element) => Ty::Element,
@@ -385,6 +385,8 @@ impl<'a> Compiler<'a> {
                     Ok((format!("{{ let f: {} = Rc::new(|st: &mut Store{ps}| {rust}(st{args})); f }}", self.rust(&t)), t))
                 }
                 Sig::Component { .. } => self.fail_hint(span, format!("{name} is a component"), format!("Write it as <{name} />")),
+                Sig::Context { .. } => self.fail_hint(span, format!("{name} is a context"), format!("Read it with useContext({name}) or provide it with <{name}.Provider value={{...}}>")),
+                Sig::Hook { .. } => self.fail_hint(span, format!("{name} is a custom hook and cannot be passed on as a value"), format!("Call it directly at the top level of a component or custom hook, such as {name}(...)")),
                 Sig::Command(_) => self.fail_hint(span, format!("{name} is a native command and cannot be used as a value"), format!("Start it with startTask({name}, {{ ... }}, {{ onDone, onError }})")),
                 Sig::Enum(info) => {
                     let first = info.members.first().map(|m| m.0.as_str()).unwrap_or("Member");
@@ -644,8 +646,10 @@ impl<'a> Compiler<'a> {
                     return self.dispatch(&l.rust, a, &args, c.span, name);
                 }
             } else if let Some(g) = self.global(name) {
-                if let Sig::Func { rust, params, ret } = self.signature(g)? {
-                    return self.call_named(c.span, name, &rust, &params, ret, &args);
+                match self.signature(g)? {
+                    Sig::Func { rust, params, ret } => return self.call_named(c.span, name, &rust, &params, ret, &args),
+                    Sig::Hook { rust, params, ret } => return self.call_hook(c.span, name, &rust, &params, ret, &args),
+                    _ => {}
                 }
             } else {
                 if self.is_hook(name, "parseJson") {
@@ -720,7 +724,29 @@ impl<'a> Compiler<'a> {
                     ("useWindow", _) => return self.fail_hint(c.span, "useWindow is not imported", "Add import { useWindow } from \"recur\" at the top"),
                     _ if self.is_hook(name, "useRef") => return self.fail_hint(c.span, "useRef cannot be used like this", "Write const timer = useRef(0) at the top level of the component"),
                     ("useRef", _) => return self.fail_hint(c.span, "useRef is not imported", "Add import { useRef } from \"recur\" at the top"),
-                    (n, _) if n.starts_with("use") && n[3..].starts_with(|c: char| c.is_uppercase()) => return self.fail_hint(c.span, format!("There is no {n} yet"), "Available: useState, useEffect, useRef, useMemo, useCallback, useReducer and useWindow"),
+                    _ if self.is_hook(name, "useContext") => {
+                        if !self.hooks_allowed() {
+                            return self.fail_hint(c.span, "useContext must be at the top level of the component", "It cannot be in an if, in an inner function or after a return");
+                        }
+                        let [arg] = &args[..] else {
+                            return self.fail_hint(c.span, "useContext needs one context", "Such as const theme = useContext(ThemeContext)");
+                        };
+                        let Expression::Identifier(id_ref) = arg.without_parentheses() else {
+                            return self.fail_hint(arg.span(), "useContext needs the name of a context made with createContext", "Such as const theme = useContext(ThemeContext)");
+                        };
+                        let Some(g) = self.global(id_ref.name.as_str()) else {
+                            return self.fail_hint(arg.span(), format!("Cannot find the context {}", id_ref.name), "Create it at the top level with const MyContext = createContext(...)");
+                        };
+                        let Sig::Context { id, rust, ty } = self.signature(g)? else {
+                            return self.fail_hint(arg.span(), format!("{} is not a context", id_ref.name), "Create a context with createContext(...) from \"recur\"");
+                        };
+                        let rt = self.rust(&ty);
+                        return Ok((format!("(match cx.context::<{rt}>({id}u32) {{ Some(v) => v, None => {rust}(cx.store) }})"), ty));
+                    }
+                    ("useContext", _) => return self.fail_hint(c.span, "useContext is not imported", "Add import { useContext } from \"recur\" at the top"),
+                    _ if self.is_hook(name, "createContext") => return self.fail_hint(c.span, "createContext must be at the top level of a file", "Write const ThemeContext = createContext(\"light\") outside of components"),
+                    ("createContext", _) => return self.fail_hint(c.span, "createContext is not imported", "Add import { createContext } from \"recur\" at the top"),
+                    (n, _) if crate::ui::is_hook_name(n) => return self.fail_hint(c.span, format!("There is no {n} yet"), "Available: useState, useEffect, useRef, useMemo, useCallback, useReducer, useContext and useWindow"),
                     _ => {}
                 }
             }
@@ -784,6 +810,30 @@ impl<'a> Compiler<'a> {
             }
         }
         Ok((format!("{{ {lets}{rust}({st}{list}) }}"), ret))
+    }
+
+    fn call_hook(&mut self, span: Span, name: &str, rust: &str, params: &[crate::ui::Param], ret: Ty, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        if !self.hooks_allowed() {
+            return self.fail_hint(span, format!("{name} must be at the top level of the component or custom hook"), "It cannot be in an if, in an inner function or after a return");
+        }
+        let need = params.iter().filter(|p| !p.optional).count();
+        if args.len() < need || args.len() > params.len() {
+            let want = if need == params.len() { need.to_string() } else { format!("{need} to {}", params.len()) };
+            return self.fail(span, format!("{name} expects {want} values, but got {}", args.len()));
+        }
+        let mut lets = String::new();
+        let mut list = String::new();
+        for (i, p) in params.iter().enumerate() {
+            match args.get(i) {
+                Some(a) => {
+                    lets += &format!("let a{i} = {}; ", self.expr_as(a, &p.ty)?);
+                    list += &format!(", a{i}");
+                }
+                None => list += ", None",
+            }
+        }
+        let site = self.next();
+        Ok((format!("{{ {lets}cx.hook({site}, move |cx| {rust}(cx{list})) }}"), ret))
     }
 
     fn set(&mut self, setter: &str, t: &Ty, args: &[&'a Expression<'a>], span: Span, name: &str) -> R<(String, Ty)> {
@@ -1320,11 +1370,18 @@ impl<'a> Compiler<'a> {
     /// Compiles something that will run later and must own what it uses.
     pub fn owning<T>(&mut self, st: &'static str, ret: Ret, drawing: bool, f: impl FnOnce(&mut Self) -> R<T>) -> R<(String, T)> {
         self.frame.captures.push(BTreeMap::new());
-        let old = (std::mem::replace(&mut self.frame.ret, ret), std::mem::replace(&mut self.frame.st, st), std::mem::replace(&mut self.frame.drawing, drawing), self.frame.task.take());
+        let old = (
+            std::mem::replace(&mut self.frame.ret, ret),
+            std::mem::replace(&mut self.frame.st, st),
+            std::mem::replace(&mut self.frame.drawing, drawing),
+            std::mem::replace(&mut self.frame.in_hook, false),
+            std::mem::replace(&mut self.frame.conditional, 0),
+            self.frame.task.take(),
+        );
         let loops = std::mem::take(&mut self.frame.loops);
         let r = self.apart(|c| c.scoped(f));
         self.frame.loops = loops;
-        (self.frame.ret, self.frame.st, self.frame.drawing, self.frame.task) = old;
+        (self.frame.ret, self.frame.st, self.frame.drawing, self.frame.in_hook, self.frame.conditional, self.frame.task) = old;
         let owned = self.frame.captures.pop().unwrap();
         // `clone` first, then `move`: the original stays usable for the next handler.
         let clones = owned.keys().map(|v| format!("let {v} = {v}.clone(); ")).collect();

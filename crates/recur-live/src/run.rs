@@ -101,6 +101,9 @@ pub enum Op {
     Say(Say, Vec<Op>),
     Keyed(u32, B, B),
     Component(u32, B),
+    Hook(u32, B),
+    Provide(u32, B, B),
+    Context(u32),
     State(u32, Option<u32>, Option<u32>, B),
     Memo(u32, u64, B, B),
     Reducer(u32, Option<u32>, Option<u32>, B, B),
@@ -360,6 +363,31 @@ impl Live {
                 });
                 V::Nothing
             }
+            Op::Hook(site, body) => {
+                let s = self.program.sites[*site as usize];
+                let mut out = Ok(V::Nothing);
+                at.cx()?.hook(s, |cx| {
+                    out = self.run(body, f, &mut At::Cx(cx));
+                });
+                return out;
+            }
+            Op::Provide(id, val, body) => {
+                let v = self.run(val, f, at)?;
+                let mut err = None;
+                at.cx()?.provide(*id, v, |cx| {
+                    if let Err(e) = self.run(body, f, &mut At::Cx(cx)) {
+                        err = Some(e);
+                    }
+                });
+                if let Some(e) = err {
+                    return Err(e);
+                }
+                V::Nothing
+            }
+            Op::Context(id) => match at.cx()?.context::<V>(*id) {
+                Some(v) => V::some(v),
+                None => V::Maybe(None),
+            },
             Op::State(hook, value, setter, first) => {
                 let slot = self.program.hooks[*hook as usize];
                 let mut bad = None;

@@ -19,6 +19,8 @@ Topics with their own page:
 - `useEffect`, with its cleanup function and `[ ]` list, runs in the same order as in React.
 - `useMemo` and `useCallback` cache computed values and functions until their `[ ]` list changes.
 - `useRef`, both for keeping values and for pointing at tags, and `useWindow`, which tells you whether the window is maximized or in use
+- `createContext` / `useContext`, with `<MyContext.Provider value={...}>` (or `<MyContext value={...}>`) and default values
+- Custom hooks: top-level functions named `useXxx` that call `useState`, `useEffect`, `useRef`, `useWindow`, `useContext`, or other custom hooks
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` with `key`
 - Several files, with `import` / `export`
 

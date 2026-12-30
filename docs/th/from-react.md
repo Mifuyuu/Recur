@@ -5,7 +5,7 @@
 ## เหมือนเดิม
 
 - คอมโพเนนต์, props, `children`, `key`, `<>...</>` และการแสดงผลตามเงื่อนไข
-- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback` และ `useReducer` ทำงานตามลำดับเดียวกับ React
+- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, `useReducer`, `createContext` / `useContext` และ custom hook (`useXxx`) ทำงานตามลำดับเดียวกับ React
 - ช่องกรอกแบบ `value` + `onChange` และแบบ `defaultValue`
 - `async` / `await`, `try` / `catch` และ TypeScript ส่วนที่ใช้บ่อย
 - Flexbox, Grid, `@media`, `transition` และ `@keyframes`
@@ -35,7 +35,7 @@
 ## ยังไม่มี
 
 - แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript
-- `useContext`, hook ที่เขียนเอง และ class component
+- class component
 - regular expression และ `toLocaleDateString` ดู [วันที่และเวลา](guide/dates.md)
 
 รายการทั้งหมดอยู่ใน[ภาษาที่ใช้ได้](LANGUAGE.md) และ [CSS ที่ใช้ได้](reference/css.md)

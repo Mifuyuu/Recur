@@ -56,6 +56,8 @@ pub(crate) struct Rows {
     shift: f32,
     /// Extra rows for walking on with Tab, or for copying.
     pub extra: Vec<usize>,
+    /// Active context values when the list rendered, empty when no context provider is used.
+    contexts: Vec<(u32, Rc<dyn std::any::Any>)>,
 }
 
 impl Rows {
@@ -173,7 +175,7 @@ impl Cx<'_> {
             None => {
                 self.ui.lists.push(id);
                 Box::new(Rows {
-                    path, n, data, key: key.clone(), row: row.clone(), made: Vec::new(), want: (0..n.min(16)).collect(), usual: None, odd: Vec::new(), width: 0.0, anchor: 0, shift: 0.0, extra: Vec::new(),
+                    path, n, data, key: key.clone(), row: row.clone(), made: Vec::new(), want: (0..n.min(16)).collect(), usual: None, odd: Vec::new(), width: 0.0, anchor: 0, shift: 0.0, extra: Vec::new(), contexts: Vec::new(),
                 })
             }
         };
@@ -196,6 +198,7 @@ impl Cx<'_> {
             }
         }
         (r.data, r.key, r.row, r.path) = (data, key, row, path);
+        r.contexts = self.contexts.clone();
         if r.want.is_empty() {
             r.want = (r.anchor..n.min(r.anchor + 16)).collect();
         }
@@ -244,6 +247,7 @@ impl Cx<'_> {
         store.begin_rows();
         let path = r.path;
         let mut cx = Cx::start(ui, store, path, id);
+        cx.contexts = r.contexts.clone();
         cx.make_rows(&mut r);
         cx.ui.more(id).rows = Some(r);
         cx.siblings_changed();

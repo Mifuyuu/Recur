@@ -806,6 +806,21 @@ impl Reader<'_> {
                 self.trace.sites.last_mut().unwrap().0.more = format!("{:x}", self.effect);
                 Ok(Some(Op::Component(site, self.inside(f)?)))
             }
+            ("hook", [site, f]) => {
+                let what = match f { Expr::Closure(c) => match &*c.body { Expr::Call(c) => name_of(&c.func), _ => None }, _ => None };
+                let what = what.ok_or("no hook")?;
+                let site = self.site("hook", plain_name(&what).map_or(what.clone(), |p| p.1.into()), site)?;
+                self.trace.sites.last_mut().unwrap().0.more = format!("{:x}", self.effect);
+                Ok(Some(Op::Hook(site, self.inside(f)?)))
+            }
+            ("provide", [id, val, f]) => {
+                let id = <u32 as Read>::read(id, &none)?;
+                Ok(Some(Op::Provide(id, self.boxed(val)?, self.inside(f)?)))
+            }
+            ("context", [id]) => {
+                let id = <u32 as Read>::read(id, &none)?;
+                Ok(Some(Op::Context(id)))
+            }
             ("use_effect", [_, deps, f]) => {
                 let mark = Mark { kind: "effect".into(), detail: format!("{:x}", self.effect), more: String::new() };
                 let (hook, version) = (self.hook(mark), self.effect);
@@ -940,7 +955,7 @@ pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], draw
         for i in 1..r.trace.sites.len() {
             let next = r.trace.sites[i].0.clone();
             let this = &mut r.trace.sites[i - 1].0;
-            if this.kind != "text" && this.kind != "component" {
+            if this.kind != "text" && this.kind != "component" && this.kind != "hook" {
                 this.more += &(next.detail + &next.more);
             }
         }
