@@ -57,12 +57,14 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Text such as `` `Hello ${name}` ``, and joining with `+`
 - `[...items, x]` and `{ ...item, done: true }`
 - Lists: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- Collections: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
+- JSON: `JSON.stringify(value)`, `JSON.parse(text) as T`, and `parseJson<T>(text)` (from `"recur"`, returning `T | null`)
 - Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
 - Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, `useMemo` and npm packages
+Not available yet: dates with `new Date()`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, `useMemo` and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 

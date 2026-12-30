@@ -113,6 +113,19 @@ impl Fetch {
 pub fn body<T: Json>(v: &T) -> String {
     json::to_text(v).unwrap_or_default()
 }
+/// `JSON.stringify(value)`
+pub fn to_json<T: Json>(v: &T) -> Str {
+    json::to_text(v).unwrap_or_default().into()
+}
+/// `parseJson<T>(text)` — returns `None` when the text is not valid JSON or does not match `T`.
+pub fn try_parse_json<T: Json>(text: &str) -> Option<T> {
+    json::from_text::<T>(text).ok()
+}
+/// `JSON.parse(text) as T`
+#[track_caller]
+pub fn parse_json<T: Json>(text: &str) -> T {
+    json::from_text::<T>(text).unwrap_or_else(|e| panic!("JSON.parse: {e:?}"))
+}
 
 /// One piece of a `console.log`. Text that is written in the app's source can go to the log file;
 /// anything else may be what somebody typed.

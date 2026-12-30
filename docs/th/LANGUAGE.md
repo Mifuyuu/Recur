@@ -57,12 +57,14 @@
 - ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
 - `[...items, x]` และ `{ ...item, done: true }`
 - รายการ: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- คอลเลกชัน: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
+- JSON: `JSON.stringify(value)`, `JSON.parse(text) as T` และ `parseJson<T>(text)` (จาก `"recur"` คืนค่า `T | null`)
 - ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string`, `useMemo` และแพ็กเกจ npm
+ยังไม่มี: วันที่แบบ `new Date()`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string`, `useMemo` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 

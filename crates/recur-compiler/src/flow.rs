@@ -321,11 +321,13 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(list, None)?;
         let (list, item) = match &t {
             Ty::Array(i) => (code, (**i).clone()),
+            Ty::Set(i) => (format!("{code}.to_list()"), (**i).clone()),
+            Ty::Iter(i) => (code, (**i).clone()),
             Ty::Str => (format!("chars(&{code})"), Ty::Str),
             Ty::Opt(..) => return self.perhaps_nothing(list.span(), &t),
             _ => {
                 let s = self.show(&t);
-                return self.fail(list.span(), format!("Cannot loop over {s}. Lists and strings work"));
+                return self.fail(list.span(), format!("Cannot loop over {s}. Lists, Sets, Map keys/values and strings work"));
             }
         };
         Ok(Each { list, item, kind: v.kind, name, index })
@@ -405,7 +407,7 @@ impl<'a> Compiler<'a> {
     fn chained(&mut self, e: &'a ChainElement<'a>, objects: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         let Some((o, rest)) = objects.split_first() else {
             return match e {
-                ChainElement::CallExpression(c) => self.call(c, false),
+                ChainElement::CallExpression(c) => self.call(c, false, None),
                 ChainElement::StaticMemberExpression(m) => self.member(m),
                 ChainElement::ComputedMemberExpression(m) => self.index(m),
                 e => self.fail(e.span(), "This use of ?. is not supported yet"),

@@ -37,7 +37,7 @@ The compiler checks the type of every line, because your code becomes a real pro
 
 - npm packages, because there is no JavaScript engine
 - `useMemo`, `useContext`, `useReducer`, custom hooks and class components
-- `new Date()`, `JSON`, `Map`, `Set` and regular expressions
+- `new Date()` and regular expressions
 
 You rarely need `useMemo`, because your code is a compiled program. If a calculation takes long enough to freeze the screen, move it to a [Rust command](guide/native.md).
 

@@ -146,6 +146,11 @@ fn components_and_files() {
     error("let x = 1;\nexport default function App() {\n  return null;\n}", "", 1, "const");
     error("function f(n: number) {\n  return n > 1 ? f(n - 1) : 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "in a circle");
     error("function f(n: number) {\n  if (n > 1) return 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "on every path");
+    error("export default function App() {\n  const x = JSON.parse(\"{}\");\n  return null;\n}", "", 2, "JSON.parse needs a type");
+    error("export default function App() {\n  const x = parseJson<number>(\"1\");\n  return null;\n}", "", 2, "parseJson is not imported");
+    error("export default function App() {\n  const s = new Set();\n  return null;\n}", "", 2, "what the Set holds");
+    error("export default function App() {\n  const s = new Set<{ a: number }>();\n  return null;\n}", "", 2, "Set values must be string, number or boolean");
+    error("export default function App() {\n  const m = new Map<{ a: number }, number>();\n  return null;\n}", "", 2, "Map keys must be string, number or boolean");
 }
 
 #[test]

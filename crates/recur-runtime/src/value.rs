@@ -388,6 +388,249 @@ pub fn random() -> f64 {
     ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
 }
 
+impl Eq for Str {}
+impl std::hash::Hash for Str {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (**self).hash(state);
+    }
+}
+
+/// SameValueZero key for `Set` and `Map` (`NaN === NaN`, `-0 === 0`).
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum Key {
+    Num(u64),
+    Str(Str),
+    Bool(bool),
+}
+impl Key {
+    pub fn num(n: f64) -> Key {
+        if n == 0.0 {
+            Key::Num(0.0f64.to_bits())
+        } else if n.is_nan() {
+            Key::Num(f64::NAN.to_bits())
+        } else {
+            Key::Num(n.to_bits())
+        }
+    }
+}
+
+pub trait MapKey: Clone {
+    fn map_key(&self) -> Key;
+}
+impl MapKey for f64 {
+    fn map_key(&self) -> Key {
+        Key::num(*self)
+    }
+}
+impl MapKey for Str {
+    fn map_key(&self) -> Key {
+        Key::Str(self.clone())
+    }
+}
+impl MapKey for bool {
+    fn map_key(&self) -> Key {
+        Key::Bool(*self)
+    }
+}
+
+struct SetInner<K> {
+    entries: Vec<Option<K>>,
+    index: std::collections::HashMap<Key, usize>,
+    live: usize,
+}
+impl<K: MapKey> SetInner<K> {
+    fn compact(&mut self) {
+        if self.entries.len() > 32 && self.live * 2 < self.entries.len() {
+            let mut next = Vec::with_capacity(self.live);
+            self.index.clear();
+            for item in self.entries.drain(..).flatten() {
+                self.index.insert(item.map_key(), next.len());
+                next.push(Some(item));
+            }
+            self.entries = next;
+        }
+    }
+}
+
+/// Insertion-ordered JavaScript `Set<T>`.
+pub struct JsSet<K>(Rc<std::cell::RefCell<SetInner<K>>>);
+impl<K> Clone for JsSet<K> {
+    fn clone(&self) -> Self {
+        JsSet(self.0.clone())
+    }
+}
+impl<K: MapKey> JsSet<K> {
+    pub fn new() -> Self {
+        JsSet(Rc::new(std::cell::RefCell::new(SetInner { entries: Vec::new(), index: Default::default(), live: 0 })))
+    }
+    pub fn from_list(items: &[K]) -> Self {
+        let s = Self::new();
+        for item in items {
+            s.add(item.clone());
+        }
+        s
+    }
+    pub fn from_set(other: &Self) -> Self {
+        let s = Self::new();
+        for item in other.0.borrow().entries.iter().flatten() {
+            s.add(item.clone());
+        }
+        s
+    }
+    pub fn size(&self) -> f64 {
+        self.0.borrow().live as f64
+    }
+    pub fn has(&self, k: &K) -> bool {
+        self.0.borrow().index.contains_key(&k.map_key())
+    }
+    pub fn add(&self, k: K) -> Self {
+        let mut inner = self.0.borrow_mut();
+        let key = k.map_key();
+        if !inner.index.contains_key(&key) {
+            let idx = inner.entries.len();
+            inner.entries.push(Some(k));
+            inner.index.insert(key, idx);
+            inner.live += 1;
+        }
+        self.clone()
+    }
+    pub fn delete(&self, k: &K) -> bool {
+        let mut inner = self.0.borrow_mut();
+        let Some(idx) = inner.index.remove(&k.map_key()) else { return false };
+        inner.entries[idx] = None;
+        inner.live -= 1;
+        inner.compact();
+        true
+    }
+    pub fn clear(&self) {
+        let mut inner = self.0.borrow_mut();
+        inner.entries.clear();
+        inner.index.clear();
+        inner.live = 0;
+    }
+    pub fn to_list(&self) -> List<K> {
+        let inner = self.0.borrow();
+        let mut out = Vec::with_capacity(inner.live);
+        for item in inner.entries.iter().flatten() {
+            out.push(item.clone());
+        }
+        Rc::new(out)
+    }
+}
+impl<K: 'static> JsSet<K> {
+    pub fn dep(&self) -> crate::Dep {
+        crate::Dep::held(self.0.clone())
+    }
+}
+
+struct MapInner<K, V> {
+    entries: Vec<Option<(K, V)>>,
+    index: std::collections::HashMap<Key, usize>,
+    live: usize,
+}
+impl<K: MapKey, V> MapInner<K, V> {
+    fn compact(&mut self) {
+        if self.entries.len() > 32 && self.live * 2 < self.entries.len() {
+            let mut next = Vec::with_capacity(self.live);
+            self.index.clear();
+            for (k, v) in self.entries.drain(..).flatten() {
+                self.index.insert(k.map_key(), next.len());
+                next.push(Some((k, v)));
+            }
+            self.entries = next;
+        }
+    }
+}
+
+/// Insertion-ordered JavaScript `Map<K, V>`.
+pub struct JsMap<K, V>(Rc<std::cell::RefCell<MapInner<K, V>>>);
+impl<K, V> Clone for JsMap<K, V> {
+    fn clone(&self) -> Self {
+        JsMap(self.0.clone())
+    }
+}
+impl<K: MapKey, V: Clone> JsMap<K, V> {
+    pub fn new() -> Self {
+        JsMap(Rc::new(std::cell::RefCell::new(MapInner { entries: Vec::new(), index: Default::default(), live: 0 })))
+    }
+    pub fn from_map(other: &Self) -> Self {
+        let m = Self::new();
+        for (k, v) in other.0.borrow().entries.iter().flatten() {
+            m.set(k.clone(), v.clone());
+        }
+        m
+    }
+    pub fn size(&self) -> f64 {
+        self.0.borrow().live as f64
+    }
+    pub fn has(&self, k: &K) -> bool {
+        self.0.borrow().index.contains_key(&k.map_key())
+    }
+    pub fn get(&self, k: &K) -> Option<V> {
+        let inner = self.0.borrow();
+        let &idx = inner.index.get(&k.map_key())?;
+        inner.entries[idx].as_ref().map(|(_, v)| v.clone())
+    }
+    pub fn set(&self, k: K, v: V) -> Self {
+        let mut inner = self.0.borrow_mut();
+        let key = k.map_key();
+        if let Some(&idx) = inner.index.get(&key) {
+            if let Some(slot) = &mut inner.entries[idx] {
+                slot.1 = v;
+            }
+        } else {
+            let idx = inner.entries.len();
+            inner.entries.push(Some((k, v)));
+            inner.index.insert(key, idx);
+            inner.live += 1;
+        }
+        self.clone()
+    }
+    pub fn delete(&self, k: &K) -> bool {
+        let mut inner = self.0.borrow_mut();
+        let Some(idx) = inner.index.remove(&k.map_key()) else { return false };
+        inner.entries[idx] = None;
+        inner.live -= 1;
+        inner.compact();
+        true
+    }
+    pub fn clear(&self) {
+        let mut inner = self.0.borrow_mut();
+        inner.entries.clear();
+        inner.index.clear();
+        inner.live = 0;
+    }
+    pub fn keys_list(&self) -> List<K> {
+        let inner = self.0.borrow();
+        let mut out = Vec::with_capacity(inner.live);
+        for (k, _) in inner.entries.iter().flatten() {
+            out.push(k.clone());
+        }
+        Rc::new(out)
+    }
+    pub fn values_list(&self) -> List<V> {
+        let inner = self.0.borrow();
+        let mut out = Vec::with_capacity(inner.live);
+        for (_, v) in inner.entries.iter().flatten() {
+            out.push(v.clone());
+        }
+        Rc::new(out)
+    }
+    pub fn entries_list(&self) -> Vec<(K, V)> {
+        let inner = self.0.borrow();
+        let mut out = Vec::with_capacity(inner.live);
+        for (k, v) in inner.entries.iter().flatten() {
+            out.push((k.clone(), v.clone()));
+        }
+        out
+    }
+}
+impl<K: 'static, V: 'static> JsMap<K, V> {
+    pub fn dep(&self) -> crate::Dep {
+        crate::Dep::held(self.0.clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

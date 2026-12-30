@@ -755,6 +755,90 @@ impl<'a> Compiler<'a> {
                 ), Ty::Promise(std::rc::Rc::new(t))))
             }
             ("Promise", _) => self.fail_hint(n.span, "new Promise needs one function", "Such as new Promise<void>((resolve) => setTimeout(resolve, 1000))"),
+            ("Set", _) => {
+                if args.len() > 1 {
+                    return self.fail(n.span, "new Set takes at most 1 value");
+                }
+                let explicit = match n.type_arguments.as_ref().map(|t| &t.params[..]) {
+                    Some([t]) => Some(self.ty(t)?),
+                    Some(_) => return self.fail(n.span, "Set takes 1 type parameter, such as new Set<string>()"),
+                    None => match want { Some(Ty::Set(t)) => Some((**t).clone()), _ => None },
+                };
+                match args.first() {
+                    None => {
+                        let Some(k) = explicit else {
+                            return self.fail_hint(n.span, "This does not say what the Set holds", "Name the type too, such as new Set<string>()");
+                        };
+                        if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
+                            return self.fail_hint(n.span, format!("Set<{}> is not supported yet", self.show(&k)), "Set values must be string, number or boolean");
+                        }
+                        let rk = self.rust(&k);
+                        Ok((format!("JsSet::<{rk}>::new()"), Ty::Set(std::rc::Rc::new(k))))
+                    }
+                    Some(arg) => {
+                        let arg_want = explicit.clone().map(Ty::array);
+                        let (c, t) = self.expr(arg, arg_want.as_ref())?;
+                        let (k, code) = match &t {
+                            Ty::EmptyArray => {
+                                let Some(ref k) = explicit else {
+                                    return self.fail_hint(n.span, "This does not say what the Set holds", "Name the type too, such as new Set<string>([])");
+                                };
+                                (k.clone(), format!("JsSet::<{}>::new()", self.rust(k)))
+                            }
+                            Ty::Set(item) => ((**item).clone(), format!("JsSet::from_set(&{c})")),
+                            Ty::Array(item) | Ty::Iter(item) => ((**item).clone(), format!("JsSet::from_list(&{c})")),
+                            _ => return self.fail_hint(arg.span(), format!("new Set cannot be created from {}", self.show(&t)), "Pass a list or another Set"),
+                        };
+                        if let Some(ex) = &explicit {
+                            if *ex != k {
+                                return self.fail(arg.span(), format!("This Set holds {}, not {}", self.show(ex), self.show(&k)));
+                            }
+                        }
+                        if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
+                            return self.fail_hint(n.span, format!("Set<{}> is not supported yet", self.show(&k)), "Set values must be string, number or boolean");
+                        }
+                        Ok((code, Ty::Set(std::rc::Rc::new(k))))
+                    }
+                }
+            }
+            ("Map", _) => {
+                if args.len() > 1 {
+                    return self.fail(n.span, "new Map takes at most 1 value");
+                }
+                let explicit = match n.type_arguments.as_ref().map(|t| &t.params[..]) {
+                    Some([k, v]) => Some((self.ty(k)?, self.ty(v)?)),
+                    Some(_) => return self.fail(n.span, "Map takes 2 type parameters, such as new Map<string, number>()"),
+                    None => match want { Some(Ty::Map(k, v)) => Some(((**k).clone(), (**v).clone())), _ => None },
+                };
+                match args.first() {
+                    None => {
+                        let Some((k, v)) = explicit else {
+                            return self.fail_hint(n.span, "This does not say what the Map holds", "Name the types too, such as new Map<string, number>()");
+                        };
+                        if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
+                            return self.fail_hint(n.span, format!("Map key {} is not supported yet", self.show(&k)), "Map keys must be string, number or boolean");
+                        }
+                        if v.is_event() || v == Ty::Void {
+                            return self.fail(n.span, format!("{} cannot be kept in a Map", self.show(&v)));
+                        }
+                        let (rk, rv) = (self.rust(&k), self.rust(&v));
+                        Ok((format!("JsMap::<{rk}, {rv}>::new()"), Ty::Map(std::rc::Rc::new(k), std::rc::Rc::new(v))))
+                    }
+                    Some(arg) => {
+                        let (c, t) = self.expr(arg, want)?;
+                        let Ty::Map(ak, av) = t else {
+                            return self.fail_hint(arg.span(), format!("new Map cannot be created from {}", self.show(&t)), "Use new Map<K, V>() and fill it with .set(key, value), or copy another Map with new Map(other)");
+                        };
+                        let (k, v) = ((*ak).clone(), (*av).clone());
+                        if let Some((ek, ev)) = &explicit {
+                            if *ek != k || *ev != v {
+                                return self.fail(arg.span(), format!("This Map is Map<{}, {}>, not Map<{}, {}>", self.show(&k), self.show(&v), self.show(ek), self.show(ev)));
+                            }
+                        }
+                        Ok((format!("JsMap::from_map(&{c})"), Ty::Map(std::rc::Rc::new(k), std::rc::Rc::new(v))))
+                    }
+                }
+            }
             ("Date", _) => self.fail_hint(n.span, "new Date is not supported yet", "Date.now() works"),
             (x, _) => self.fail(n.span, format!("new {x} is not supported yet")),
         }

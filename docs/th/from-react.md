@@ -37,7 +37,7 @@
 
 - แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript
 - `useMemo`, `useContext`, `useReducer`, hook ที่เขียนเอง และ class component
-- `new Date()`, `JSON`, `Map`, `Set` และ regular expression
+- `new Date()` และ regular expression
 
 `useMemo` มักไม่จำเป็น เพราะโค้ดเป็นโปรแกรมจริง ถ้าคำนวณนานจนจอค้าง ให้ย้ายไปเป็น[คำสั่ง Rust](guide/native.md)
 

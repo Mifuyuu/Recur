@@ -40,7 +40,7 @@ pub use menu::MenuItem;
 pub use native::{FileInfo, JobRef, LogPart, PickedFile};
 pub use recur_native::Update;
 pub use store::{Dep, EffectFn, Event, Setter, Store, Task};
-pub use value::{List, Str};
+pub use value::{JsMap, JsSet, Key, List, MapKey, Str};
 #[cfg(feature = "window")]
 pub use window::run;
 
