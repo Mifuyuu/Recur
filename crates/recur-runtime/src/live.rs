@@ -119,6 +119,9 @@ impl Event {
         Event {
             stopped: self.stopped.clone(), prevented: self.prevented.clone(), value: self.value.clone(), checked: self.checked, key: self.key.clone(),
             shift: self.shift, ctrl: self.ctrl, alt: self.alt, meta: self.meta, repeat: self.repeat,
+            client_x: self.client_x, client_y: self.client_y, button: self.button,
+            scroll_top: self.scroll_top, scroll_left: self.scroll_left, scroll_height: self.scroll_height, scroll_width: self.scroll_width,
+            client_height: self.client_height, client_width: self.client_width,
         }
     }
     pub fn join(&self, twin: &Event) {

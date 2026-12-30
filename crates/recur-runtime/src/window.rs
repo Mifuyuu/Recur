@@ -427,6 +427,7 @@ impl ApplicationHandler<Note> for Shell {
                 r.session.set_window(r.window.is_maximized(), on);
                 if !on {
                     r.keys = ModifiersState::empty();
+                    r.session.set_modifiers(false, false, false, false);
                 }
             }
             WindowEvent::CursorMoved { position: p, .. } => r.session.pointer_moved(p.x as f32 / k, p.y as f32 / k),
@@ -435,8 +436,16 @@ impl ApplicationHandler<Note> for Shell {
                 ElementState::Pressed => r.session.pointer_down_with(r.keys.shift_key()),
                 ElementState::Released => r.session.pointer_up(),
             },
+            WindowEvent::MouseInput { state, button: MouseButton::Middle, .. } => match state {
+                ElementState::Pressed => r.session.pointer_button_down(1),
+                ElementState::Released => r.session.pointer_button_up(1),
+            },
             // Menus come when the button goes up on Windows, and when it goes down elsewhere.
             WindowEvent::MouseInput { state, button: MouseButton::Right, .. } => {
+                match state {
+                    ElementState::Pressed => r.session.pointer_button_down(2),
+                    ElementState::Released => r.session.pointer_button_up(2),
+                }
                 if (state == ElementState::Released) == cfg!(windows) {
                     r.session.context_menu();
                 }
@@ -449,7 +458,10 @@ impl ApplicationHandler<Note> for Shell {
                 // Like in browsers, Shift turns the wheel sideways.
                 if r.keys.shift_key() && x == 0.0 { r.session.wheel(y, 0.0) } else { r.session.wheel(x, y) }
             }
-            WindowEvent::ModifiersChanged(m) => r.keys = m.state(),
+            WindowEvent::ModifiersChanged(m) => {
+                r.keys = m.state();
+                r.session.set_modifiers(r.keys.shift_key(), r.keys.control_key(), r.keys.alt_key(), r.keys.super_key());
+            }
             // Made-up presses arrive for keys that were already down when the window got the keyboard.
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => match event.state {
                 ElementState::Pressed if is_synthetic => {}
@@ -459,7 +471,7 @@ impl ApplicationHandler<Note> for Shell {
                     self.change(Box::new(move |l| l.restart = Some(app)));
                 }
                 ElementState::Pressed => r.session.key_down(&press(&event, r.keys)),
-                ElementState::Released => r.session.key_up(&key_name(&event.logical_key)),
+                ElementState::Released => r.session.key_up_press(&press(&event, r.keys)),
             },
             WindowEvent::Ime(Ime::Preedit(text, at)) => r.session.compose(&text, at.map(|a| a.1)),
             WindowEvent::Ime(Ime::Commit(text)) => r.session.type_text(&text),

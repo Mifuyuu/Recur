@@ -34,7 +34,7 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
 | Used on | What there is |
 |---|---|
-| All tags | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| All tags | `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `aria-label`, `aria-live` |
 | `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
 | Checkboxes | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
 | `textarea` | The same as `input`, and `rows` |
@@ -45,8 +45,10 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
 - `email`, `url` and `tel` accept text just like `text`, but do not check that it is well formed.
 - Events have `preventDefault()` and `stopPropagation()`.
+- Mouse events (`MouseEvent`) have `clientX`, `clientY`, `button` (0 left, 1 middle, 2 right), `shiftKey`, `ctrlKey`, `altKey`, `metaKey`.
 - `onChange` has `e.target.value` and `e.target.checked`.
-- `onKeyDown` has `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`.
+- `onKeyDown` and `onKeyUp` have `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`.
+- `onScroll` (`UIEvent`) has `e.currentTarget` / `e.target` `scrollTop`, `scrollLeft`, `scrollHeight`, `scrollWidth`, `clientHeight`, `clientWidth`.
 
 ## Code in buttons and functions
 

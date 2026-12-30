@@ -156,6 +156,17 @@ pub struct Event {
     pub alt: bool,
     pub meta: bool,
     pub repeat: bool,
+    /// `MouseEvent` coordinates in CSS pixels and button index (0 left, 1 middle, 2 right).
+    pub client_x: f64,
+    pub client_y: f64,
+    pub button: f64,
+    /// `UIEvent` scroll metrics on `e.target` / `e.currentTarget`.
+    pub scroll_top: f64,
+    pub scroll_left: f64,
+    pub scroll_height: f64,
+    pub scroll_width: f64,
+    pub client_height: f64,
+    pub client_width: f64,
 }
 impl Event {
     pub fn stop_propagation(&self) {

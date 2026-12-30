@@ -34,7 +34,7 @@
 
 | ใช้กับ | มีอะไร |
 |---|---|
-| ทุกแท็ก | `className`, `key`, `ref`, `onClick`, `onContextMenu`, `onKeyDown`, `onFocus`, `onBlur`, `tabIndex`, `aria-label`, `aria-live` |
+| ทุกแท็ก | `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `aria-label`, `aria-live` |
 | `input` | `type` (text, search, email, url, tel, password, checkbox), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `disabled`, `autoFocus` |
 | กล่องติ๊ก | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
 | `textarea` | เหมือน `input` และมี `rows` |
@@ -45,8 +45,10 @@
 
 - `email`, `url`, `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
 - เหตุการณ์มี `preventDefault()` และ `stopPropagation()`
+- เหตุการณ์เมาส์ (`MouseEvent`) มี `clientX`, `clientY`, `button` (0 ซ้าย, 1 กลาง, 2 ขวา), `shiftKey`, `ctrlKey`, `altKey`, `metaKey`
 - `onChange` มี `e.target.value` กับ `e.target.checked`
-- `onKeyDown` มี `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`
+- `onKeyDown` และ `onKeyUp` มี `key`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `repeat`
+- `onScroll` (`UIEvent`) มี `e.currentTarget` / `e.target` `scrollTop`, `scrollLeft`, `scrollHeight`, `scrollWidth`, `clientHeight`, `clientWidth`
 
 ## โค้ดในปุ่มและฟังก์ชัน
 

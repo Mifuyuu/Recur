@@ -18,7 +18,15 @@ declare module "recur" {
 
   // Events
   interface AnyEvent { preventDefault(): void; stopPropagation(): void }
-  export interface MouseEvent<T = HTMLElement> extends AnyEvent {}
+  export interface MouseEvent<T = HTMLElement> extends AnyEvent {
+    clientX: number;
+    clientY: number;
+    button: number;
+    shiftKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    metaKey: boolean;
+  }
   export interface FormEvent<T = HTMLElement> extends AnyEvent {}
   export interface ChangeEvent<T = HTMLInputElement> extends AnyEvent { target: { value: string; checked: boolean }; currentTarget: { value: string; checked: boolean } }
   export interface FocusEvent<T = HTMLElement> extends AnyEvent { target: { value: string }; currentTarget: { value: string } }
@@ -31,6 +39,18 @@ declare module "recur" {
     repeat: boolean;
     target: { value: string };
     currentTarget: { value: string };
+  }
+  interface ScrollTarget {
+    scrollTop: number;
+    scrollLeft: number;
+    scrollHeight: number;
+    scrollWidth: number;
+    clientHeight: number;
+    clientWidth: number;
+  }
+  export interface UIEvent<T = HTMLElement> extends AnyEvent {
+    target: ScrollTarget;
+    currentTarget: ScrollTarget;
   }
 
   // Everything that takes a while gives a Promise, or a Task if it is given onDone or onError.
@@ -113,10 +133,18 @@ declare namespace JSX {
     ref?: import("recur").RefObject<T>;
     className?: string;
     onClick?: Handler<import("recur").MouseEvent>;
+    onDoubleClick?: Handler<import("recur").MouseEvent>;
     onContextMenu?: Handler<import("recur").MouseEvent>;
+    onMouseDown?: Handler<import("recur").MouseEvent>;
+    onMouseUp?: Handler<import("recur").MouseEvent>;
+    onMouseMove?: Handler<import("recur").MouseEvent>;
+    onMouseEnter?: Handler<import("recur").MouseEvent>;
+    onMouseLeave?: Handler<import("recur").MouseEvent>;
     onKeyDown?: Handler<import("recur").KeyboardEvent>;
+    onKeyUp?: Handler<import("recur").KeyboardEvent>;
     onFocus?: Handler<import("recur").FocusEvent>;
     onBlur?: Handler<import("recur").FocusEvent>;
+    onScroll?: Handler<import("recur").UIEvent>;
     tabIndex?: number;
     "aria-label"?: string;
     "aria-live"?: "polite" | "assertive" | "off";

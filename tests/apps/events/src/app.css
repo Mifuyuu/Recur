@@ -1,0 +1,35 @@
+body {
+  padding: 12px;
+  font-size: 14px;
+}
+
+.outer {
+  width: 240px;
+  height: 100px;
+  padding: 16px;
+  background: #e2e8f0;
+}
+
+.inner {
+  width: 120px;
+  height: 48px;
+  background: #cbd5e1;
+}
+
+.pad {
+  width: 240px;
+  height: 60px;
+  background: #f1f5f9;
+}
+
+.scroller {
+  width: 200px;
+  height: 80px;
+  overflow: auto;
+  border: 1px solid #94a3b8;
+}
+
+.tall {
+  width: 320px;
+  height: 300px;
+}

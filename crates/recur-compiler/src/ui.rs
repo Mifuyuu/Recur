@@ -376,7 +376,7 @@ impl<'a> Compiler<'a> {
                             self.modules[me].hooks.insert(x.local.name.to_string(), n);
                         }
                         "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" => {}
-                        "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" => {}
+                        "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" | "UIEvent" => {}
                         n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef and useWindow".into())),
                         n => {
                             let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "useState", "useEffect", "useRef", "useWindow"])).map(|k| format!("Did you mean {k}?"));
