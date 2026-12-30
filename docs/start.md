@@ -49,13 +49,17 @@ The app window opens. Leave it open, then open `my-app/src/App.tsx` in your code
 
 ## Everyday commands
 
+If you are already inside the app folder, you can leave out `my-app` (it defaults to `.`).
+
 | Command | What it does |
 |---|---|
-| `recur dev my-app` | Opens the app and shows your edits right away |
-| `recur check my-app` | Only checks the code |
-| `recur run my-app` | Builds the app and opens it |
-| `recur build my-app` | Creates the program in `my-app/dist/` |
-| `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
+| `recur dev [my-app]` | Opens the app and shows your edits right away |
+| `recur check [my-app]` | Only checks the code |
+| `recur run [my-app]` | Builds the app and opens it |
+| `recur build [my-app]` | Creates the program in `my-app/dist/` |
+| `recur clean [my-app]` | Removes `.recur/` and `dist/` build files |
+| `recur doctor [my-app]` | Checks Rust, Recur runtime files, and the app |
+| `recur installer [my-app]` | Creates a Windows installer in `my-app/dist/` |
 | `recur version` | Shows which version of Recur you have |
 
 ## Next steps

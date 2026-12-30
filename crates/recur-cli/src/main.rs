@@ -1,4 +1,5 @@
-//! `recur new | check | build | run | installer | key | update`
+//! `recur new | dev | check | build | run | clean | doctor | installer | key | update`
+mod doctor;
 mod installer;
 mod pe;
 mod resource;
@@ -6,23 +7,28 @@ mod update;
 
 use recur_compiler::diag::{Diag, Level};
 use recur_compiler::full_path;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{exit, Command, Stdio};
 
 const HELP: &str = concat!("Recur v", env!("CARGO_PKG_VERSION"), ": write the screen in React-style TSX and CSS, and get a native program
 
 Commands
-  recur new   <folder>      create a new app
-  recur dev   <folder>      open the app and follow every change you save (needs no Rust)
-  recur check <folder>      only check the code, without a build
-  recur build <folder>      build a program into dist/ in the app folder
-  recur run   <folder>      build, then open it
-  recur installer <folder>
+  recur new    <folder>     create a new app
+  recur dev    [folder]     open the app and follow every change you save (needs no Rust)
+  recur check  [folder]     only check the code, without a build
+  recur build  [folder]     build a program into dist/ in the app folder
+  recur run    [folder]     build, then open it
+  recur clean  [folder]     remove .recur/ and dist/ build files in the app folder
+  recur doctor [folder]     check Rust, Recur runtime files, and the app
+  recur installer [folder]
                             make a Windows installer in dist/
   recur key <file>          create the secret key that signs updates
-  recur update <folder> --key <key file>
+  recur update [folder] --key <key file>
                             make an installer and a signed update file, see docs/UPDATE.md
   recur version             show which version of Recur this is (also -v and --version)
+
+  [folder] defaults to the current folder (.) when omitted.
 
 Options of update
   --key <file>         the secret key, can be given more than once while changing keys
@@ -30,9 +36,9 @@ Options of update
   --notes \"<text>\"     tell people what is new in this version
   --setup <file>       use an installer that is already made and signed
 
-Options of build, run, installer and update
+Options of build, run, installer, update and doctor
   --painter cpu|gpu    what draws the screen (cpu is the default and uses less memory)
-  --target <triple>    build for another system, such as x86_64-pc-windows-gnu
+  --target <triple>    build (or check with doctor) for another system, such as x86_64-pc-windows-gnu
   --out <file>         where to put the program
   --debug              builds faster, but the program is larger and slower (not for installer and update)
   --sign \"<command>\"   sign Windows programs with this command, {file} is the file to sign
@@ -79,11 +85,15 @@ fn main() {
     if matches!(command.as_str(), "version" | "-v" | "-V" | "--version") {
         return println!(concat!("recur ", env!("CARGO_PKG_VERSION")));
     }
+    if !matches!(command.as_str(), "new" | "key" | "update" | "dev" | "check" | "build" | "installer" | "run" | "clean" | "doctor") {
+        fail(format!("Unknown command {command}\n\n{HELP}"));
+    }
     let mut o = Options { dir: PathBuf::new(), painter: "cpu".into(), target: None, out: None, debug: false, sign: std::env::var("RECUR_SIGN").ok().filter(|s| !s.trim().is_empty()) };
     let (mut keys, mut notes, mut ready) = (Vec::new(), String::new(), None);
     while let Some(a) = args.next() {
         let mut value = |n: &str| args.next().unwrap_or_else(|| fail(format!("{n} needs a value after it")));
         match a.as_str() {
+            "-h" | "--help" => return println!("{HELP}"),
             "--painter" => o.painter = value("--painter"),
             "--target" => o.target = Some(value("--target")),
             "--out" => o.out = Some(value("--out").into()),
@@ -97,8 +107,13 @@ fn main() {
             x => fail(format!("Unexpected value: {x}")),
         }
     }
-    if o.dir.as_os_str().is_empty() {
-        fail(if command == "key" { "Say where to keep the key too, such as recur key C:\\keys\\my-app.key" } else { "Say which app folder too, such as recur run examples/counter" });
+    let explicit_dir = !o.dir.as_os_str().is_empty();
+    if !explicit_dir {
+        match command.as_str() {
+            "new" => fail("Say where to create the app, such as recur new my-app"),
+            "key" => fail("Say where to keep the key too, such as recur key C:\\keys\\my-app.key"),
+            _ => o.dir = PathBuf::from("."),
+        }
     }
     if !matches!(o.painter.as_str(), "cpu" | "gpu") {
         fail("--painter can be cpu or gpu");
@@ -113,6 +128,8 @@ fn main() {
             println!("No problems found");
         }
         "build" => println!("Done: {}", build(&o).display()),
+        "clean" => clean(&o),
+        "doctor" => doctor::run(&o.dir, explicit_dir, o.target.as_deref()),
         "installer" => {
             let made = installer::make(o);
             println!("Done: {} ({:.1} MB)", made.file.display(), made.size as f64 / 1048576.0);
@@ -125,7 +142,39 @@ fn main() {
             let s = Command::new(&exe).status().unwrap_or_else(|e| fail(format!("Cannot open {}: {e}", exe.display())));
             exit(s.code().unwrap_or(1));
         }
-        c => fail(format!("Unknown command {c}\n\n{HELP}")),
+        _ => unreachable!(),
+    }
+}
+
+fn clean(o: &Options) {
+    if !o.dir.is_dir() {
+        fail(format!("Cannot find the folder {}", o.dir.display()));
+    }
+    if !o.dir.join("recur.json").exists() {
+        fail(format!("Cannot find recur.json in {}", o.dir.display()));
+    }
+    let mut targets = vec![o.dir.join(".recur"), o.dir.join("dist")];
+    if std::env::var_os("RECUR_BUILD_DIR").is_some() {
+        let external = work_folder(o, &app_name(&o.dir));
+        // The variable may name a folder of apps, and then this is the source of one.
+        if external.join("recur.json").exists() || full_path(&external).is_some_and(|e| full_path(&o.dir).unwrap().starts_with(e)) {
+            fail(format!("{} is an app, not a build folder, so nothing was removed. Set RECUR_BUILD_DIR to a folder of its own", external.display()));
+        }
+        // Only a build writes this line. Anything else there belongs to somebody.
+        if std::fs::read_to_string(external.join("Cargo.toml")).is_ok_and(|t| t.contains("recur-runtime/painter-cpu")) {
+            targets.push(external);
+        }
+    }
+    let mut removed = 0usize;
+    for path in targets {
+        if path.exists() {
+            std::fs::remove_dir_all(&path).unwrap_or_else(|e| fail(format!("Cannot remove {}: {e}", path.display())));
+            println!("Removed {}", path.display());
+            removed += 1;
+        }
+    }
+    if removed == 0 {
+        println!("Nothing to clean");
     }
 }
 
@@ -250,10 +299,21 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
         write_bytes(&file, &bytes);
         c.arg(format!("-Clink-arg={}", file.display()));
     }
-    let r = c.output().unwrap_or_else(|e| fail(format!("Cannot run cargo: {e}. Install Rust from https://rustup.rs first")));
-    if !r.status.success() {
-        let text = String::from_utf8_lossy(&r.stderr);
-        eprintln!("{text}");
+    c.stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap_or_else(|e| fail(format!("Cannot run cargo: {e}. Install Rust from https://rustup.rs first")));
+    let mut text = String::new();
+    if let Some(stderr) = child.stderr.take() {
+        let mut reader = BufReader::new(stderr);
+        let mut buf = Vec::new();
+        while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+            let line = String::from_utf8_lossy(&buf);
+            eprint!("{line}");
+            text.push_str(&line);
+            buf.clear();
+        }
+    }
+    let status = child.wait().unwrap_or_else(|e| fail(format!("Cannot wait for cargo: {e}")));
+    if !status.success() {
         if let (Some(t), true) = (&o.target, text.contains("target may not be installed")) {
             fail(format!("Rust on this computer cannot build for {t} yet. Add it with: rustup target add {t}"));
         }
