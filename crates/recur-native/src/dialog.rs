@@ -38,6 +38,7 @@ pub fn thai() -> bool {
 }
 
 /// Name and pattern of each filter.
+#[cfg(not(target_os = "macos"))]
 fn filters(types: &[&str], between: &str) -> Vec<(String, String)> {
     let mut f = Vec::new();
     if !types.is_empty() {
@@ -69,7 +70,58 @@ fn programs(ask: &Ask) -> Vec<Command> {
     c.arg(FLAG).arg(if ask.save { "save" } else { "open" }).arg(ask.owner.to_string()).arg(&ask.name).arg(ask.types.join("|"));
     vec![c]
 }
-#[cfg(not(windows))]
+
+/// Builds `(script, argv)` for macOS `osascript`, passing dynamic values via `argv` to avoid injection.
+#[cfg(any(target_os = "macos", test))]
+fn macos_osascript(ask: &Ask) -> (&'static str, Vec<String>) {
+    if ask.save {
+        let clean: String = ask.name.chars().filter(|c| !c.is_control()).collect();
+        if clean.is_empty() {
+            (
+                "try\nreturn POSIX path of (choose file name)\non error number -128\nreturn \"\"\nend try",
+                Vec::new(),
+            )
+        } else {
+            (
+                "on run argv\ntry\nreturn POSIX path of (choose file name default name (item 1 of argv))\non error number -128\nreturn \"\"\nend try\nend run",
+                vec![clean],
+            )
+        }
+    } else {
+        // macOS `choose file of type` accepts bare extensions without leading dots (e.g. "txt", "png").
+        let exts: Vec<String> = ask
+            .types
+            .iter()
+            .filter_map(|t| t.strip_prefix('.'))
+            .filter(|t| !t.is_empty() && !t.contains('.'))
+            .map(String::from)
+            .collect();
+        if exts.is_empty() {
+            (
+                "try\nreturn POSIX path of (choose file)\non error number -128\nreturn \"\"\nend try",
+                Vec::new(),
+            )
+        } else {
+            (
+                "on run argv\ntry\nreturn POSIX path of (choose file of type argv)\non error number -128\nreturn \"\"\nend try\nend run",
+                exts,
+            )
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn programs(ask: &Ask) -> Vec<Command> {
+    let (script, args) = macos_osascript(ask);
+    let mut c = Command::new("osascript");
+    c.arg("-e").arg(script);
+    if !args.is_empty() {
+        c.arg("--").args(&args);
+    }
+    vec![c]
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn programs(ask: &Ask) -> Vec<Command> {
     let mut z = Command::new("zenity");
     z.arg("--file-selection");
@@ -274,3 +326,28 @@ mod shell {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{macos_osascript, Ask};
+
+    #[test]
+    fn builds_safe_macos_osascript_arguments() {
+        let (s, a) = macos_osascript(&Ask { save: false, name: String::new(), types: Vec::new(), owner: 0 });
+        assert!(s.contains("choose file"));
+        assert!(a.is_empty());
+
+        let (s, a) = macos_osascript(&Ask { save: false, name: String::new(), types: vec![".txt", ".md", ".tar.gz"], owner: 0 });
+        assert!(s.contains("of type argv"));
+        assert_eq!(a, vec!["txt", "md"]);
+
+        let (s, a) = macos_osascript(&Ask { save: true, name: "note\"1\n.txt".into(), types: vec![".txt"], owner: 0 });
+        assert!(s.contains("default name (item 1 of argv)"));
+        assert_eq!(a, vec!["note\"1.txt"]);
+
+        let (s, a) = macos_osascript(&Ask { save: true, name: String::new(), types: Vec::new(), owner: 0 });
+        assert!(s.contains("choose file name"));
+        assert!(a.is_empty());
+    }
+}
+

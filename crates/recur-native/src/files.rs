@@ -88,7 +88,14 @@ pub fn data_folder() -> Option<PathBuf> {
             path.filter(|p| p.is_absolute())
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|h| h.join("Library/Application Support"))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let absolute = |v: &str| std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute());
         absolute("XDG_DATA_HOME").or_else(|| absolute("HOME").map(|h| h.join(".local/share")))

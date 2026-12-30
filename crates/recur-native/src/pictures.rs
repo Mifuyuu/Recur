@@ -183,14 +183,18 @@ impl Spool {
     fn again(&self) -> std::io::Result<File> {
         #[cfg(windows)]
         return File::open(&self.path);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
-            File::open(format!("/proc/self/fd/{}", self.f.as_raw_fd())).or_else(|_| {
-                let mut f = self.f.try_clone()?;
-                f.seek(SeekFrom::Start(0))?;
-                Ok(f)
-            })
+            if let Ok(f) = File::open(format!("/proc/self/fd/{}", self.f.as_raw_fd())) {
+                return Ok(f);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let mut f = self.f.try_clone()?;
+            f.seek(SeekFrom::Start(0))?;
+            Ok(f)
         }
     }
 }

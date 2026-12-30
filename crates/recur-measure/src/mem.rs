@@ -175,3 +175,52 @@ pub mod sys {
         unsafe { SetConsoleOutputCP(65001) };
     }
 }
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub mod sys {
+    pub const COLUMNS: [&str; 3] = ["RSS", "RSS", "RSS"];
+    pub const LEGEND: &str = "RSS = หน่วยความจำทั้งหมดที่โปรเซสแตะ (MB)";
+
+    pub fn family(root: u32) -> Vec<u32> {
+        let mut parents = Vec::new();
+        if let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,ppid="]).output() {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let mut parts = line.split_whitespace();
+                if let (Some(pid), Some(ppid)) = (parts.next().and_then(|s| s.parse().ok()), parts.next().and_then(|s| s.parse().ok())) {
+                    parents.push((pid, ppid));
+                }
+            }
+        }
+        let mut all = vec![root];
+        let mut i = 0;
+        while i < all.len() {
+            all.extend(parents.iter().filter(|p| p.1 == all[i]).map(|p| p.0).collect::<Vec<_>>());
+            i += 1;
+        }
+        all
+    }
+
+    pub fn read(pid: u32) -> super::Reading {
+        let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).output().ok()?;
+        let kb: f64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        let mb = kb / 1024.0;
+        (mb > 0.0).then_some([mb, mb, mb])
+    }
+
+    pub fn system() -> String {
+        let run = |cmd: &str, args: &[&str]| {
+            std::process::Command::new(cmd)
+                .args(args)
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default()
+        };
+        let os = run("sw_vers", &["-productVersion"]);
+        let cpu = run("sysctl", &["-n", "machdep.cpu.brand_string"]);
+        format!("macOS {os}, {cpu}")
+    }
+
+    pub fn prepare() {}
+}
+
