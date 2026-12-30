@@ -47,7 +47,7 @@ Sometimes an address is only known in the running app, such as in `fetchText(url
 
 ## Native commands
 
-A package with `native/mod.rs` can have [commands](native.md), written the same way as those of an app. The Rust code can use only the standard library. The app and its packages share the names of commands, so start them with a word of your own, such as `kit.count`. The Rust types are made for each package apart, so types with the same name do not get in each other's way.
+A package with `native/mod.rs` can have [commands](native.md), written the same way as those of an app. The Rust code can use the standard library and the [crates](native.md#crates) that the app lists: a package cannot bring its own yet. The app and its packages share the names of commands, so start them with a word of your own, such as `kit.count`. The Rust types are made for each package apart, so types with the same name do not get in each other's way.
 
 `recur dev` follows changes in the files of packages too. As with the app's own commands, it cannot call the Rust code.
 

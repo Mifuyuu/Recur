@@ -41,6 +41,8 @@ struct Look<'b, 'a> {
     /// Names used so far, and those used before an `await`, which may have changed when it is over.
     read: Vec<&'b str>,
     before: Vec<(Span, &'b str)>,
+    /// Names that get a new value.
+    set: Vec<&'b str>,
 }
 impl<'b, 'a> Look<'b, 'a> {
     fn at(&mut self, e: &'b Expression<'a>) {
@@ -113,6 +115,9 @@ impl<'b, 'a> Look<'b, 'a> {
                     self.read.push(i.name.as_str());
                 }
                 self.at(&a.right);
+                if let AssignmentTarget::AssignmentTargetIdentifier(i) = &a.left {
+                    self.set.push(i.name.as_str());
+                }
             }
             Expression::ChainExpression(c) => {
                 if let ChainElement::CallExpression(c) = &c.expression {
@@ -170,7 +175,7 @@ fn exprs<'b, 'a>(s: &'b Statement<'a>) -> Vec<&'b Expression<'a>> {
     }
 }
 fn look<'b, 'a>(e: impl IntoIterator<Item = &'b Expression<'a>>) -> Look<'b, 'a> {
-    let mut l = Look { found: Vec::new(), called: None, maybe: 0, bad: None, read: Vec::new(), before: Vec::new() };
+    let mut l = Look::default();
     e.into_iter().for_each(|e| l.at(e));
     l
 }
@@ -187,6 +192,39 @@ fn waits(s: &Statement) -> bool {
         Statement::DoWhileStatement(w) => waits(&w.body) || finds(&w.test),
         Statement::ForStatement(f) => waits(&f.body) || for_parts(f).into_iter().any(finds),
         s => !look(exprs(s)).found.is_empty(),
+    }
+}
+/// Every name that gets a new value somewhere in this statement.
+fn sets<'b>(s: &'b Statement, out: &mut Vec<&'b str>) {
+    out.extend(look(exprs(s)).set);
+    let mut all = |b: &'b [Statement]| b.iter().for_each(|s| sets(s, out));
+    match s {
+        Statement::BlockStatement(b) => all(&b.body),
+        Statement::IfStatement(i) => {
+            all(std::slice::from_ref(&i.consequent));
+            all(i.alternate.as_slice());
+        }
+        Statement::SwitchStatement(x) => x.cases.iter().for_each(|c| all(&c.consequent)),
+        Statement::ForOfStatement(f) => all(std::slice::from_ref(&f.body)),
+        Statement::ForInStatement(f) => all(std::slice::from_ref(&f.body)),
+        Statement::TryStatement(t) => {
+            all(&t.block.body);
+            all(t.handler.as_ref().map_or(&[], |h| &h.body.body));
+            all(t.finalizer.as_ref().map_or(&[], |f| &f.body));
+        }
+        Statement::WhileStatement(w) => {
+            all(std::slice::from_ref(&w.body));
+            out.extend(look([&w.test]).set);
+        }
+        Statement::DoWhileStatement(w) => {
+            all(std::slice::from_ref(&w.body));
+            out.extend(look([&w.test]).set);
+        }
+        Statement::ForStatement(f) => {
+            all(std::slice::from_ref(&f.body));
+            out.extend(look(for_parts(f)).set);
+        }
+        _ => {}
     }
 }
 fn finds(e: &Expression) -> bool {
@@ -222,6 +260,12 @@ impl<'a> Compiler<'a> {
         let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len(), cell: false, late: false, drawn: false, deep: self.frame.deep, tag: None };
         self.frame.scopes.last_mut().unwrap().insert(format!("\0{rust}"), l);
         rust
+    }
+    /// Forgets what is known about everything that gets a new value in `code`, which runs before this but is compiled after it.
+    fn doubt(&mut self, code: &[&'a Statement<'a>]) {
+        let mut names = Vec::new();
+        code.iter().for_each(|s| sets(s, &mut names));
+        self.unsure(&names);
     }
     /// Uses such a name here.
     pub fn seen(&mut self, name: &str) -> String {
@@ -356,13 +400,14 @@ impl<'a> Compiler<'a> {
             }
         }
     }
-    /// What comes after a statement with more than one way through it, as a closure for all of them.
-    fn join(&mut self, rest: &'a [Statement<'a>], then: Option<&str>) -> R<(String, Option<String>)> {
+    /// What comes after a statement with more than one way through it, as a closure for all of them. `ways` are
+    /// those that lead there. They are compiled later, so what they change is looked up here.
+    fn join(&mut self, ways: &[&'a Statement<'a>], rest: &'a [Statement<'a>], then: Option<&str>) -> R<(String, Option<String>)> {
         if rest.is_empty() {
             return Ok((String::new(), then.map(String::from)));
         }
         let (clones, code) = self.after(|c| {
-            c.doubt();
+            c.doubt(ways);
             c.steps(rest, then)
         })?;
         let k = self.hidden("next", Ty::Str);
@@ -374,7 +419,7 @@ impl<'a> Compiler<'a> {
         self.good_places(&l)?;
         match x {
             Statement::BlockStatement(b) => {
-                let (code, k) = self.join(rest, then)?;
+                let (code, k) = self.join(&[x], rest, then)?;
                 let inside = self.scoped(|c| c.steps(&b.body, k.as_deref()))?;
                 Ok(format!("{code}    {{\n{inside}    }}\n"))
             }
@@ -382,21 +427,27 @@ impl<'a> Compiler<'a> {
                 let test = c.condition(&i.test)?;
                 let (yes, no) = c.proves(&i.test);
                 // If one way ends here, what follows knows that it came the other way.
+                let mut ways: Vec<_> = std::iter::once(&i.consequent).chain(&i.alternate).collect();
                 let after = if c.returns_all(std::slice::from_ref(&i.consequent)) {
+                    ways.remove(0);
                     no.clone()
                 } else if i.alternate.as_ref().is_some_and(|e| c.returns_all(std::slice::from_ref(e))) {
+                    ways.pop();
                     yes.clone()
                 } else {
                     Vec::new()
                 };
-                let (code, k) = c.with(after, |c| c.join(rest, then))?;
+                let (code, k) = c.with(after, |c| c.join(&ways, rest, then))?;
                 let a = c.with(yes, |c| c.scoped(|c| c.steps(body_of(&i.consequent), k.as_deref())))?;
                 let b = match &i.alternate { Some(e) => c.with(no, |c| c.scoped(|c| c.steps(body_of(e), k.as_deref())))?, None => c.go_on(k.as_deref()) };
                 Ok(format!("{code}    if {test} {{\n{a}    }} else {{\n{b}    }}\n"))
             }),
-            Statement::TryStatement(t) => self.try_(t, rest, then),
+            Statement::TryStatement(t) => {
+                let (code, k) = self.join(&[x], rest, then)?;
+                self.try_(t, x, code, k)
+            }
             Statement::SwitchStatement(s) => self.wait_for(&l.found, &mut |c| {
-                let (code, k) = c.join(rest, then)?;
+                let (code, k) = c.join(&[x], rest, then)?;
                 let around = Around::Later { again: None, done: k.clone(), finals: c.task().finals.len() };
                 let cases = c.cases(s, &mut |c, b| {
                     c.frame.loops.push(around.clone());
@@ -409,7 +460,7 @@ impl<'a> Compiler<'a> {
                 Ok(format!("{code}    {{ {cases}    }}\n"))
             }),
             Statement::ForOfStatement(f) => self.wait_for(&l.found, &mut |c| {
-                let (code, k) = c.join(rest, then)?;
+                let (code, k) = c.join(&[x], rest, then)?;
                 let e = c.each(f)?;
                 let (list, at) = (c.hidden("list", Ty::Str), c.hidden("at", Ty::Str));
                 let round = c.rounds(k.as_deref(), &mut |c, again| {
@@ -425,7 +476,7 @@ impl<'a> Compiler<'a> {
                 Ok(format!("{code}    {{ let {list} = {}; let {at} = Ref::new({});\n{round}    }}\n", e.list, if e.walk.is_some() { "-1f64" } else { "0f64" }))
             }),
             Statement::ForInStatement(f) => self.wait_for(&l.found, &mut |c| {
-                let (code, k) = c.join(rest, then)?;
+                let (code, k) = c.join(&[x], rest, then)?;
                 let e = c.each_in(f)?;
                 let (list, at) = (c.hidden("list", Ty::Str), c.hidden("at", Ty::Str));
                 let round = c.rounds(k.as_deref(), &mut |c, again| {
@@ -437,7 +488,7 @@ impl<'a> Compiler<'a> {
                 Ok(format!("{code}    {{ let {list} = {}; let {at} = Ref::new(0f64);\n{round}    }}\n", e.list))
             }),
             Statement::WhileStatement(w) => {
-                let (code, k) = self.join(rest, then)?;
+                let (code, k) = self.join(&[x], rest, then)?;
                 let l = look([&w.test]);
                 self.good_places(&l)?;
                 let round = self.rounds(k.as_deref(), &mut |c, again| {
@@ -448,7 +499,7 @@ impl<'a> Compiler<'a> {
             }
             Statement::DoWhileStatement(w) => {
                 self.no_wait(&[&w.test])?;
-                let (code, k) = self.join(rest, then)?;
+                let (code, k) = self.join(&[x], rest, then)?;
                 let first = self.hidden("first", Ty::Str);
                 let round = self.rounds(k.as_deref(), &mut |c, again| {
                     let f = c.seen(&first);
@@ -460,7 +511,7 @@ impl<'a> Compiler<'a> {
             }
             Statement::ForStatement(f) => {
                 self.no_wait(&for_parts(f))?;
-                let (code, k) = self.join(rest, then)?;
+                let (code, k) = self.join(&[x], rest, then)?;
                 self.scoped(|c| {
                     let (start, names) = c.for_start(f)?;
                     let first = c.hidden("first", Ty::Str);
@@ -700,8 +751,8 @@ impl<'a> Compiler<'a> {
         Ok(format!("    {{ let e = {code}; {fail}(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status, body: e.f_body }}); }}\n    return;\n"))
     }
 
-    fn try_(&mut self, t: &'a TryStatement<'a>, rest: &'a [Statement<'a>], then: Option<&str>) -> R<String> {
-        let (mut code, k) = self.join(rest, then)?;
+    /// `x` is the whole statement, `code` what comes after it, which is called `k`.
+    fn try_(&mut self, t: &'a TryStatement<'a>, x: &'a Statement<'a>, mut code: String, k: Option<String>) -> R<String> {
         let outer = self.task().fail.clone();
         let (mut after, mut fail) = (k, outer.clone());
         let mut fin = None;
@@ -710,7 +761,7 @@ impl<'a> Compiler<'a> {
                 return self.fail(Span::new(f.span.start, f.span.start + 1), "await, try and return do not work in finally yet");
             }
             let (clones, b) = self.after(|c| {
-                c.doubt();
+                c.doubt(&[x]);
                 c.block(&f.body)
             })?;
             let n = self.hidden("finally", Ty::Str);
@@ -739,7 +790,7 @@ impl<'a> Compiler<'a> {
         let r = (|| {
             if let Some(c) = &t.handler {
                 let (clones, b) = self.after(|s| {
-                    s.doubt();
+                    s.doubt(&[x]);
                     let mut start = String::new();
                     if let Some(p) = &c.param {
                         let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "Only one name can follow catch, such as catch (e)") };

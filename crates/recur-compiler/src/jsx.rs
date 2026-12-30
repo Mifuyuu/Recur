@@ -748,7 +748,24 @@ impl<'a> Compiler<'a> {
             _ => return self.fail(span, format!("{name} is not a component")),
         };
         let mut values: Vec<Option<String>> = vec![None; props.len()];
-        let (mut given, mut tag) = (Vec::new(), None);
+        let (mut given, mut tag, mut made) = (Vec::new(), None, Vec::new());
+        // The tag first: it says what the others must be.
+        let tag_name = union.and_then(|u| self.objects[u].union.as_ref()).map(|u| u.tag_field.clone());
+        for a in &e.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else { continue };
+            if let (JSXAttributeName::Identifier(n), Some(u)) = (&a.name, union) {
+                if Some(n.name.as_str()) == tag_name.as_deref() {
+                    let tags = match &a.value {
+                        None => Some(vec![TagLit::Bool(true)]),
+                        Some(JSXAttributeValue::StringLiteral(s)) => s.value.as_str().map(|s| vec![TagLit::Str(s.into())]),
+                        Some(JSXAttributeValue::ExpressionContainer(c)) => c.expression.as_expression().and_then(|e| self.tag_values(e)),
+                        Some(_) => None,
+                    };
+                    made = self.variants_of(u, tags.as_deref().unwrap_or_default());
+                    tag = Some((tags, value_span(a)));
+                }
+            }
+        }
         for a in &e.opening_element.attributes {
             let JSXAttributeItem::Attribute(a) = a else { continue };
             let JSXAttributeName::Identifier(n) = &a.name else { continue };
@@ -761,7 +778,8 @@ impl<'a> Compiler<'a> {
                 return Err(());
             };
             let ty = props[i].ty.clone();
-            let (c, t) = self.attribute_value(a, Some(&ty))?;
+            let must = union.and_then(|u| self.wanted(u, &props[i].name, &made)).unwrap_or_else(|| ty.clone());
+            let (c, t) = self.attribute_value(a, Some(&must))?;
             if props[i].optional && t.may_be_undefined() {
                 let fields = props.iter().map(|p| (p.name.clone(), p.ty.clone())).collect();
                 let optional = props.iter().filter(|p| p.optional).map(|p| p.name.clone()).collect();
@@ -769,17 +787,9 @@ impl<'a> Compiler<'a> {
                     self.note_blank(o, &n.name, &t, a.span);
                 }
             }
-            values[i] = Some(self.coerce(c, &t, &ty, value_span(a))?);
+            let c = self.coerce(c, &t, &must, value_span(a))?;
+            values[i] = Some(self.coerce(c, &must, &ty, value_span(a))?);
             given.push((props[i].name.clone(), n.span));
-            if union.is_some_and(|u| self.objects[u].union.as_ref().is_some_and(|u| u.tag_field == props[i].name)) {
-                let tags = match &a.value {
-                    None => Some(vec![TagLit::Bool(true)]),
-                    Some(JSXAttributeValue::StringLiteral(s)) => s.value.as_str().map(|s| vec![TagLit::Str(s.into())]),
-                    Some(JSXAttributeValue::ExpressionContainer(c)) => c.expression.as_expression().and_then(|e| self.tag_values(e)),
-                    Some(_) => None,
-                };
-                tag = Some((tags, value_span(a)));
-            }
         }
         if e.children.iter().any(|c| !blank(c)) {
             given.push(("children".into(), span));

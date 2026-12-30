@@ -1663,9 +1663,10 @@ impl<'a> Compiler<'a> {
                 ObjectPropertyKind::ObjectProperty(p) => {
                     let name = self.field_name(p)?;
                     let before = all.iter().position(|f| f.name == name);
-                    let ft = match want {
-                        Some(w) => self.objects[w].fields.iter().find(|f| f.0 == name).map(|f| f.1.clone()),
-                        None => before.map(|i| all[i].ty.clone()),
+                    let ft = match (want, before) {
+                        (Some(w), Some(i)) if self.objects[w].union.is_some() => Some(all[i].ty.clone()),
+                        (Some(w), _) => self.wanted(w, &name, &self.variants_made(o, w, None)),
+                        (None, _) => before.map(|i| all[i].ty.clone()),
                     };
                     if let (Some(w), None) = (want, &ft) {
                         return self.no_field(w, &name, p.key.span());
@@ -1685,6 +1686,10 @@ impl<'a> Compiler<'a> {
                     match before { Some(i) => all[i] = f, None => all.push(f) }
                 }
             }
+        }
+        if let Some((w, tag)) = want.and_then(|w| Some((w, self.tag_of(o, w)?))) {
+            let given: Vec<_> = all.iter().filter(|f| !f.optional).map(|f| (f.name.clone(), o.span)).collect();
+            self.check_variant(w, Some(tag), &given, &[], o.span)?;
         }
         let optional = all.iter().filter(|f| f.optional).map(|f| f.name.clone()).collect();
         let t = self.object_type(None, all.iter().map(|f| (f.name.clone(), f.ty.clone())).collect(), optional);
@@ -1729,7 +1734,8 @@ impl<'a> Compiler<'a> {
                     }
                     // With `...` this is made as what stands there, and turned into what is wanted after that.
                     let shape = base.as_ref().map(|b| b.1).or(want);
-                    let ft = shape.and_then(|i| self.objects[i].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()));
+                    let from = base.as_ref().map(|b| b.2);
+                    let ft = shape.and_then(|i| self.wanted(i, &key, &self.variants_made(o, i, from)));
                     if let (Some(i), None) = (shape, &ft) {
                         let near = closest(&key, self.objects[i].fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
                         let s = self.show(&Ty::Object(i));
@@ -1742,6 +1748,10 @@ impl<'a> Compiler<'a> {
                     }
                     let (c, t) = match ft {
                         Some(w) => (self.coerce(c, &t, &w, p.value.span())?, w),
+                        None => (c, t),
+                    };
+                    let (c, t) = match shape.and_then(|i| self.wanted(i, &key, &[])) {
+                        Some(kept) => (self.coerce(c, &t, &kept, p.value.span())?, kept),
                         None => (c, t),
                     };
                     if t.is_vague() || t.is_event() || t == Ty::Void {
@@ -1811,6 +1821,17 @@ impl<'a> Compiler<'a> {
     fn tag_of(&self, o: &'a ObjectExpression<'a>, i: usize) -> Option<(Option<Vec<TagLit>>, Span)> {
         let tag = &self.objects[i].union.as_ref()?.tag_field;
         o.properties.iter().find_map(|p| match p { ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_ref() == Some(tag) => Some((self.tag_values(&p.value), p.value.span())), _ => None })
+    }
+    /// The variants of the union `i` that `{ ... }` can make. `from` is where the one after `...` in it stands.
+    fn variants_made(&self, o: &'a ObjectExpression<'a>, i: usize, from: Option<Span>) -> Vec<VariantInfo> {
+        match (self.tag_of(o, i), from) {
+            (Some((tags, _)), _) => self.variants_of(i, &tags.unwrap_or_default()),
+            (None, Some(s)) => self.kinds_left(i, s),
+            (None, None) => Vec::new(),
+        }
+    }
+    pub fn variants_of(&self, i: usize, tags: &[TagLit]) -> Vec<VariantInfo> {
+        self.objects[i].union.iter().flat_map(|u| &u.variants).filter(|v| tags.contains(&v.tag)).cloned().collect()
     }
     pub fn tag_value(&self, e: &Expression<'a>) -> Option<TagLit> {
         self.tag_values(e).filter(|t| t.len() == 1)?.pop()

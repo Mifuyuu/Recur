@@ -964,7 +964,7 @@ impl<'a> Compiler<'a> {
                         let has_tag = have.iter().any(|(n, _)| n == &info.tag_field);
                         let matches_variant = has_tag
                             && info.variants.iter().any(|v| {
-                                v.required.iter().all(|req| have.iter().any(|(n, _)| n == req))
+                                v.required.iter().all(|req| have.iter().any(|(n, t)| n == req && !t.may_be_undefined()))
                                     && have.iter().all(|(n, _)| n == &info.tag_field || v.required.contains(n) || v.optional.contains(n))
                             });
                         if !matches_variant {
@@ -1069,6 +1069,11 @@ impl<'a> Compiler<'a> {
             (Ty::Opt(t, _), Some(_)) if sure => (format!("known({code})"), (*t).clone()),
             (t, _) => (code, t),
         })
+    }
+    /// What can be put into a field of `i`, if that makes one of the variants in `left` of a union: a field that they
+    /// must have cannot be `undefined`, even if other variants do not have it.
+    pub fn wanted(&self, i: usize, n: &str, left: &[VariantInfo]) -> Option<Ty> {
+        self.field_of("", i, n, left).map(|f| f.1)
     }
     /// How to find out that the union `o` has this field, if only some of the variants in `left` do.
     pub fn only_if(&self, o: &str, i: usize, n: &str, left: &[VariantInfo]) -> Option<String> {

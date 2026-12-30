@@ -137,3 +137,32 @@ async function more(n: number) {
   await sleep(0);
   return n < 5;
 }
+
+const word = (there: boolean) => new Promise<string | null>((resolve) => setTimeout(() => resolve(there ? "word" : null), 10));
+
+// What was checked before is not true any more after some of these, and still is after the others.
+export async function changed(how: string): Promise<string> {
+  let w = await word(true);
+  if (w === null) {
+    w = await word(true);
+    return "never";
+  }
+  if (how === "if") {
+    w = await word(false);
+  }
+  if (w === null) return "null after if";
+  for (const there of [how !== "loop"]) {
+    w = await word(there);
+  }
+  if (w === null) return "null after loop";
+  try {
+    w = await word(how !== "try");
+  } catch (e) {
+    return "never";
+  }
+  if (w === null) return "null after try";
+  if (how === "none") {
+    await word(false);
+  }
+  return w.toUpperCase();
+}

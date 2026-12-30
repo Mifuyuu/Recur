@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, deleteFile, listFiles, loadData, readText, saveData, writeText } from "recur";
 import type { CommandError } from "recur";
 import { branches, careful, count, lost, order, own, sleep, together, values } from "./cases";
-import { chosen, guarded, many, rounds, search } from "./rounds";
+import { changed, chosen, guarded, many, rounds, search } from "./rounds";
 import "./app.css";
 
 type Entry = { id: number; note?: string; parent: Entry | null; due: number | null; both?: number | null; tags?: (string | null)[] };
@@ -84,6 +84,7 @@ export default function App() {
       <button onClick={() => { many(say); }}>many</button>
       {[1, 9].map((n) => <button key={n} onClick={async () => say(await search(say, n))}>{`search ${n}`}</button>)}
       {["a", "b", "c", "d", "e"].map((w) => <button key={w} onClick={async () => say(await chosen(say, w))}>{`chosen ${w}`}</button>)}
+      {["if", "loop", "try", "none"].map((w) => <button key={w} onClick={async () => say(await changed(w))}>{`changed ${w}`}</button>)}
       <button onClick={files}>files</button>
       <button onClick={gaps}>gaps</button>
       <button onClick={async (e) => {

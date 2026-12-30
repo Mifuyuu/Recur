@@ -48,6 +48,10 @@ fn it_runs_in_the_order_that_javascript_does() {
         ("chosen c", "c early|"),
         ("chosen d", "returned|"),
         ("chosen e", "e other|"),
+        ("changed if", "null after if|"),
+        ("changed loop", "null after loop|"),
+        ("changed try", "null after try|"),
+        ("changed none", "WORD|"),
     ] {
         assert_eq!(after(&mut s, button, &mut now), want, "{button}");
     }

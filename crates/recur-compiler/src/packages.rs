@@ -264,7 +264,7 @@ fn load_one(name: &str, dir: PathBuf, want_version: Option<&str>, config_path: &
     let native = inside_dir(&dir, "native/mod.rs").filter(|p| p.is_file());
     let crates = dir.join("native/Cargo.toml");
     if crates.is_file() {
-        return Err(Failure::one(&crates, format!("The package {name:?} has native/Cargo.toml, but packages cannot bring Rust crates yet"), Some("Remove the file, and use only the standard library in native/mod.rs".into())));
+        return Err(Failure::one(&crates, format!("The package {name:?} has native/Cargo.toml, but packages cannot bring Rust crates yet"), Some("Remove the file, and list the crates in native/Cargo.toml of the app".into())));
     }
 
     Ok(Package { name: name.to_string(), dir, manifest, version, entry, css, native, permissions })

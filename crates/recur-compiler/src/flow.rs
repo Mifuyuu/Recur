@@ -33,6 +33,11 @@ enum Changes {
     Anywhere,
 }
 
+/// Whether a path is `of` or something in it.
+fn within(path: &str, of: &str) -> bool {
+    path.strip_prefix(of).is_some_and(|r| r.is_empty() || r.starts_with('.'))
+}
+
 /// What `break` and `continue` mean here.
 #[derive(Clone)]
 pub enum Around {
@@ -179,8 +184,7 @@ impl<'a> Compiler<'a> {
     }
     /// Whether this is about the variant of something that other functions can change too.
     fn loose(&self, f: &Fact) -> bool {
-        let shared = |s: &String| f.path.strip_prefix(s.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'));
-        matches!(f.kind, FactKind::NotTag(_)) && (f.changes == Changes::Anywhere || self.frame.shared.iter().any(shared))
+        matches!(f.kind, FactKind::NotTag(_)) && (f.changes == Changes::Anywhere || self.frame.shared.iter().any(|s| within(&f.path, s)))
     }
     /// A function of the app runs here. After that, what it can reach may be another variant of a union.
     pub fn others_run(&mut self, at: Span) {
@@ -188,10 +192,10 @@ impl<'a> Compiler<'a> {
         let gone: Vec<String> = self.frame.facts.iter().filter(|f| self.loose(f)).map(|f| f.path.clone()).collect();
         gone.into_iter().for_each(|p| self.changed(Some((p, Changes::Here)), false));
     }
-    /// This is compiled before the code in front of it, which may still put another variant into a variable.
-    // shortcut: goes for every variable that changes anywhere, look for changes in that code if this refuses too much
-    pub fn doubt(&mut self) {
-        self.frame.facts.retain(|f| f.kind == FactKind::Present || f.changes == Changes::Never);
+    /// Drops what is known about the variables with these names.
+    pub fn unsure(&mut self, names: &[&str]) {
+        let gone: Vec<String> = names.iter().filter_map(|n| self.frame.scopes.iter().rev().find_map(|s| s.get(*n))).map(|l| l.rust.clone()).collect();
+        self.frame.facts.retain(|f| !gone.iter().any(|g| within(&f.path, g)));
     }
     /// Whether nothing after these statements runs.
     pub fn returns_all(&self, s: &[Statement<'a>]) -> bool {
@@ -319,7 +323,7 @@ impl<'a> Compiler<'a> {
     /// Drops what no longer holds because of the changes since `mark`.
     fn forget(&mut self, mark: usize) {
         let gone = &self.frame.killed[mark..];
-        self.frame.facts.retain(|f| !gone.iter().any(|g| f.path.strip_prefix(g.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'))));
+        self.frame.facts.retain(|f| !gone.iter().any(|g| within(&f.path, g)));
     }
     /// Compiles something for which more is known than for what follows.
     pub fn with<T>(&mut self, facts: Vec<Fact>, f: impl FnOnce(&mut Self) -> T) -> T {

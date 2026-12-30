@@ -978,6 +978,26 @@ fn discriminated_unions_errors() {
         (action_ty, "const t: string = \"add\"; const a: Action = { type: t, value: 1 }; return null;", "must be a literal value"),
         // One of the tags it can have here needs more
         (action_ty, "const on = 1 > 0; const a: Action = { type: on ? \"reset\" : \"add\" }; return null;", "Missing value, which Action needs when type is \"add\""),
+        // Nothing in a field that this one must have
+        (action_ty, "const n = [1].find((x) => x > 1); const a: Action = { type: \"add\", value: n }; return null;", "This is number | undefined"),
+        (
+            "type Add = { type: \"add\"; value: number };\ntype Action = Add | { type: \"reset\" };",
+            "const n = [1].find((x) => x > 1); const add: Add = { type: \"add\", value: 1 }; const a: Action = { ...add, value: n }; return null;",
+            "This is number | undefined",
+        ),
+        (&format!("{action_ty}\nfunction Row(p: Action) {{ return <p>{{p.type}}</p>; }}"), "const n = [1].find((x) => x > 1); return <Row type=\"add\" value={n} />;", "This is number | undefined"),
+        // What one has, with the tag of another
+        (
+            "type Add = { type: \"add\"; value: number };\ntype Action = Add | { type: \"set\"; to: number };",
+            "const add: Add = { type: \"add\", value: 1 }; const a: Action = { ...add, type: \"set\" }; return null;",
+            "Missing to, which Action needs when type is \"set\"",
+        ),
+        (
+            "type Shape = { k: \"c\"; r: number } | { k: \"s\"; side: number };",
+            "const s: Shape = { k: \"c\", r: 1 }; const t = { ...s, ...{ r: 2 } }; return null;",
+            "is a union, which cannot be put together with another object yet",
+        ),
+        ("type Shape = { k: \"c\"; r: number } | { k: \"s\"; side: number };\ntype Some = Partial<Shape>;", "const s: Some = { k: \"c\" }; return null;", "because it is a union"),
         // Another tag without what it needs
         (action_ty, "const [a, setA] = useState<Action>({ type: \"reset\" }); return <button onClick={() => setA({ ...a, type: \"add\" })}>go</button>;", "Missing value"),
         // A union that may be another variant than the one that is needed
