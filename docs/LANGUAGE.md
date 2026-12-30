@@ -97,6 +97,21 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - `find`, `at` and `xs[i]` may always give `undefined`. If you are sure the value is there, you can write `xs[0]!`.
 - `null` and `undefined` are different, as in JavaScript, and `== null` checks for both.
 
+### Utility types and `Record`
+
+```tsx
+type Draft = Partial<Person>;
+type RequiredPerson = Required<Person>;
+type Summary = Pick<Person, "id" | "name">;
+type PublicPerson = Omit<Person, "boss">;
+type Labels = Record<"home" | "settings", string>;
+type Scores = Record<string, number>;
+```
+
+- Supported utility types: `Partial<T>`, `Required<T>`, `Readonly<T>`, `Pick<T, K>`, `Omit<T, K>`, `NonNullable<T>`, `Record<K, V>`, and `keyof T`.
+- `Record<K, V>` with literal keys (or a string `enum` / `keyof T`) makes a fixed object type that also supports `obj[key]` lookup.
+- `Record<string, V>` works as a dynamic dictionary with `{ [key]: value }`, `{ ...dict, key: value }`, `dict[key]` (returning `V | undefined`), `Object.keys`, `Object.values`, `for (const [k, v] of Object.entries(dict))`, `JSON.stringify`, and `parseJson`.
+
 ## The Tab key and screen readers
 
 - Tab and Shift+Tab move in the order of the code, skip disabled buttons, and show a line around where you are.

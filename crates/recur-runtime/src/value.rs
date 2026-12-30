@@ -667,6 +667,28 @@ impl<K: 'static, V: 'static> JsMap<K, V> {
         crate::Dep::held(self.0.clone())
     }
 }
+impl<V: recur_native::Json + Clone> recur_native::Json for JsMap<Str, V> {
+    fn write(&self, w: &mut recur_native::json::Writer) {
+        let mut first = true;
+        w.open('{');
+        if !w.too_deep() {
+            for (k, v) in self.0.borrow().entries.iter().filter_map(|e| e.1.as_ref()) {
+                w.field(&mut first, k, v);
+            }
+        }
+        w.close('}');
+    }
+    fn read(r: &mut recur_native::json::Reader) -> Result<Self, recur_native::Bad> {
+        let m = Self::new();
+        r.object(|r, name| {
+            let k = Str::from(name.to_string());
+            let v = V::read(r)?;
+            m.set(k, v);
+            Ok(true)
+        })?;
+        Ok(m)
+    }
+}
 
 #[cfg(test)]
 mod tests {

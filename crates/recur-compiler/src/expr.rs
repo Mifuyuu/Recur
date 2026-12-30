@@ -335,6 +335,54 @@ impl<'a> Compiler<'a> {
                 let n = self.expr_as(&m.expression, &Ty::Num)?;
                 Ok(self.maybe_item(format!("{{ let a = {o}; let i = {n}; item_at(&a, i) }}"), i))
             }
+            Ty::Dict(v) => {
+                let k = self.expr_as(&m.expression, &Ty::Str)?;
+                Ok(self.maybe_item(format!("{{ let d = {o}; let k = {k}; d.get(&k) }}"), v))
+            }
+            Ty::Object(id) if !matches!(m.expression.without_parentheses(), Expression::StringLiteral(_)) => {
+                let fields = self.objects[*id].fields.clone();
+                if fields.is_empty() {
+                    let s = self.show(&t);
+                    return self.fail_hint(m.span, format!("[ ] cannot get a value from {s}"), "[ ] works on lists and Records. For an object, use .field");
+                }
+                let mut common: Option<Ty> = None;
+                let mut any_opt = false;
+                for (_, ft) in &fields {
+                    let (base, is_opt) = match ft {
+                        Ty::Opt(inner, Nil::Undefined) => ((**inner).clone(), true),
+                        other => (other.clone(), false),
+                    };
+                    any_opt |= is_opt;
+                    match &common {
+                        None => common = Some(base),
+                        Some(prev) if *prev == base => {}
+                        _ => {
+                            let s = self.show(&t);
+                            return self.fail_hint(m.span, format!("[ ] cannot get a value from {s}, because its fields have different types"), "For an object with different field types, use .field");
+                        }
+                    }
+                }
+                let base = common.unwrap();
+                let k = self.expr_as(&m.expression, &Ty::Str)?;
+                let mut chain = String::new();
+                if any_opt {
+                    let res_ty = base.clone().opt(Nil::Undefined);
+                    for (fname, ft) in &fields {
+                        let read = format!("o.f_{}.clone()", ident(fname));
+                        let val = if matches!(ft, Ty::Opt(_, Nil::Undefined)) { read } else { format!("Some({read})") };
+                        chain += &format!("if k == {} {{ {val} }} else ", literal(fname));
+                    }
+                    chain += &format!("{{ {} }}", self.nothing(&base));
+                    Ok((format!("{{ let o = {o}; let k = {k}; {chain} }}"), res_ty))
+                } else {
+                    let (last_name, _) = fields.last().unwrap();
+                    for (fname, _) in &fields[..fields.len() - 1] {
+                        chain += &format!("if k == {} {{ o.f_{}.clone() }} else ", literal(fname), ident(fname));
+                    }
+                    chain += &format!("{{ o.f_{}.clone() }}", ident(last_name));
+                    Ok((format!("{{ let o = {o}; let k = {k}; {chain} }}"), base))
+                }
+            }
             Ty::Opt(..) => self.perhaps_nothing(m.object.span(), &t),
             Ty::Str => self.fail_hint(m.span, "Getting a character with [ ] is not supported yet", "Use text.charAt(i) or text.slice(i, i + 1)"),
             _ => {
@@ -559,6 +607,7 @@ impl<'a> Compiler<'a> {
             (Ty::NodeRef, "current") => Ok((o, Ty::Spot)),
             (Ty::File, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::Str, "length") => Ok((format!("str_len(&{o})"), Ty::Num)),
+            (Ty::Dict(v), _) => Ok(self.maybe_item(format!("{o}.get(&{})", literal(name)), v)),
             (Ty::Object(i), _) => {
                 let fields = &self.objects[*i].fields;
                 if let Some((_, ft)) = fields.iter().find(|f| f.0 == name) {
@@ -1192,6 +1241,9 @@ impl<'a> Compiler<'a> {
             "keys" => {
                 let [arg] = args else { return self.fail(span, format!("Object.keys expects 1 value, but got {}", args.len())) };
                 let (o, t) = self.expr(arg, None)?;
+                if let Ty::Dict(_) = t {
+                    return Ok((format!("{o}.keys_list()"), Ty::array(Ty::Str)));
+                }
                 let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.keys expects an object, but got {}", self.show(&t))) };
                 self.listed.push(id);
                 let fields = Self::listed_order(self.objects[id].fields.iter().map(|f| f.0.clone()));
@@ -1210,6 +1262,9 @@ impl<'a> Compiler<'a> {
             "values" => {
                 let [arg] = args else { return self.fail(span, format!("Object.values expects 1 value, but got {}", args.len())) };
                 let (o, t) = self.expr(arg, None)?;
+                if let Ty::Dict(v) = t {
+                    return Ok((format!("{o}.values_list()"), Ty::array((*v).clone())));
+                }
                 let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.values expects an object, but got {}", self.show(&t))) };
                 self.listed.push(id);
                 let all = self.objects[id].fields.clone();
@@ -1408,7 +1463,73 @@ impl<'a> Compiler<'a> {
         Ok((format!("{{ let mut out: Vec<{rt}> = Vec::with_capacity({}); {code}out.shrink_to_fit(); Rc::new(out) }}", a.elements.len()), Ty::array(item)))
     }
 
+    fn dict_object(&mut self, o: &'a ObjectExpression<'a>, val_ty: &Ty) -> R<(String, Ty)> {
+        let rv = self.rust(val_ty);
+        let mut init = format!("let m = JsMap::<Str, {rv}>::new(); ");
+        for (n, p) in o.properties.iter().enumerate() {
+            match p {
+                ObjectPropertyKind::SpreadProperty(s) => {
+                    let (c, t) = self.expr(&s.argument, None)?;
+                    match t {
+                        Ty::Dict(dv) => {
+                            if n == 0 && *dv == *val_ty {
+                                init = format!("let m = JsMap::from_map(&{c}); ");
+                            } else {
+                                let label = format!("d{}_loop", self.next());
+                                let v_code = self.coerce("v".into(), &dv, val_ty, s.span)?;
+                                init += &format!("{{ let src = {c}; let mut at = -1f64; '{label}: while {{ at = src.after(at); at >= 0f64 }} {{ let k = src.key_at(at); let v = src.value_at(at); let _ = m.set(k, {v_code}); }} }} ");
+                            }
+                        }
+                        Ty::Object(id) => {
+                            let have = self.objects[id].fields.clone();
+                            let opt_names = self.objects[id].optional.clone();
+                            let mut sets = String::new();
+                            for (fnm, h) in &have {
+                                let key = literal(fnm);
+                                let read = format!("src.f_{}.clone()", ident(fnm));
+                                if opt_names.contains(fnm) {
+                                    if let Ty::Opt(inner, _) = h {
+                                        let val = self.coerce("val".into(), inner, val_ty, s.span)?;
+                                        sets += &format!("match {read} {{ Some(val) => {{ let _ = m.set({key}, {val}); }}, None => {{}} }} ");
+                                    }
+                                } else {
+                                    let val = self.coerce(read, h, val_ty, s.span)?;
+                                    sets += &format!("let _ = m.set({key}, {val}); ");
+                                }
+                            }
+                            init += &format!("{{ let src = {c}; {sets}}} ");
+                        }
+                        _ => return self.fail(s.span, "An object must follow ..."),
+                    }
+                }
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if p.method || p.kind != PropertyKind::Init {
+                        return self.fail(p.span, "Only name: value can go here");
+                    }
+                    let key_code = if p.computed {
+                        self.expr_as(p.key.to_expression(), &Ty::Str)?
+                    } else {
+                        match &p.key {
+                            PropertyKey::StaticIdentifier(i) => literal(&i.name),
+                            PropertyKey::StringLiteral(s) => match s.value.as_str() {
+                                Some(t) => literal(t),
+                                None => return self.fail(p.key.span(), "This text has an incomplete character code"),
+                            },
+                            _ => return self.fail(p.key.span(), "The key of a Record must be a string"),
+                        }
+                    };
+                    let val_code = self.expr_as(&p.value, val_ty)?;
+                    init += &format!("let _ = m.set({key_code}, {val_code}); ");
+                }
+            }
+        }
+        Ok((format!("{{ {init}m }}"), Ty::Dict(std::rc::Rc::new(val_ty.clone()))))
+    }
+
     fn object(&mut self, o: &'a ObjectExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
+        if let Some(Ty::Dict(v)) = want {
+            return self.dict_object(o, v);
+        }
         let want = match want { Some(Ty::Object(i)) => Some(*i), _ => None };
         let mut base: Option<(String, usize)> = None;
         let mut fields: Vec<(String, String, Ty, Span)> = Vec::new();
@@ -1419,6 +1540,43 @@ impl<'a> Compiler<'a> {
                         return self.fail_hint(s.span, "... must come first", "Such as { ...item, done: true }");
                     }
                     let (c, t) = self.expr(&s.argument, None)?;
+                    if let Ty::Dict(v) = t {
+                        let mut init = format!("let m = JsMap::from_map(&{c}); ");
+                        for p2 in &o.properties[1..] {
+                            match p2 {
+                                ObjectPropertyKind::SpreadProperty(s2) => {
+                                    let (c2, t2) = self.expr(&s2.argument, None)?;
+                                    if let Ty::Dict(dv) = t2 {
+                                        let label = format!("d{}_loop", self.next());
+                                        let v_code = self.coerce("v".into(), &dv, &v, s2.span)?;
+                                        init += &format!("{{ let src = {c2}; let mut at = -1f64; '{label}: while {{ at = src.after(at); at >= 0f64 }} {{ let k = src.key_at(at); let v = src.value_at(at); let _ = m.set(k, {v_code}); }} }} ");
+                                    } else {
+                                        return self.fail(s2.span, "A Record must follow ...");
+                                    }
+                                }
+                                ObjectPropertyKind::ObjectProperty(p2) => {
+                                    if p2.method || p2.kind != PropertyKind::Init {
+                                        return self.fail(p2.span, "Only name: value can go here");
+                                    }
+                                    let key_code = if p2.computed {
+                                        self.expr_as(p2.key.to_expression(), &Ty::Str)?
+                                    } else {
+                                        match &p2.key {
+                                            PropertyKey::StaticIdentifier(i) => literal(&i.name),
+                                            PropertyKey::StringLiteral(s) => match s.value.as_str() {
+                                                Some(t) => literal(t),
+                                                None => return self.fail(p2.key.span(), "This text has an incomplete character code"),
+                                            },
+                                            _ => return self.fail(p2.key.span(), "The key of a Record must be a string"),
+                                        }
+                                    };
+                                    let val_code = self.expr_as(&p2.value, &v)?;
+                                    init += &format!("let _ = m.set({key_code}, {val_code}); ");
+                                }
+                            }
+                        }
+                        return Ok((format!("{{ {init}m }}"), Ty::Dict(v)));
+                    }
                     let Ty::Object(i) = t else { return self.fail(s.span, "An object must follow ...") };
                     base = Some((c, i));
                 }

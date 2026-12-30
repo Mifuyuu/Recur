@@ -1,4 +1,6 @@
 //! The types Recur knows, and reading them from TypeScript annotations.
+use crate::diag::closest;
+use crate::expr::literal;
 use crate::ui::{Compiler, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -45,6 +47,8 @@ pub enum Ty {
     EmptyArray,
     Set(Rc<Ty>),
     Map(Rc<Ty>, Rc<Ty>),
+    /// `Record<string, V>` — dynamic string-keyed dictionary backed by `JsMap<Str, V>`.
+    Dict(Rc<Ty>),
     Date,
     /// Iterable returned by `set.values()`, `map.keys()`, `map.values()`.
     Iter(Rc<Ty>),
@@ -145,6 +149,7 @@ impl<'a> Compiler<'a> {
             Ty::EmptyArray => "List<()>".into(),
             Ty::Set(t) => format!("JsSet<{}>", self.rust(t)),
             Ty::Map(k, v) => format!("JsMap<{}, {}>", self.rust(k), self.rust(v)),
+            Ty::Dict(v) => format!("JsMap<Str, {}>", self.rust(v)),
             Ty::Date => "JsDate".into(),
             Ty::Iter(t) => format!("List<{}>", self.rust(t)),
             Ty::Opt(t, _) => format!("Option<{}>", self.rust(t)),
@@ -184,6 +189,7 @@ impl<'a> Compiler<'a> {
             Ty::EmptyArray => "[]".into(),
             Ty::Set(t) => format!("Set<{}>", self.show(t)),
             Ty::Map(k, v) => format!("Map<{}, {}>", self.show(k), self.show(v)),
+            Ty::Dict(v) => format!("Record<string, {}>", self.show(v)),
             Ty::Date => "Date".into(),
             Ty::Iter(t) => format!("Iterable<{}>", self.show(t)),
             Ty::Object(i) => match &self.objects[*i].name {
@@ -226,6 +232,56 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Extracts a finite list of string literal keys from `t` (string literals, unions, `keyof T`, aliases, or string enums).
+    fn key_literals(&mut self, t: &'a TSType<'a>, depth: usize) -> R<Option<Vec<String>>> {
+        if depth > 12 {
+            return Ok(None);
+        }
+        match t {
+            TSType::TSParenthesizedType(p) => self.key_literals(&p.type_annotation, depth + 1),
+            TSType::TSLiteralType(l) => match &l.literal {
+                TSLiteral::StringLiteral(s) => match s.value.as_str() {
+                    Some(k) => Ok(Some(vec![k.to_string()])),
+                    None => Ok(None),
+                },
+                _ => Ok(None),
+            },
+            TSType::TSUnionType(u) => {
+                let mut out = Vec::new();
+                for x in &u.types {
+                    let Some(keys) = self.key_literals(x, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    for k in keys {
+                        if !out.contains(&k) {
+                            out.push(k);
+                        }
+                    }
+                }
+                Ok(if out.is_empty() { None } else { Some(out) })
+            }
+            TSType::TSTypeOperatorType(o) if o.operator == TSTypeOperatorOperator::Keyof => {
+                let target = self.ty(&o.type_annotation)?;
+                let Ty::Object(id) = target else {
+                    return self.fail(o.span, format!("keyof expects an object type, but got {}", self.show(&target)));
+                };
+                Ok(Some(self.objects[id].fields.iter().map(|f| f.0.clone()).collect()))
+            }
+            TSType::TSTypeReference(r) if r.type_arguments.is_none() => {
+                let name = r.type_name.span().source_text(self.source()).to_string();
+                let Some(idx) = self.type_named(&name) else { return Ok(None) };
+                if let Some((m, inner)) = self.alias_type(idx) {
+                    let back = std::mem::replace(&mut self.module, m);
+                    let res = self.key_literals(inner, depth + 1);
+                    self.module = back;
+                    return res;
+                }
+                self.string_enum_keys(idx)
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub fn annotation(&mut self, t: &'a TSTypeAnnotation<'a>) -> R<Ty> {
         self.ty(&t.type_annotation)
     }
@@ -240,6 +296,10 @@ impl<'a> Compiler<'a> {
             TSType::TSParenthesizedType(p) => self.ty(&p.type_annotation),
             TSType::TSArrayType(a) => Ok(Ty::array(self.ty(&a.element_type)?)),
             TSType::TSTypeOperatorType(o) if o.operator == TSTypeOperatorOperator::Readonly => self.ty(&o.type_annotation),
+            TSType::TSTypeOperatorType(o) if o.operator == TSTypeOperatorOperator::Keyof => {
+                self.key_literals(t, 0)?;
+                Ok(Ty::Str)
+            }
             TSType::TSLiteralType(l) => match &l.literal {
                 TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_) => Ok(Ty::Str),
                 TSLiteral::NumericLiteral(_) | TSLiteral::UnaryExpression(_) => Ok(Ty::Num),
@@ -301,6 +361,96 @@ impl<'a> Compiler<'a> {
                 let args: Vec<&'a TSType<'a>> = r.type_arguments.iter().flat_map(|a| a.params.iter()).collect();
                 match (name.as_str(), &args[..]) {
                     ("Array" | "ReadonlyArray", [t]) => Ok(Ty::array(self.ty(t)?)),
+                    ("Readonly", [t]) => self.ty(t),
+                    ("NonNullable", [t]) => match self.ty(t)? {
+                        Ty::Opt(inner, _) => Ok((*inner).clone()),
+                        Ty::Nil(_) => self.fail(span, "NonNullable cannot be used on null or undefined alone"),
+                        other => Ok(other),
+                    },
+                    ("Partial", [t]) => {
+                        let base = self.ty(t)?;
+                        let Ty::Object(id) = base else {
+                            return self.fail(span, format!("Partial expects an object type, but got {}", self.show(&base)));
+                        };
+                        let src = self.objects[id].fields.clone();
+                        let fields: Vec<(String, Ty)> = src.iter().map(|(n, ft)| (n.clone(), ft.clone().opt(Nil::Undefined))).collect();
+                        let optional: Vec<String> = src.iter().map(|(n, _)| n.clone()).collect();
+                        Ok(self.object_type(None, fields, optional))
+                    }
+                    ("Required", [t]) => {
+                        let base = self.ty(t)?;
+                        let Ty::Object(id) = base else {
+                            return self.fail(span, format!("Required expects an object type, but got {}", self.show(&base)));
+                        };
+                        let src = self.objects[id].fields.clone();
+                        let opt_names = self.objects[id].optional.clone();
+                        let fields: Vec<(String, Ty)> = src.into_iter().map(|(n, ft)| {
+                            let ft = if opt_names.contains(&n) {
+                                match ft {
+                                    Ty::Opt(inner, Nil::Undefined) => (*inner).clone(),
+                                    Ty::Opt(inner, Nil::Both) => Ty::Opt(inner, Nil::Null),
+                                    other => other,
+                                }
+                            } else {
+                                ft
+                            };
+                            (n, ft)
+                        }).collect();
+                        Ok(self.object_type(None, fields, Vec::new()))
+                    }
+                    ("Pick", [t, k]) => {
+                        let base = self.ty(t)?;
+                        let Ty::Object(id) = base else {
+                            return self.fail(span, format!("Pick expects an object type, but got {}", self.show(&base)));
+                        };
+                        let Some(keys) = self.key_literals(k, 0)? else {
+                            return self.fail_hint(k.span(), "Pick keys must be string literals", "Such as Pick<User, \"id\" | \"name\">");
+                        };
+                        let src = self.objects[id].fields.clone();
+                        let opt_names = self.objects[id].optional.clone();
+                        for key in &keys {
+                            if !src.iter().any(|(n, _)| n == key) {
+                                let near = closest(key, src.iter().map(|f| f.0.as_str())).map(|m| format!("Did you mean {m}?"));
+                                self.report(k.span(), format!("{} has no field {key}", self.show(&Ty::Object(id))), near);
+                                return Err(());
+                            }
+                        }
+                        let fields: Vec<(String, Ty)> = src.into_iter().filter(|(n, _)| keys.contains(n)).collect();
+                        let optional: Vec<String> = opt_names.into_iter().filter(|n| keys.contains(n)).collect();
+                        Ok(self.object_type(None, fields, optional))
+                    }
+                    ("Omit", [t, k]) => {
+                        let base = self.ty(t)?;
+                        let Ty::Object(id) = base else {
+                            return self.fail(span, format!("Omit expects an object type, but got {}", self.show(&base)));
+                        };
+                        let Some(keys) = self.key_literals(k, 0)? else {
+                            return self.fail_hint(k.span(), "Omit keys must be string literals", "Such as Omit<User, \"password\">");
+                        };
+                        let src = self.objects[id].fields.clone();
+                        let opt_names = self.objects[id].optional.clone();
+                        let fields: Vec<(String, Ty)> = src.into_iter().filter(|(n, _)| !keys.contains(n)).collect();
+                        let optional: Vec<String> = opt_names.into_iter().filter(|n| !keys.contains(n)).collect();
+                        Ok(self.object_type(None, fields, optional))
+                    }
+                    ("Record", [k, v]) => {
+                        let v_ty = self.ty(v)?;
+                        if v_ty.is_event() || v_ty == Ty::Void {
+                            return self.fail(v.span(), format!("{} cannot be kept in a Record", self.show(&v_ty)));
+                        }
+                        if let Some(keys) = self.key_literals(k, 0)? {
+                            if let Some(bad) = keys.iter().find(|s| s.is_empty() || !s.chars().all(|c| c.is_alphanumeric() || c == '_')) {
+                                return self.fail(k.span(), format!("Record key {bad:?} must be a plain word"));
+                            }
+                            let fields: Vec<(String, Ty)> = keys.into_iter().map(|n| (n, v_ty.clone())).collect();
+                            return Ok(self.object_type(None, fields, Vec::new()));
+                        }
+                        let k_ty = self.ty(k)?;
+                        if k_ty == Ty::Str {
+                            return Ok(Ty::Dict(Rc::new(v_ty)));
+                        }
+                        self.fail_hint(k.span(), format!("Record<{}, ...> is not supported yet", self.show(&k_ty)), "Use string or a union of string literals for Record keys, such as Record<string, number> or Record<\"a\" | \"b\", string>")
+                    }
                     ("Set" | "ReadonlySet", [t]) => {
                         let k = self.ty(t)?;
                         if !matches!(k, Ty::Num | Ty::Str | Ty::Bool) {
@@ -469,6 +619,26 @@ impl<'a> Compiler<'a> {
                 }
                 return Ok(format!("{{ let o = {code}; {} }}", self.make(*b, &out.join(", "))));
             }
+            (Ty::Object(a), Ty::Dict(v)) => {
+                let have = self.objects[*a].fields.clone();
+                let opt_names = self.objects[*a].optional.clone();
+                let rv = self.rust(v);
+                let mut sets = String::new();
+                for (n, h) in &have {
+                    let key = literal(n);
+                    let read = format!("o.f_{}.clone()", ident(n));
+                    if opt_names.contains(n) {
+                        if let Ty::Opt(inner, _) = h {
+                            let val = self.coerce("val".into(), inner, v, span)?;
+                            sets += &format!("match {read} {{ Some(val) => {{ let _ = m.set({key}, {val}); }}, None => {{}} }} ");
+                        }
+                    } else {
+                        let val = self.coerce(read, h, v, span)?;
+                        sets += &format!("let _ = m.set({key}, {val}); ");
+                    }
+                }
+                return Ok(format!("{{ let o = {code}; let m = JsMap::<Str, {rv}>::new(); {sets}m }}"));
+            }
             _ => {}
         }
         if let (Ty::Opt(..), false) = (from, matches!(to, Ty::Opt(..))) {
@@ -536,7 +706,7 @@ impl<'a> Compiler<'a> {
             Ty::File => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.
             Ty::Ref(_) | Ty::NodeRef => "Dep::bool(true)".into(),
-            Ty::Set(_) | Ty::Map(..) | Ty::Date => format!("{code}.dep()"),
+            Ty::Set(_) | Ty::Map(..) | Ty::Dict(_) | Ty::Date => format!("{code}.dep()"),
             // One that can hold itself is the same as long as it is the same one, as in React.
             Ty::Object(i) if self.holds_itself(*i) => format!("Dep::held({code}.0)"),
             Ty::Object(i) => {

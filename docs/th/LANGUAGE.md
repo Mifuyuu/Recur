@@ -97,6 +97,21 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - `find`, `at` และ `xs[i]` อาจได้ `undefined` เสมอ ถ้าแน่ใจว่ามี เขียน `xs[0]!` ได้
 - `null` กับ `undefined` ต่างกันเหมือน JavaScript และ `== null` เช็กได้ทั้งคู่
 
+### Utility types และ `Record`
+
+```tsx
+type Draft = Partial<Person>;
+type RequiredPerson = Required<Person>;
+type Summary = Pick<Person, "id" | "name">;
+type PublicPerson = Omit<Person, "boss">;
+type Labels = Record<"home" | "settings", string>;
+type Scores = Record<string, number>;
+```
+
+- รองรับ `Partial<T>`, `Required<T>`, `Readonly<T>`, `Pick<T, K>`, `Omit<T, K>`, `NonNullable<T>`, `Record<K, V>` และ `keyof T`
+- `Record<K, V>` ที่คีย์เป็นค่าคงที่ (หรือ string `enum` / `keyof T`) สร้าง object แบบคงที่และอ่านด้วย `obj[key]` ได้
+- `Record<string, V>` ใช้เป็นพจนานุกรมที่เพิ่มคีย์ตามชื่อได้ด้วย `{ [key]: value }`, `{ ...dict, key: value }`, อ่านด้วย `dict[key]` (ได้ `V | undefined`), `Object.keys`, `Object.values`, `for (const [k, v] of Object.entries(dict))`, `JSON.stringify` และ `parseJson`
+
 ## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
 
 - Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน

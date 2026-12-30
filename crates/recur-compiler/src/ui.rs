@@ -756,6 +756,35 @@ impl<'a> Compiler<'a> {
         r
     }
 
+    /// Returns `(module, aliased_type)` if `types[i]` is a `type Name = ...` alias.
+    pub(crate) fn alias_type(&self, i: usize) -> Option<(usize, &'a TSType<'a>)> {
+        match self.types[i].item {
+            TypeItem::Alias(t) => Some((self.types[i].module, t)),
+            _ => None,
+        }
+    }
+
+    /// Returns all string member values if `types[i]` is a string enum.
+    pub(crate) fn string_enum_keys(&mut self, i: usize) -> R<Option<Vec<String>>> {
+        let TypeItem::Enum(e) = self.types[i].item else { return Ok(None) };
+        let back = std::mem::replace(&mut self.module, self.types[i].module);
+        let info = self.enum_info(e);
+        self.module = back;
+        let info = info?;
+        if info.ty != Ty::Str {
+            return Ok(None);
+        }
+        let mut keys = Vec::new();
+        for (_, v) in info.members {
+            if let EnumVal::Str(s) = v {
+                if !keys.contains(&s) {
+                    keys.push(s);
+                }
+            }
+        }
+        Ok(Some(keys))
+    }
+
     fn enum_info(&mut self, e: &'a TSEnumDeclaration<'a>) -> R<EnumInfo> {
         if e.body.members.is_empty() {
             return self.fail(e.span, "An enum must have at least one member");

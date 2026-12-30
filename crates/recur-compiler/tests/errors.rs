@@ -785,3 +785,41 @@ fn clipboard_and_open_url_errors() {
     }
 }
 
+#[test]
+fn utility_types_and_record_errors() {
+    let wrap = |extra: &str, body: &str| {
+        format!(
+            "import {{ useState }} from \"recur\";\n{extra}\nexport default function App() {{\n{body}\n}}\n"
+        )
+    };
+    let user_ty = "type User = { id: number; name: string; bio?: string };";
+    for (extra, body, words) in [
+        // Partial on non-object
+        ("", "const x: Partial<number> = 1; return null;", "Partial expects an object type"),
+        // Required on non-object
+        ("", "const x: Required<string> = \"a\"; return null;", "Required expects an object type"),
+        // Required strips ? so missing field is rejected
+        (user_ty, "const u: Required<User> = { id: 1, name: \"a\" }; return null;", "Missing bio"),
+        // Pick unknown field with Did you mean hint
+        (user_ty, "const u: Pick<User, \"nmae\"> = { nmae: \"a\" }; return null;", "Did you mean name"),
+        // Pick with non-literal key
+        (user_ty, "const u: Pick<User, string> = {}; return null;", "Pick keys must be string literals"),
+        // Omit strips field so reading it fails
+        (user_ty, "const u: Omit<User, \"bio\"> = { id: 1, name: \"a\" }; return <p>{u.bio}</p>;", "has no bio"),
+        // Record with unsupported key type
+        ("", "const r: Record<number, string> = {}; return null;", "Record<number, ...> is not supported yet"),
+        // Record<string, V> lookup returns V | undefined so unguarded use fails
+        ("", "const r: Record<string, number> = { a: 1 }; return <p>{r[\"a\"] + 1}</p>;", "may have no value"),
+        // keyof on non-object
+        ("type K = keyof number;", "const k: K = \"a\"; return null;", "keyof expects an object type"),
+    ] {
+        let r = run(&wrap(extra, body), "");
+        assert!(
+            r.errors.iter().any(|e| e.1.contains(words)),
+            "extra={extra}\nbody={body}\nwanted {words:?}, got {:#?}",
+            r.errors
+        );
+    }
+}
+
+

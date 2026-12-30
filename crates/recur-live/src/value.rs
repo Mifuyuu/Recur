@@ -23,6 +23,7 @@ pub enum JsonType {
     /// Or nothing. True when it is then left out of an object.
     Maybe(Box<JsonType>, bool),
     Object(&'static Shape),
+    Dict(Box<JsonType>),
     /// Something that is never read, like a function.
     Other,
 }
@@ -160,6 +161,18 @@ impl Json for V {
                 }
                 w.close('}');
             }
+            V::Map(m) => {
+                let mut first = true;
+                w.open('{');
+                if !w.too_deep() {
+                    for (k, v) in m.entries_list() {
+                        if let V::Str(s) = k {
+                            w.field(&mut first, &s, &v);
+                        }
+                    }
+                }
+                w.close('}');
+            }
             _ => 0.0f64.write(w),
         }
     }
@@ -176,6 +189,7 @@ pub enum Raw {
     List(Vec<Raw>),
     Maybe(Option<Box<Raw>>),
     Object(&'static Shape, Vec<Raw>),
+    Dict(Vec<(String, Raw)>),
 }
 impl Raw {
     fn read(r: &mut json::Reader, t: &JsonType) -> Result<Raw, Bad> {
@@ -208,6 +222,15 @@ impl Raw {
                 }
                 Raw::Object(s, out)
             }
+            JsonType::Dict(t) => {
+                let mut out = Vec::new();
+                r.object(|r, name| {
+                    let k = name.to_string();
+                    out.push((k, Raw::read(r, t)?));
+                    Ok(true)
+                })?;
+                Raw::Dict(out)
+            }
             JsonType::Other => return r.shape("a type"),
         })
     }
@@ -219,6 +242,13 @@ impl Raw {
             Raw::Maybe(v) => v.map_or(V::Maybe(None), |v| V::some(v.value())),
             Raw::List(l) => V::list(l.into_iter().map(Raw::value).collect()),
             Raw::Object(shape, v) => V::Object(Rc::new(Object { shape, values: v.into_iter().map(Raw::value).collect() })),
+            Raw::Dict(entries) => {
+                let m = JsMap::new();
+                for (k, v) in entries {
+                    m.set(V::Str(k.into()), v.value());
+                }
+                V::Map(m)
+            }
         }
     }
 }
