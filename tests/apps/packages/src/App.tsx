@@ -1,9 +1,9 @@
 import { command, startTask, useState } from "recur";
+import "recur/ui.css";
 import "./app.css";
 import { Badge, CounterCard, mark } from "ui-kit";
 import { formatTag } from "ui-kit/format";
 import { greetCommand, GreetBanner } from "@demo/greeter";
-import "recur/ui.css";
 
 interface Person { age: number }
 interface Line { text: string }
