@@ -215,6 +215,8 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
         let _ = std::fs::copy(home().join("Cargo.lock"), p.from.join("Cargo.lock"));
     }
     let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or(work_folder(o, &app_name(&o.dir)).join("target"), PathBuf::from).join(p.group);
+    let _ = std::fs::create_dir_all(&target_dir);
+    let target_dir = full_path(&target_dir).unwrap_or(target_dir);
     let mut c = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
     c.arg("rustc").arg("--manifest-path").arg(p.from.join("Cargo.toml")).args(["--bin", p.name]).env("CARGO_TARGET_DIR", &target_dir);
     if !p.features.is_empty() {
@@ -228,16 +230,25 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
     }
     // Programs made with Microsoft's tools otherwise need a library that many computers do not have.
     c.args(["--config", "target.'cfg(target_env = \"msvc\")'.rustflags = [\"-Ctarget-feature=+crt-static\"]"]);
+    // Rust writes the places of its source files into the program. Short names there keep the folders of
+    // this computer, and with them the name of its user, out of what others get.
+    // shortcut: Cargo skips these when RUSTFLAGS is set, use CARGO_ENCODED_RUSTFLAGS if people build that way.
+    let own = |var: &str, folder: &str| std::env::var_os(var).map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(folder)));
+    let short = |from: PathBuf, to: &str| format!("--remap-path-prefix={}={to}", full_path(&from).unwrap_or(from).display());
+    let folders = [(own("RUSTUP_HOME", ".rustup"), "rustup"), (own("CARGO_HOME", ".cargo"), "cargo"), (Some(home()), "recur"), (Some(target_dir.clone()), "build")];
+    let flags: Vec<String> = folders.into_iter().filter_map(|(from, to)| Some(format!("\"{}\"", short(from?, to).replace('\\', "\\\\").replace('"', "\\\"")))).collect();
+    c.arg("--config").arg(format!("target.'cfg(all())'.rustflags = [{}]", flags.join(", ")));
+    // Only for the app itself: apps that share a target folder also share the parts made with the flags above.
+    c.arg("--").arg(short(o.dir.clone(), "app"));
     if let Some(r) = p.resources {
         let msvc = o.target.as_ref().map_or(cfg!(target_env = "msvc"), |t| t.contains("msvc"));
         let bytes = if msvc { r.res() } else { r.object() };
         // Named after its contents, because Cargo only looks at the name.
         let mut h = std::hash::DefaultHasher::new();
         std::hash::Hash::hash(&bytes, &mut h);
-        let _ = std::fs::create_dir_all(&target_dir);
-        let file = full_path(&target_dir).unwrap_or(target_dir.clone()).join(format!("{}-{:016x}.{}", p.name, std::hash::Hasher::finish(&h), if msvc { "res" } else { "o" }));
+        let file = target_dir.join(format!("{}-{:016x}.{}", p.name, std::hash::Hasher::finish(&h), if msvc { "res" } else { "o" }));
         write_bytes(&file, &bytes);
-        c.arg("--").arg(format!("-Clink-arg={}", file.display()));
+        c.arg(format!("-Clink-arg={}", file.display()));
     }
     let r = c.output().unwrap_or_else(|e| fail(format!("Cannot run cargo: {e}. Install Rust from https://rustup.rs first")));
     if !r.status.success() {
