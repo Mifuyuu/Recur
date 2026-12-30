@@ -1240,7 +1240,6 @@ impl<'a> Compiler<'a> {
         Ok((format!("{{ let n = array_len({n}); let mut f = {f}; let mut out: Vec<{rr}> = Vec::with_capacity(n); for i in 0..n {{ out.push(f({st}, f64::NAN, i as f64)); }} Rc::new(out) }}"), Ty::array(r)))
     }
 
-    /// `Object.keys(o)` and `Object.values(o)`.
     /// Builds a `List<Str>` of an object's present field names in JS key order.
     pub fn object_keys_code(&mut self, o: String, id: usize) -> String {
         self.listed.push(id);
@@ -1258,6 +1257,7 @@ impl<'a> Compiler<'a> {
         format!("{{ {body}Rc::new(out) }}")
     }
 
+    /// `Object.keys(o)` and `Object.values(o)`.
     fn object_static(&mut self, span: Span, name: &str, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         match name {
             "keys" => {

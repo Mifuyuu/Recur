@@ -63,7 +63,7 @@ pub enum V {
     Dispatch(Dispatch<V, V>),
     Job(JobRef),
     File(PickedFile),
-    Folder(recur_runtime::native::PickedFolder),
+    Folder(Rc<recur_runtime::native::PickedFolder>),
     Event(Rc<Event>),
     /// What an `async` function gives back, and what `Promise.all` waits with.
     Later(Later<V>),
@@ -81,6 +81,8 @@ pub enum V {
     /// An object in the list of an effect, compared by what is in it.
     Fields(Rc<Vec<V>>),
 }
+// Every step of a running app has several of these on the stack, so one large kind makes all code need more of it.
+const _: () = assert!(size_of::<V>() <= 32);
 
 impl MapKey for V {
     fn map_key(&self) -> Key {

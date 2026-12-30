@@ -20,7 +20,7 @@ impl Fixed {
     fn value(self) -> V {
         match self {
             Fixed::Nothing => V::Nothing, Fixed::Num(n) => V::Num(n), Fixed::Bool(b) => V::Bool(b), Fixed::Str(s) => V::Str(Str::Static(s)),
-            Fixed::None => V::Maybe(None), Fixed::NoJob => V::Job(JobRef::NONE), Fixed::NoFile => V::File(PickedFile::NONE), Fixed::NoFolder => V::Folder(recur_runtime::native::PickedFolder::NONE),
+            Fixed::None => V::Maybe(None), Fixed::NoJob => V::Job(JobRef::NONE), Fixed::NoFile => V::File(PickedFile::NONE), Fixed::NoFolder => V::Folder(Rc::new(recur_runtime::native::PickedFolder::NONE)),
         }
     }
 }
@@ -148,7 +148,7 @@ fn wrong<T>(want: &str, v: &V) -> Result<T, Out> {
 macro_rules! take {
     ($($n:ident $p:ident $t:ty;)*) => { $(pub fn $n(v: V) -> Result<$t, Out> { match v { V::$p(x) => Ok(x), v => wrong(stringify!($n), &v) } })* };
 }
-take! { num Num f64; truth Bool bool; text Str Str; list List Rc<Vec<V>>; function Fn Rc<Function>; job Job JobRef; file File PickedFile; folder Folder recur_runtime::native::PickedFolder; later Later Later<V>; gate Gate Rc<Gate>; }
+take! { num Num f64; truth Bool bool; text Str Str; list List Rc<Vec<V>>; function Fn Rc<Function>; job Job JobRef; file File PickedFile; folder Folder Rc<recur_runtime::native::PickedFolder>; later Later Later<V>; gate Gate Rc<Gate>; }
 fn maybe(v: V) -> Result<Option<V>, Out> {
     match v { V::Maybe(m) => Ok(m.map(|m| Rc::try_unwrap(m).unwrap_or_else(|m| (*m).clone()))), v => wrong("option", &v) }
 }
@@ -363,31 +363,6 @@ impl Live {
                 });
                 V::Nothing
             }
-            Op::Hook(site, body) => {
-                let s = self.program.sites[*site as usize];
-                let mut out = Ok(V::Nothing);
-                at.cx()?.hook(s, |cx| {
-                    out = self.run(body, f, &mut At::Cx(cx));
-                });
-                return out;
-            }
-            Op::Provide(id, val, body) => {
-                let v = self.run(val, f, at)?;
-                let mut err = None;
-                at.cx()?.provide(*id, v, |cx| {
-                    if let Err(e) = self.run(body, f, &mut At::Cx(cx)) {
-                        err = Some(e);
-                    }
-                });
-                if let Some(e) = err {
-                    return Err(e);
-                }
-                V::Nothing
-            }
-            Op::Context(id) => match at.cx()?.context::<V>(*id) {
-                Some(v) => V::some(v),
-                None => V::Maybe(None),
-            },
             Op::State(hook, value, setter, first) => {
                 let slot = self.program.hooks[*hook as usize];
                 let mut bad = None;
@@ -422,6 +397,31 @@ impl Live {
     #[inline(never)]
     fn rare(self: &Rc<Live>, op: &Op, f: &mut Vec<V>, at: &mut At) -> Done {
         Ok(match op {
+            Op::Hook(site, body) => {
+                let s = self.program.sites[*site as usize];
+                let mut out = Ok(V::Nothing);
+                at.cx()?.hook(s, |cx| {
+                    out = self.run(body, f, &mut At::Cx(cx));
+                });
+                return out;
+            }
+            Op::Provide(id, val, body) => {
+                let v = self.run(val, f, at)?;
+                let mut err = None;
+                at.cx()?.provide(*id, v, |cx| {
+                    if let Err(e) = self.run(body, f, &mut At::Cx(cx)) {
+                        err = Some(e);
+                    }
+                });
+                if let Some(e) = err {
+                    return Err(e);
+                }
+                V::Nothing
+            }
+            Op::Context(id) => match at.cx()?.context::<V>(*id) {
+                Some(v) => V::some(v),
+                None => V::Maybe(None),
+            },
             Op::LetPair(a, b, o) => {
                 let V::Pair(p) = self.run(o, f, at)? else { return stop("recur dev: expected a pair") };
                 if let Some(a) = a { f[*a as usize] = p.0.clone(); }
@@ -865,18 +865,18 @@ impl Live {
             }
             Do::OpenFolder => {
                 let (done, bad) = (call(next())?, call(next())?);
-                let done = done.map(|f| Box::new(move |st: &mut Store, p: recur_runtime::native::PickedFolder| { f.top(vec![V::Folder(p)], &mut At::St(st)); }) as native::Done<recur_runtime::native::PickedFolder>);
+                let done = done.map(|f| Box::new(move |st: &mut Store, p: recur_runtime::native::PickedFolder| { f.top(vec![V::Folder(Rc::new(p))], &mut At::St(st)); }) as native::Done<recur_runtime::native::PickedFolder>);
                 st.open_folder(done, fail(bad))
             }
             Do::ListFolder => {
                 let (d, done, bad) = (folder(next())?, call(next())?, call(next())?);
                 let done = done.map(|f| Box::new(move |st: &mut Store, l: recur_runtime::List<Str>| { f.top(vec![V::list(l.iter().cloned().map(V::Str).collect())], &mut At::St(st)); }) as native::Done<recur_runtime::List<Str>>);
-                st.list_folder(d, done, fail(bad))
+                st.list_folder((*d).clone(), done, fail(bad))
             }
             Do::ReadFolderFile => {
                 let (d, n, done, bad) = (folder(next())?, text(next())?, call(next())?, call(next())?);
                 let done = done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| { f.top(vec![V::File(p), V::Str(t)], &mut At::St(st)); }) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>);
-                st.read_folder_file(d, n, done, fail(bad))
+                st.read_folder_file((*d).clone(), n, done, fail(bad))
             }
             Do::SaveFile => {
                 let (p, t, over, done, bad) = (file(next())?, text(next())?, truth(next())?, call(next())?, call(next())?);
