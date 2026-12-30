@@ -59,7 +59,7 @@
 - ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"`, `enum` และ `type` / `interface`
 - `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, คำนวณ, เทียบด้วย `===`
 - แกะค่า: `{ a, b } = obj` และ `[a, b, ...rest] = xs` (รวมถึงการข้ามช่องและค่าเริ่มต้น)
-- วนซ้ำ: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
+- วนซ้ำ: `for (const x of xs)`, `for (const k in obj)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
 - ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
 - `[...items, x]` และ `{ ...item, done: true }`
@@ -72,7 +72,7 @@
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()` และ `new Date()` พร้อมเมธอด `get...` กับ `set...` ดู [วันที่และเวลา](guide/dates.md)
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: regular expression, `class`, `for...in`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
+ยังไม่มี: regular expression, `class`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 

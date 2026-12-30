@@ -13,6 +13,7 @@ declare module "recur" {
   export function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initialArg: I, init: (arg: I) => S): [S, (action: A) => void];
   export interface MutableRefObject<T> { current: T }
   export interface RefObject<T> { readonly current: T | null }
+  export type Ref<T> = RefObject<T> | null | undefined;
   export function useRef<T>(first: T): MutableRefObject<T>;
   export function useRef<T extends HTMLElement>(first: null): RefObject<T>;
   export function useWindow(): { maximized: boolean; focused: boolean };
@@ -146,7 +147,7 @@ declare namespace JSX {
   interface Common<T> {
     key?: string | number;
     id?: string;
-    ref?: import("recur").RefObject<T>;
+    ref?: import("recur").Ref<T>;
     className?: string;
     onClick?: Handler<import("recur").MouseEvent>;
     onDoubleClick?: Handler<import("recur").MouseEvent>;

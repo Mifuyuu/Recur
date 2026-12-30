@@ -41,7 +41,7 @@ pub enum Say {
 #[derive(Clone, Copy)]
 pub enum Do {
     Set, Update, Dispatch, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, ReadClipboard, WriteClipboard, OpenUrl, StartTask,
-    Resolve, Reject, Then, WaitFor, Open, All, Turn, Wish, Theme, AskWindow, WindowIs,
+    Resolve, Reject, Then, WaitFor, Open, All, Race, Turn, Wish, Theme, AskWindow, WindowIs,
 }
 
 pub enum Op {
@@ -744,6 +744,11 @@ impl Live {
                 let (a, b) = (out.clone(), out.clone());
                 Later::all(st, l).then(st, Box::new(move |st, v| a.resolve(st, V::List(v))), Rc::new(move |st, e| b.reject(st, e)));
                 return Ok(V::Later(out));
+            }
+            Do::Race => {
+                let l = list(next())?;
+                let l = Rc::new(l.iter().cloned().map(later).collect::<Result<Vec<_>, _>>()?);
+                return Ok(V::Later(Later::race(st, l)));
             }
             Do::Wish => {
                 let (V::Node(r), k) = (next(), num(next())?) else { return stop("recur dev: expected a ref") };

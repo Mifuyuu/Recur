@@ -77,7 +77,7 @@ fn code_that_is_not_supported() {
         ("const [n, setN] = useState(0);\nreturn <button onClick={() => n++}>x</button>;", 5, "call its setter"),
         ("const o = { a: 1 };\nreturn <button onClick={() => { o.a = 2; }}>x</button>;", 5, "{ ...item, done: true }"),
         ("const a = [1];\nreturn <button onClick={() => { a[0] = 2; }}>x</button>;", 5, "items.map"),
-        ("for (const x in { a: 1 }) {}\nreturn null;", 4, "for...in"),
+        ("for (const x in [1, 2]) {}\nreturn null;", 4, "for...in expects an object"),
         ("for (const x of 5) {}\nreturn null;", 4, "Cannot loop over number"),
         ("break;\nreturn null;", 4, "only works inside a loop"),
         ("a: while (true) { break a; }\nreturn null;", 4, "is not supported yet"),
@@ -732,8 +732,11 @@ fn waiting_that_is_not_right() {
         ("const f = async () => { if (await later(1) > 0) return 1; };", "return"),
         ("const f = async () => { const a = await later(1), b = await later(2); };", "one const per line"),
         ("const f = async () => { const [a, b] = await Promise.all([later(1)]); };", "The number of values here is 1"),
-        ("const f = async () => { await Promise.race([later(1)]); };", "Promise.race"),
-        ("const f = () => { later(1).then((x) => setN(x)); };", ".then()"),
+        ("const f = async () => { await Promise.any([later(1)]); };", "Promise.any"),
+        ("const f = async () => { await Promise.race([1]); };", "Promise.race needs a list of Promises"),
+        ("const f = async () => { await Promise.reject(\"x\"); };", "new Error"),
+        ("const f = () => { later(1).then((x) => x, () => \"bad\"); };", "same type"),
+        ("const f = () => { later(1).catch(() => \"bad\"); };", "catch must return number"),
         ("const f = () => { throw new Error(\"x\"); };", "throw"),
         ("const f = async () => { throw \"x\"; };", "new Error"),
         ("const f = async (): number => 1;", "Promise"),
@@ -744,6 +747,8 @@ fn waiting_that_is_not_right() {
         let r = run(&app(body), "");
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{body}\nwanted {words:?}, got {:#?}", r.errors);
     }
+    let r = run("import { forwardRef } from \"recur\";\nexport default function App() { return null; }\n", "");
+    assert!(r.errors.iter().any(|e| e.1.contains("forwardRef is not needed")), "{:?}", r.errors);
 }
 
 #[test]
