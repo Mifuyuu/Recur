@@ -2,7 +2,7 @@
 use crate::css::Css;
 use crate::diag::{closest, Diag, Level};
 use crate::flow::{Around, Fact};
-use crate::types::{ident, key_name, Nil, ObjTy, Ty};
+use crate::types::{ident, key_name, Nil, ObjTy, TagLit, Ty};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
@@ -85,7 +85,8 @@ pub struct Param {
 /// What callers need to know about a top-level item.
 #[derive(Clone)]
 pub enum Sig {
-    Component { rust: String, props: Vec<Param> },
+    /// `union` is the type of its props if that is a union.
+    Component { rust: String, props: Vec<Param>, union: Option<usize> },
     /// A custom hook (`useXxx`) that takes `cx: &mut Cx` and may call hooks.
     Hook { rust: String, params: Vec<Param>, ret: Ty },
     Func { rust: String, params: Vec<Param>, ret: Ty },
@@ -147,6 +148,8 @@ pub struct Local {
     pub drawn: bool,
     /// `Frame::deep` where it was made.
     pub deep: usize,
+    /// What it is, if that is written out: it can be the tag of a union.
+    pub tag: Option<TagLit>,
 }
 
 pub enum Ret {
@@ -177,6 +180,8 @@ pub struct Frame {
     pub facts: Vec<Fact>,
     /// Everything that changed so far, by its path.
     pub killed: Vec<String>,
+    /// What functions made in here change, by its path.
+    pub shared: Vec<String>,
     /// How many functions that may run later we are inside.
     pub deep: usize,
     /// How many times this has waited.
@@ -220,12 +225,20 @@ pub struct Compiler<'a> {
     pub closes: bool,
     pub risky: bool,
     pub failing: std::collections::HashSet<String>,
+    /// By place: which tags a union that was read there can still have.
+    pub(crate) kinds: HashMap<(usize, u32, u32), Vec<TagLit>>,
+    /// By place: how to check for a field that only some variants of a union have.
+    pub(crate) only_some: HashMap<(usize, u32, u32), String>,
+    /// By place: whether a `switch` has a case for every variant of a union.
+    pub(crate) covered: HashMap<(usize, u32, u32), bool>,
+    /// Where functions of the app are called.
+    pub(crate) ran: std::collections::BTreeSet<(usize, u32, u32)>,
 }
 
 impl Frame {
     fn new(ret: Ret) -> Frame {
         let render = matches!(ret, Ret::Render);
-        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, in_hook: false, conditional: 0, after_return: false, facts: Vec::new(), killed: Vec::new(), deep: 0, waits: 0, loops: Vec::new(), task: None }
+        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, in_hook: false, conditional: 0, after_return: false, facts: Vec::new(), killed: Vec::new(), shared: Vec::new(), deep: 0, waits: 0, loops: Vec::new(), task: None }
     }
 }
 
@@ -234,7 +247,7 @@ impl<'a> Compiler<'a> {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
-            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
+            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(), kinds: Default::default(), only_some: Default::default(), covered: Default::default(), ran: Default::default(),
         }
     }
 
@@ -303,7 +316,7 @@ impl<'a> Compiler<'a> {
         self.module = m;
         let span = self.globals[root].span;
         match root_sig? {
-            Sig::Component { rust, props } if props.is_empty() => {
+            Sig::Component { rust, props, .. } if props.is_empty() => {
                 let native = self.native_code(span)?;
                 let code = format!("{}\n{native}\n{}", self.struct_code(), self.out);
                 Ok((code, rust))
@@ -749,31 +762,25 @@ impl<'a> Compiler<'a> {
             TypeItem::Alias(TSType::TSTypeLiteral(l)) => Some(&l.members[..]),
             TypeItem::Alias(_) | TypeItem::Enum(_) => None,
         };
-        let fill_slot = |c: &mut Self, t: Ty| match c.types[i].slot {
-            Some(slot) => {
-                if let Ty::Object(made) = t {
-                    let fields = c.objects[made].fields.clone();
-                    let optional = c.objects[made].optional.clone();
-                    let union = c.objects[made].union.clone();
-                    c.objects[slot].fields = fields;
-                    c.objects[slot].optional = optional;
-                    c.objects[slot].union = union;
-                    c.objects[made].fields = vec![(format!("unused{made}"), Ty::Bool)];
-                    c.objects[made].name = None;
-                    c.objects[made].union = None;
-                    Ty::Object(slot)
-                } else {
-                    t
-                }
+        let fill_slot = |c: &mut Self, t: Ty| match (c.types[i].slot, &t) {
+            (Some(slot), Ty::Object(made)) => {
+                let unused = ObjTy { name: None, fields: vec![(format!("unused{made}"), Ty::Bool)], optional: Vec::new(), union: None };
+                let made = std::mem::replace(&mut c.objects[*made], unused);
+                c.objects[slot] = ObjTy { name: c.objects[slot].name.take(), ..made };
+                Ok(Ty::Object(slot))
             }
-            None => t,
+            // What was given out as an object while this was read is something else, such as one or null.
+            (Some(_), _) => {
+                let place = match c.types[i].item { TypeItem::Alias(t) => t.span(), _ => at };
+                c.fail_hint(place, "This type refers to itself in a circle", "If it ends in | null, write that where the type is used, such as next: Item | null")
+            }
+            (None, _) => Ok(t),
         };
         let r = match (members, &self.types[i].item) {
-            (Some(m), _) => self.members(name, None, m).map(|t| fill_slot(self, t)),
+            (Some(m), _) => self.members(name, None, m).and_then(|t| fill_slot(self, t)),
             (None, TypeItem::Alias(t)) => {
                 let t: &'a TSType<'a> = t;
-                self.ty(t).map(|ty| {
-                    let ty = fill_slot(self, ty);
+                self.ty(t).and_then(|t| fill_slot(self, t)).map(|ty| {
                     if let Ty::Object(idx) = ty {
                         if self.objects[idx].name.is_none() {
                             self.objects[idx].name = name;
@@ -1038,6 +1045,7 @@ impl<'a> Compiler<'a> {
             return self.fail_hint(f.params.span, "A component takes one value, its props", format!("Such as function {name}({{ title }}: {{ title: string }})"));
         }
         let mut props = Vec::new();
+        let mut union = None;
         let mut args = String::new();
         let mut start = String::new();
         if let Some(p) = f.params.items.first() {
@@ -1046,6 +1054,7 @@ impl<'a> Compiler<'a> {
             };
             let Ty::Object(o) = self.annotation(a)? else { return self.fail(a.span, "The type of props must be { ... }") };
             let (fields, optional) = (self.objects[o].fields.clone(), self.objects[o].optional.clone());
+            union = self.objects[o].union.as_ref().map(|_| o);
             // Which props the pattern picks, under which name, with which default.
             let mut picked: HashMap<String, (&'a BindingIdentifier<'a>, Option<&'a Expression<'a>>)> = HashMap::new();
             let mut whole = None;
@@ -1104,15 +1113,16 @@ impl<'a> Compiler<'a> {
                 start += &format!("    let {l} = {};\n", self.make(o, &f.join(", ")));
             }
         }
-        let sig = Sig::Component { rust: rust.clone(), props };
+        let sig = Sig::Component { rust: rust.clone(), props, union };
         // Known before the body, so a component may contain itself.
         self.globals[g].sig = Some(Ok(sig.clone()));
         let body = match f.body {
             Body::Block(s) => {
+                let code = self.block(s)?;
                 if !self.returns_all(s) {
                     self.report(self.globals[g].span, format!("{name} must return JSX on every path"), Some("A name that starts with a capital letter is a component. If it is not one, start it with a lowercase letter".into()));
                 }
-                self.block(s)?
+                code
             }
             Body::Expr(x) => self.child(x)?,
         };
@@ -1257,7 +1267,7 @@ impl<'a> Compiler<'a> {
         let rust = format!("v{}_{}", self.next(), ident(name));
         let depth = self.frame.captures.len();
         let drawn = self.frame.drawing;
-        self.frame.scopes.last_mut().unwrap().insert(name.to_string(), Local { rust: rust.clone(), ty, depth, cell: false, late: false, drawn, deep: self.frame.deep });
+        self.frame.scopes.last_mut().unwrap().insert(name.to_string(), Local { rust: rust.clone(), ty, depth, cell: false, late: false, drawn, deep: self.frame.deep, tag: None });
         rust
     }
 
@@ -1348,10 +1358,9 @@ impl<'a> Compiler<'a> {
                 let mut out = format!("    let {tmp} = {value};\n");
                 for x in &o.properties {
                     let key = key_name(&x.key).unwrap_or_default();
-                    let Some(t) = self.objects[*id].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()) else {
+                    let Some((code, t)) = self.field_of(&tmp, *id, &key, &self.kinds_left(*id, o.span)) else {
                         return self.fail(x.span, format!("{} has no {key}", self.show(ty)));
                     };
-                    let code = format!("{tmp}.f_{}.clone()", ident(&key));
                     match &x.value {
                         BindingPattern::AssignmentPattern(a) => {
                             if !matches!(t, Ty::Opt(..)) {
@@ -1576,7 +1585,14 @@ impl<'a> Compiler<'a> {
             return self.fail(init.span(), "There is no value to keep here");
         }
         let risky = self.risky && matches!(init.without_parentheses(), Expression::ArrowFunctionExpression(f) if f.r#async);
+        if let Some(left) = self.kinds.get(&self.at(init.span())).cloned() {
+            self.kinds.insert(self.at(d.id.span()), left);
+        }
+        let tag = self.tag_value(init);
         let out = self.declared(&d.id, kind, code, &ty)?;
+        if let (VariableDeclarationKind::Const, None, BindingPattern::BindingIdentifier(i)) = (kind, &d.type_annotation, &d.id) {
+            self.frame.scopes.last_mut().unwrap().get_mut(i.name.as_str()).unwrap().tag = tag;
+        }
         if let (true, BindingPattern::BindingIdentifier(i)) = (risky, &d.id) {
             let l = self.frame.scopes.last().unwrap()[i.name.as_str()].rust.clone();
             self.failing.insert(l);

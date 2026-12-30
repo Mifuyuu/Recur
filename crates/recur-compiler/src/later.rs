@@ -219,7 +219,7 @@ impl<'a> Compiler<'a> {
     /// A name that no source can have, so that closures keep it like any other.
     pub fn hidden(&mut self, what: &str, ty: Ty) -> String {
         let rust = format!("v{}_{what}", self.next());
-        let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len(), cell: false, late: false, drawn: false, deep: self.frame.deep };
+        let l = crate::ui::Local { rust: rust.clone(), ty, depth: self.frame.captures.len(), cell: false, late: false, drawn: false, deep: self.frame.deep, tag: None };
         self.frame.scopes.last_mut().unwrap().insert(format!("\0{rust}"), l);
         rust
     }
@@ -361,7 +361,10 @@ impl<'a> Compiler<'a> {
         if rest.is_empty() {
             return Ok((String::new(), then.map(String::from)));
         }
-        let (clones, code) = self.after(|c| c.steps(rest, then))?;
+        let (clones, code) = self.after(|c| {
+            c.doubt();
+            c.steps(rest, then)
+        })?;
         let k = self.hidden("next", Ty::Str);
         Ok((format!("    let {k}: Task = {{ {clones}Rc::new(move |st: &mut Store| {{\n{code}}}) }};\n"), Some(k)))
     }
@@ -705,7 +708,10 @@ impl<'a> Compiler<'a> {
             if f.body.iter().any(waits) || f.body.iter().any(contains_return) {
                 return self.fail(Span::new(f.span.start, f.span.start + 1), "await, try and return do not work in finally yet");
             }
-            let (clones, b) = self.after(|c| c.block(&f.body))?;
+            let (clones, b) = self.after(|c| {
+                c.doubt();
+                c.block(&f.body)
+            })?;
             let n = self.hidden("finally", Ty::Str);
             code += &format!("    let {n}: Task = {{ {clones}Rc::new(move |st: &mut Store| {{\n{b}}}) }};\n");
             let (clones, b) = self.after(|c| {
@@ -732,6 +738,7 @@ impl<'a> Compiler<'a> {
         let r = (|| {
             if let Some(c) = &t.handler {
                 let (clones, b) = self.after(|s| {
+                    s.doubt();
                     let mut start = String::new();
                     if let Some(p) = &c.param {
                         let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "Only one name can follow catch, such as catch (e)") };

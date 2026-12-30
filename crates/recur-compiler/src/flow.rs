@@ -1,6 +1,6 @@
 //! What is known at a place in the code from the checks around it, loops, `switch` and `?.`.
 use crate::later::go_back;
-use crate::types::{expr_tag_lit, Nil, TagLit, Ty, UnionInfo};
+use crate::types::{Nil, TagLit, Ty, UnionInfo, VariantInfo};
 use crate::ui::{Compiler, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -128,46 +128,72 @@ impl<'a> Compiler<'a> {
         let info = self.objects[idx].union.as_ref()?;
         (info.tag_field == tag_field).then_some((info, path, changes))
     }
-    /// Adds `NotTag` facts for variants ruled out when `obj.<tag_field>` is (or is not, when `exclude`) in `tags`.
-    fn union_narrow_facts(&self, obj: &Expression, tag_field: &str, tags: &[TagLit], exclude: bool, out: &mut Vec<Fact>) {
-        let Some((info, path, changes)) = self.union_for(obj, tag_field) else { return };
+    /// If `x` reads the tag of a union: `yes` gets a `NotTag` for every variant that `is` is not true of, and `no` for the others.
+    fn union_narrow_facts(&self, x: &Expression, is: &dyn Fn(&TagLit) -> bool, yes: &mut Vec<Fact>, no: &mut Vec<Fact>) {
+        let Some((info, path, changes)) = Self::member_of(x).and_then(|m| self.union_for(&m.object, m.property.name.as_str())) else { return };
         for v in &info.variants {
-            let ruled_out = if exclude { tags.contains(&v.tag) } else { !tags.contains(&v.tag) };
-            if ruled_out {
-                out.push(Fact { path: path.clone(), kind: FactKind::NotTag(v.tag.clone()), changes, deep: self.frame.deep, waits: self.frame.waits });
-            }
+            let out = if is(&v.tag) { &mut *no } else { &mut *yes };
+            out.push(Fact { path: path.clone(), kind: FactKind::NotTag(v.tag.clone()), changes, deep: self.frame.deep, waits: self.frame.waits });
         }
     }
-    /// Whether `m` reads a field guaranteed present by the active `NotTag` facts on its union object.
-    fn union_field_known(&self, m: &StaticMemberExpression) -> bool {
-        let Some((path, _)) = self.path(&m.object) else { return false };
-        let Some(Ty::Object(idx)) = self.expr_type_readonly(&m.object) else { return false };
-        let Some(info) = self.objects[idx].union.as_ref() else { return false };
-        let field = m.property.name.as_str();
-        let ruled_out: Vec<&TagLit> = self.frame.facts.iter().filter_map(|f| {
-            if f.path != path || !self.fact_live(f) {
-                return None;
-            }
-            match &f.kind { FactKind::NotTag(t) => Some(t), FactKind::Present => None }
-        }).collect();
-        if ruled_out.is_empty() {
-            return false;
+    /// The variants of the union `i`, which `e` reads, that are left with what is known here.
+    fn variants_left(&self, e: &Expression, i: usize) -> Vec<&VariantInfo> {
+        let path = self.path(e).map(|p| p.0);
+        let gone = |v: &VariantInfo| self.frame.facts.iter().any(|f| path.as_ref() == Some(&f.path) && matches!(&f.kind, FactKind::NotTag(t) if *t == v.tag) && self.fact_live(f));
+        self.objects[i].union.iter().flat_map(|u| &u.variants).filter(|v| !gone(v)).collect()
+    }
+    /// Remembers which variants of a union are left where one is read, for whoever takes the value.
+    pub fn note_kinds(&mut self, e: &Expression, t: &Ty) {
+        let i = match t { Ty::Object(i) => *i, Ty::Opt(t, _) => match **t { Ty::Object(i) => i, _ => return }, _ => return };
+        if self.objects[i].union.is_some() && self.path(e).is_some() {
+            let left = self.variants_left(e, i).into_iter().map(|v| v.tag.clone()).collect();
+            self.kinds.insert(self.at(e.span()), left);
         }
-        let remaining: Vec<_> = info.variants.iter().filter(|v| !ruled_out.contains(&&v.tag)).collect();
-        !remaining.is_empty() && remaining.iter().all(|v| v.required.iter().any(|r| r == field))
+    }
+    /// If `e` is a field that all variants left of a union must have: whether it can be `null`.
+    fn sure_field(&self, e: &Expression) -> Option<bool> {
+        let Expression::StaticMemberExpression(m) = e.without_parentheses() else { return None };
+        let Ty::Object(i) = self.expr_type_readonly(&m.object)? else { return None };
+        let (u, field) = (self.objects[i].union.as_ref()?, m.property.name.as_str());
+        let left = self.variants_left(&m.object, i);
+        let sure = !left.is_empty() && left.iter().all(|v| v.required.iter().any(|r| r == field));
+        sure.then(|| u.nulls.iter().any(|n| n == field))
+    }
+    pub fn is_there_or_null(&self, e: &Expression) -> bool {
+        self.sure_field(e) == Some(true)
     }
     /// Whether a `switch` covers every variant of a discriminated union (even without `default:`).
-    pub fn switch_exhaustive(&self, s: &SwitchStatement) -> bool {
+    pub fn switch_exhaustive(&self, s: &SwitchStatement<'a>) -> bool {
+        // Its names are only known while the code around it is compiled.
+        if let Some(c) = self.covered.get(&self.at(s.span)) {
+            return *c;
+        }
         let Expression::StaticMemberExpression(m) = s.discriminant.without_parentheses() else { return false };
-        let Some((info, _, _)) = self.union_for(&m.object, m.property.name.as_str()) else { return false };
-        if !s.cases.iter().all(|c| c.test.as_ref().is_none_or(|e| expr_tag_lit(e).is_some())) {
+        if self.union_for(&m.object, m.property.name.as_str()).is_none() {
             return false;
         }
-        let handled: Vec<TagLit> = s.cases.iter().filter_map(|c| c.test.as_ref().and_then(expr_tag_lit)).collect();
-        info.variants.iter().all(|v| handled.contains(&v.tag))
+        let Some(Ty::Object(i)) = self.expr_type_readonly(&m.object) else { return false };
+        let handled: Vec<TagLit> = s.cases.iter().filter_map(|c| self.tag_value(c.test.as_ref()?)).collect();
+        self.variants_left(&m.object, i).iter().all(|v| handled.contains(&v.tag))
     }
-    /// Like `always_returns`, also recognizing exhaustive `switch` over a discriminated union.
-    pub fn returns_all(&self, s: &[Statement]) -> bool {
+    /// Whether this is about the variant of something that other functions can change too.
+    fn loose(&self, f: &Fact) -> bool {
+        let shared = |s: &String| f.path.strip_prefix(s.as_str()).is_some_and(|r| r.is_empty() || r.starts_with('.'));
+        matches!(f.kind, FactKind::NotTag(_)) && (f.changes == Changes::Anywhere || self.frame.shared.iter().any(shared))
+    }
+    /// A function of the app runs here. After that, what it can reach may be another variant of a union.
+    pub fn others_run(&mut self, at: Span) {
+        self.ran.insert(self.at(at));
+        let gone: Vec<String> = self.frame.facts.iter().filter(|f| self.loose(f)).map(|f| f.path.clone()).collect();
+        gone.into_iter().for_each(|p| self.changed(Some((p, Changes::Here)), false));
+    }
+    /// This is compiled before the code in front of it, which may still put another variant into a variable.
+    // shortcut: goes for every variable that changes anywhere, look for changes in that code if this refuses too much
+    pub fn doubt(&mut self) {
+        self.frame.facts.retain(|f| f.kind == FactKind::Present || f.changes == Changes::Never);
+    }
+    /// Whether nothing after these statements runs.
+    pub fn returns_all(&self, s: &[Statement<'a>]) -> bool {
         s.iter().any(|s| match s {
             Statement::ReturnStatement(_) | Statement::ThrowStatement(_) | Statement::BreakStatement(_) | Statement::ContinueStatement(_) => true,
             Statement::WhileStatement(w) => matches!(w.test.without_parentheses(), Expression::BooleanLiteral(b) if b.value) && !has_break(std::slice::from_ref(&w.body)),
@@ -194,19 +220,13 @@ impl<'a> Compiler<'a> {
         p.is_some_and(|(p, _)| self.frame.facts.iter().any(|f| f.path == p && f.kind == FactKind::Present && self.fact_live(f)))
     }
     pub fn is_known(&self, e: &Expression) -> bool {
-        if self.is_fact(self.path(e)) {
-            return true;
-        }
-        match e.without_parentheses() {
-            Expression::StaticMemberExpression(m) => self.union_field_known(m),
-            _ => false,
-        }
+        self.is_fact(self.path(e)) || self.sure_field(e) == Some(false)
     }
     pub fn is_known_name(&self, i: &IdentifierReference) -> bool {
         self.is_fact(self.name_path(i))
     }
     pub fn is_known_member(&self, m: &StaticMemberExpression) -> bool {
-        self.is_fact(self.member_path(m)) || self.union_field_known(m)
+        self.is_fact(self.member_path(m))
     }
     pub fn changed_name(&mut self, i: &IdentifierReference, there: bool) {
         self.changed(self.name_path(i), there);
@@ -235,7 +255,7 @@ impl<'a> Compiler<'a> {
         }
     }
     /// What must be there when this is true, and when it is false.
-    pub fn proves(&self, e: &Expression) -> (Vec<Fact>, Vec<Fact>) {
+    pub fn proves(&self, e: &Expression<'a>) -> (Vec<Fact>, Vec<Fact>) {
         let (mut yes, mut no) = (Vec::new(), Vec::new());
         match e.without_parentheses() {
             Expression::UnaryExpression(u) if u.operator == U::LogicalNot => {
@@ -243,7 +263,12 @@ impl<'a> Compiler<'a> {
                 return (b, a);
             }
             Expression::LogicalExpression(l) if l.operator != L::Coalesce => {
-                let ((a, b), (c, d)) = (self.proves(&l.left), self.proves(&l.right));
+                let ((mut a, mut b), (c, d)) = (self.proves(&l.left), self.proves(&l.right));
+                let (m, from, to) = self.at(l.right.span());
+                if self.ran.range((m, from, 0)..(m, to, 0)).next().is_some() {
+                    a.retain(|f| !self.loose(f));
+                    b.retain(|f| !self.loose(f));
+                }
                 match l.operator {
                     L::And => {
                         yes = [a, c].concat();
@@ -256,41 +281,21 @@ impl<'a> Compiler<'a> {
                 }
             }
             Expression::BinaryExpression(b) => {
-                let (x, other) = if is_null(&b.left).is_some() || expr_tag_lit(&b.left).is_some() { (&b.right, &b.left) } else { (&b.left, &b.right) };
-                let tag_lit = expr_tag_lit(other);
-                let literal = tag_lit.is_some();
-                match b.operator {
-                    B::StrictInequality | B::Inequality if is_null(other).is_some() => self.facts_of(x, &mut yes),
-                    B::StrictEquality | B::Equality if is_null(other).is_some() => self.facts_of(x, &mut no),
-                    B::StrictEquality | B::Equality if literal => {
-                        if b.operator == B::StrictEquality {
-                            self.facts_of(x, &mut yes);
-                        }
-                        if let (Some(m), Some(lit)) = (Self::member_of(x), tag_lit) {
-                            let one = [lit];
-                            self.union_narrow_facts(&m.object, m.property.name.as_str(), &one, false, &mut yes);
-                            self.union_narrow_facts(&m.object, m.property.name.as_str(), &one, true, &mut no);
-                        }
-                    }
-                    B::StrictInequality | B::Inequality if literal => {
-                        if b.operator == B::StrictInequality {
-                            self.facts_of(x, &mut no);
-                        }
-                        if let (Some(m), Some(lit)) = (Self::member_of(x), tag_lit) {
-                            let one = [lit];
-                            self.union_narrow_facts(&m.object, m.property.name.as_str(), &one, true, &mut yes);
-                            self.union_narrow_facts(&m.object, m.property.name.as_str(), &one, false, &mut no);
-                        }
+                let (x, other) = if is_null(&b.left).is_some() || self.tag_value(&b.left).is_some() { (&b.right, &b.left) } else { (&b.left, &b.right) };
+                match (b.operator, self.tag_value(other)) {
+                    (B::StrictInequality | B::Inequality, _) if is_null(other).is_some() => self.facts_of(x, &mut yes),
+                    (B::StrictEquality | B::Equality, _) if is_null(other).is_some() => self.facts_of(x, &mut no),
+                    (B::StrictEquality | B::StrictInequality, Some(tag)) => {
+                        let (same, differs) = if b.operator == B::StrictEquality { (&mut yes, &mut no) } else { (&mut no, &mut yes) };
+                        self.facts_of(x, same);
+                        self.union_narrow_facts(x, &|t| *t == tag, same, differs);
                     }
                     _ => {}
                 }
             }
             x => {
                 self.facts_of(x, &mut yes);
-                if let Some(m) = Self::member_of(x) {
-                    self.union_narrow_facts(&m.object, m.property.name.as_str(), &[TagLit::Bool(true)], false, &mut yes);
-                    self.union_narrow_facts(&m.object, m.property.name.as_str(), &[TagLit::Bool(false)], false, &mut no);
-                }
+                self.union_narrow_facts(x, &TagLit::truthy, &mut yes, &mut no);
             }
         }
         (yes, no)
@@ -301,6 +306,9 @@ impl<'a> Compiler<'a> {
     /// Something new was put there, which is there or not.
     fn changed(&mut self, target: Option<(String, Changes)>, there: bool) {
         let Some((path, changes)) = target else { return };
+        if changes == Changes::Anywhere {
+            self.frame.shared.push(path.clone());
+        }
         self.frame.killed.push(path.clone());
         self.forget(self.frame.killed.len() - 1);
         if there {
@@ -334,7 +342,10 @@ impl<'a> Compiler<'a> {
     /// Code of this function that runs after an `await`.
     pub fn later<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.frame.waits += 1;
-        let r = self.with(Vec::new(), f);
+        let r = self.with(Vec::new(), |c| {
+            c.others_run(Span::new(0, 0));
+            f(c)
+        });
         self.frame.waits -= 1;
         r
     }
@@ -556,14 +567,9 @@ impl<'a> Compiler<'a> {
             let n = self.show(&t);
             return self.fail(s.discriminant.span(), format!("Cannot switch on {n}. string, number and boolean work"));
         }
-        let union_disc = Self::member_of(&s.discriminant).and_then(|m| {
-            self.union_for(&m.object, m.property.name.as_str()).map(|_| (&m.object, m.property.name.as_str()))
-        });
-        let all_handled: Vec<TagLit> = if union_disc.is_some() {
-            s.cases.iter().filter_map(|c| c.test.as_ref().and_then(expr_tag_lit)).collect()
-        } else {
-            Vec::new()
-        };
+        let covers = self.switch_exhaustive(s);
+        self.covered.insert(self.at(s.span), covers);
+        let all_tags: Vec<Option<TagLit>> = s.cases.iter().filter_map(|c| c.test.as_ref()).map(|x| self.tag_value(x)).collect();
         let v = format!("o{}", self.next());
         let (mut out, mut other) = (format!("let {v} = {code};\n    "), None);
         let mut arms: Vec<(String, String)> = Vec::new();
@@ -572,9 +578,7 @@ impl<'a> Compiler<'a> {
             match &c.test {
                 Some(x) => {
                     tests.push(format!("{v} == {}", self.expr_as(x, &t)?));
-                    if let Some(lit) = expr_tag_lit(x) {
-                        case_tags.push(lit);
-                    }
+                    case_tags.push(self.tag_value(x));
                 }
                 None => default = true,
             }
@@ -582,23 +586,17 @@ impl<'a> Compiler<'a> {
             if c.consequent.is_empty() && !last {
                 continue;
             }
+            let mut case_facts = Vec::new();
+            // A case that is not written out may be any of them.
+            if default || !case_tags.contains(&None) {
+                let here = |t: &TagLit| case_tags.iter().any(|c| c.as_ref() == Some(t)) || (default && !all_tags.iter().any(|c| c.as_ref() == Some(t)));
+                self.union_narrow_facts(&s.discriminant, &here, &mut case_facts, &mut Vec::new());
+            }
+            let b = self.with(case_facts, |x| x.scoped(|x| body(x, &c.consequent)));
             if !last && !self.returns_all(&c.consequent) {
                 return self.fail_hint(Span::new(c.span.start, c.span.start + 4), "This case has no break, so it would go on into the next case", "Add break or return at the end of the case");
             }
-            let mut case_facts = Vec::new();
-            if let Some((obj, field)) = union_disc {
-                if default {
-                    if case_tags.is_empty() {
-                        self.union_narrow_facts(obj, field, &all_handled, true, &mut case_facts);
-                    } else {
-                        let excluded: Vec<TagLit> = all_handled.iter().filter(|t| !case_tags.contains(t)).cloned().collect();
-                        self.union_narrow_facts(obj, field, &excluded, true, &mut case_facts);
-                    }
-                } else if !case_tags.is_empty() {
-                    self.union_narrow_facts(obj, field, &case_tags, false, &mut case_facts);
-                }
-            }
-            let b = self.with(case_facts, |x| x.scoped(|x| body(x, &c.consequent)))?;
+            let b = b?;
             if std::mem::take(&mut default) {
                 other = Some(b);
             } else {
@@ -607,7 +605,7 @@ impl<'a> Compiler<'a> {
             tests.clear();
             case_tags.clear();
         }
-        if other.is_none() && self.switch_exhaustive(s) {
+        if other.is_none() && covers {
             if let Some((_, b)) = arms.pop() {
                 other = Some(b);
             }

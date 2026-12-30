@@ -1,7 +1,7 @@
 //! Expressions. Each becomes a Rust expression that owns its value.
 use crate::diag::closest;
 use crate::flow::{is_null, walk};
-use crate::types::{expr_tag_lit, ident, key_name, Ev, Nil, Ty};
+use crate::types::{expr_tag_lit, ident, key_name, Ev, Nil, TagLit, Ty, VariantInfo};
 use crate::ui::{Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -86,9 +86,11 @@ impl<'a> Compiler<'a> {
             w => w,
         };
         let (code, t) = self.plain_expr(e, want)?;
+        self.note_kinds(e, &t);
         match t {
             // `(x)` was dealt with inside.
             Ty::Opt(t, _) if !matches!(e, Expression::ParenthesizedExpression(_)) && self.is_known(e) => Ok((format!("known({code})"), (*t).clone())),
+            Ty::Opt(t, Nil::Both) if self.is_there_or_null(e) => Ok((code, Ty::Opt(t, Nil::Null))),
             t => Ok((code, t)),
         }
     }
@@ -128,14 +130,15 @@ impl<'a> Compiler<'a> {
             },
             Expression::BinaryExpression(b) => self.binary(b),
             Expression::LogicalExpression(l) => {
-                let (yes, no) = self.proves(&l.left);
                 if want == Some(&Ty::Bool) && l.operator != L::Coalesce {
                     let a = self.condition(&l.left)?;
+                    let (yes, no) = self.proves(&l.left);
                     let (op, known) = if l.operator == L::And { ("&&", yes) } else { ("||", no) };
                     let b = self.branched(|c| c.with(known, |c| c.condition(&l.right)))?;
                     return Ok((format!("({a} {op} {b})"), Ty::Bool));
                 }
                 let (a, t) = self.expr(&l.left, None)?;
+                let (yes, no) = self.proves(&l.left);
                 match (l.operator, &t) {
                     (L::Coalesce, _) => self.or_else(l, a, t, want),
                     // `name || "nobody"`
@@ -566,6 +569,9 @@ impl<'a> Compiler<'a> {
             (Ty::File, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::Str, "length") => Ok((format!("str_len(&{o})"), Ty::Num)),
             (Ty::Object(i), _) => {
+                if let Some(check) = self.only_if(m.object.span().source_text(self.source()), *i, name, &self.kinds_left(*i, m.object.span())) {
+                    self.only_some.insert(self.at(m.span), check);
+                }
                 let fields = &self.objects[*i].fields;
                 if let Some((_, ft)) = fields.iter().find(|f| f.0 == name) {
                     // Read the field in place instead of copying the whole object first.
@@ -774,6 +780,7 @@ impl<'a> Compiler<'a> {
                     lets += &format!("let a{i} = {}; ", self.expr_as(a, &ft.params[i])?);
                 }
                 let list: String = (0..args.len()).map(|i| format!(", a{i}")).collect();
+                self.others_run(span);
                 Ok((format!("{{ {lets}f({st}{list}) }}"), ft.ret.clone()))
             }
             Ty::Setter(v) => {
@@ -813,6 +820,7 @@ impl<'a> Compiler<'a> {
                 None => list += ", None",
             }
         }
+        self.others_run(span);
         Ok((format!("{{ {lets}{rust}({st}{list}) }}"), ret))
     }
 
@@ -1165,7 +1173,7 @@ impl<'a> Compiler<'a> {
             (Ty::Event(_), "preventDefault") => { count(self, 0)?; Ok((format!("{o}.prevent_default()"), Ty::Void)) }
             (Ty::Event(_) | Ty::Target(_), _) => self.event_field(&o, &t, name, m.property.span),
             (Ty::Object(i), _) if self.objects[*i].fields.iter().any(|f| f.0 == name) => {
-                let (f, t) = self.member(m)?;
+                let (f, t) = self.expr(&c.callee, None)?;
                 self.call_value(span, f, t, args)
             }
             (Ty::Ref(inner), "current") => {
@@ -1249,7 +1257,7 @@ impl<'a> Compiler<'a> {
         for f in &fields {
             let lit = literal(f);
             if optional.contains(f) {
-                body += &format!("if o.f_{}.is_some() {{ out.push({lit}); }} ", ident(f));
+                body += &format!("if {} {{ out.push({lit}); }} ", self.has_field(id, f));
             } else {
                 body += &format!("out.push({lit}); ");
             }
@@ -1296,7 +1304,7 @@ impl<'a> Compiler<'a> {
                 for (f, ft) in &fields {
                     let read = format!("o.f_{}.clone()", ident(f));
                     if optional.contains(f) {
-                        body += &format!("match {read} {{ Some(v) => {{ out.push(Some(v)); }}, None => {{}} }} ");
+                        body += &format!("if {} {{ out.push({read}); }} ", self.has_field(id, f));
                     } else {
                         let v = self.coerce(read, ft, &elem, arg.span())?;
                         body += &format!("out.push({v}); ");
@@ -1342,6 +1350,7 @@ impl<'a> Compiler<'a> {
             Expression::FunctionExpression(f) => self.fn_like(f)?,
             _ => {
                 let (code, t) = self.expr(e, None)?;
+                self.others_run(e.span());
                 let Ty::Func(ft) = &t else { return self.fail(e.span(), "This must be a function") };
                 if !params.starts_with(&ft.params) || ret.map_or(false, |r| *r != ft.ret) {
                     let s = self.show(&t);
@@ -1497,7 +1506,7 @@ impl<'a> Compiler<'a> {
 
     fn object(&mut self, o: &'a ObjectExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
         let want = match want { Some(Ty::Object(i)) => Some(*i), _ => None };
-        let mut base: Option<(String, usize)> = None;
+        let mut base: Option<(String, usize, Span)> = None;
         let mut fields: Vec<(String, String, Ty, Span)> = Vec::new();
         for (n, p) in o.properties.iter().enumerate() {
             match p {
@@ -1507,7 +1516,7 @@ impl<'a> Compiler<'a> {
                     }
                     let (c, t) = self.expr(&s.argument, None)?;
                     let Ty::Object(i) = t else { return self.fail(s.span, "An object must follow ...") };
-                    base = Some((c, i));
+                    base = Some((c, i, s.argument.span()));
                 }
                 ObjectPropertyKind::ObjectProperty(p) => {
                     if p.computed || p.method || p.kind != PropertyKind::Init {
@@ -1517,7 +1526,8 @@ impl<'a> Compiler<'a> {
                     if fields.iter().any(|f| f.0 == key) {
                         return self.fail(p.span, format!("{key} is here twice"));
                     }
-                    let shape = want.or(base.as_ref().map(|b| b.1));
+                    // With `...` this is made as what stands there, and turned into what is wanted after that.
+                    let shape = base.as_ref().map(|b| b.1).or(want);
                     let ft = shape.and_then(|i| self.objects[i].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()));
                     if let (Some(i), None) = (shape, &ft) {
                         let near = closest(&key, self.objects[i].fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
@@ -1537,33 +1547,16 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        if let Some((b, i)) = base {
-            // If spreading a discriminated union and changing its tag, validate the new variant and clear unrelated fields.
-            if let Some(info) = self.objects[i].union.clone() {
-                if let Some(tag_prop) = o.properties.iter().find_map(|p| match p {
-                    ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_deref() == Some(info.tag_field.as_str()) => Some(p),
-                    _ => None,
-                }) {
-                    let valid: Vec<String> = info.variants.iter().map(|v| v.tag.show()).collect();
-                    let Some(lit) = expr_tag_lit(&tag_prop.value) else {
-                        return self.fail_hint(tag_prop.value.span(), format!("{} must be a literal value", info.tag_field), format!("Valid values: {}", valid.join(", ")));
-                    };
-                    let Some(variant) = info.variants.iter().find(|v| v.tag == lit) else {
-                        return self.fail_hint(tag_prop.value.span(), format!("{} is not a valid {} for {}", lit.show(), info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
-                    };
-                    for (k, _, _, sp) in &fields {
-                        if k != &info.tag_field && !variant.required.contains(k) && !variant.optional.contains(k) {
-                            return self.fail(*sp, format!("Field {k} does not exist when {} is {}", info.tag_field, lit.show()));
-                        }
-                    }
-                    for (n, t) in self.objects[i].fields.clone() {
-                        if n != info.tag_field && !variant.required.contains(&n) && !variant.optional.contains(&n) {
-                            if let Ty::Opt(ref inside, _) = t {
-                                fields.push((n, self.nothing(inside), t.clone(), o.span));
-                            }
-                        }
-                    }
+        if let Some((b, i, from)) = base {
+            if self.objects[i].union.is_some() {
+                // Another tag makes another variant of it.
+                let mut left = self.kinds_left(i, from);
+                let tag = self.tag_of(o, i);
+                if tag.is_some() {
+                    let given = fields.iter().map(|f| (f.0.clone(), f.3)).collect::<Vec<_>>();
+                    left = self.check_variant(i, tag, &given, &left, o.span)?;
                 }
+                self.kinds.insert(self.at(o.span), left.into_iter().map(|v| v.tag).collect());
             }
             // An optional field may not have been there before, and then it goes to the end.
             let last = |n: &String| self.objects[i].optional.contains(n) && fields.iter().any(|f| f.0 == *n);
@@ -1574,31 +1567,9 @@ impl<'a> Compiler<'a> {
         }
         let t = match want {
             Some(i) => {
-                if let Some(info) = self.objects[i].union.clone() {
-                    let valid: Vec<String> = info.variants.iter().map(|v| v.tag.show()).collect();
-                    let tag_prop = o.properties.iter().find_map(|p| match p {
-                        ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_deref() == Some(info.tag_field.as_str()) => Some(p),
-                        _ => None,
-                    });
-                    let Some(tag_prop) = tag_prop else {
-                        return self.fail_hint(o.span, format!("Missing {}, which {} needs", info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
-                    };
-                    let Some(lit) = expr_tag_lit(&tag_prop.value) else {
-                        return self.fail_hint(tag_prop.value.span(), format!("{} must be a literal value when creating {}", info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
-                    };
-                    let Some(variant) = info.variants.iter().find(|v| v.tag == lit) else {
-                        return self.fail_hint(tag_prop.value.span(), format!("{} is not a valid {} for {}", lit.show(), info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
-                    };
-                    for req in &variant.required {
-                        if !fields.iter().any(|f| &f.0 == req) {
-                            return self.fail(o.span, format!("Missing {req}, which {} needs when {} is {}", self.show(&Ty::Object(i)), info.tag_field, lit.show()));
-                        }
-                    }
-                    for (k, _, _, sp) in &fields {
-                        if k != &info.tag_field && !variant.required.contains(k) && !variant.optional.contains(k) {
-                            return self.fail(*sp, format!("Field {k} does not exist on {} when {} is {}", self.show(&Ty::Object(i)), info.tag_field, lit.show()));
-                        }
-                    }
+                if self.objects[i].union.is_some() {
+                    let given = fields.iter().map(|f| (f.0.clone(), f.3)).collect::<Vec<_>>();
+                    self.check_variant(i, self.tag_of(o, i), &given, &[], o.span)?;
                 }
                 self.note_order(i, fields.iter().map(|f| f.0.clone()), o.span);
                 let ours = self.objects[i].name.as_deref() == Some("CommandError");
@@ -1630,6 +1601,51 @@ impl<'a> Compiler<'a> {
         let list: Vec<String> = fields.iter().map(|(n, c, ..)| format!("f_{}: {c}", ident(n))).collect();
         let Ty::Object(i) = t else { unreachable!() };
         Ok((self.make(i, &list.join(", ")), t))
+    }
+
+    /// The values given to the tag of the union `i` in `{ ... }`, and where.
+    fn tag_of(&self, o: &'a ObjectExpression<'a>, i: usize) -> Option<(Option<Vec<TagLit>>, Span)> {
+        let tag = &self.objects[i].union.as_ref()?.tag_field;
+        o.properties.iter().find_map(|p| match p { ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_ref() == Some(tag) => Some((self.tag_values(&p.value), p.value.span())), _ => None })
+    }
+    pub fn tag_value(&self, e: &Expression<'a>) -> Option<TagLit> {
+        self.tag_values(e).filter(|t| t.len() == 1)?.pop()
+    }
+    /// Every value that a tag can have here, if they are written out.
+    pub fn tag_values(&self, e: &Expression<'a>) -> Option<Vec<TagLit>> {
+        match e.without_parentheses() {
+            Expression::ConditionalExpression(c) => Some([self.tag_values(&c.consequent)?, self.tag_values(&c.alternate)?].concat()),
+            Expression::TSAsExpression(x) if x.type_annotation.span().source_text(self.source()) == "const" => self.tag_values(&x.expression),
+            Expression::Identifier(i) => match self.frame.scopes.iter().rev().find_map(|s| s.get(i.name.as_str())) {
+                Some(l) => l.tag.clone().map(|t| vec![t]),
+                None => self.const_in(self.module, &i.name).and_then(|c| expr_tag_lit(c.0)).map(|t| vec![t]),
+            },
+            e => expr_tag_lit(e).map(|t| vec![t]),
+        }
+    }
+    /// Checks something that is written out as the union `i`, whichever of its tags it has. `base` is what it
+    /// is made from with `...`. Returns the variants it can be.
+    pub fn check_variant(&mut self, i: usize, tag: Option<(Option<Vec<TagLit>>, Span)>, given: &[(String, Span)], base: &[VariantInfo], span: Span) -> R<Vec<VariantInfo>> {
+        let u = self.objects[i].union.clone().expect("a union");
+        let (of, field) = (self.show(&Ty::Object(i)), &u.tag_field);
+        let valid = format!("Valid values: {}", u.variants.iter().map(|v| v.tag.show()).collect::<Vec<_>>().join(", "));
+        let Some((tags, tag)) = tag else { return self.fail_hint(span, format!("Missing {field}, which {of} needs"), valid) };
+        let Some(tags) = tags else {
+            return self.fail_hint(tag, format!("{field} must be a literal value when creating {of}"), format!("Write the value itself here, and one {{ ... }} for each value if there are several. {valid}"));
+        };
+        let mut out = Vec::new();
+        for t in tags {
+            let Some(v) = u.variants.iter().find(|v| v.tag == t) else { return self.fail_hint(tag, format!("{} is not a valid {field} for {of}", t.show()), valid) };
+            let has = |n: &String| given.iter().any(|g| g.0 == *n) || (!base.is_empty() && base.iter().all(|b| b.required.contains(n)));
+            if let Some(n) = v.required.iter().find(|n| !has(n)) {
+                return self.fail(span, format!("Missing {n}, which {of} needs when {field} is {}", t.show()));
+            }
+            if let Some((n, at)) = given.iter().find(|g| g.0 != *field && !v.required.contains(&g.0) && !v.optional.contains(&g.0)) {
+                return self.fail(*at, format!("Field {n} does not exist on {of} when {field} is {}", t.show()));
+            }
+            out.push(v.clone());
+        }
+        Ok(out)
     }
 
     /// What a `console.log` shows, in pieces, so that words from the source can be told from the rest.
@@ -1683,7 +1699,8 @@ impl<'a> Compiler<'a> {
             Ty::Bool => Ok(Part::Bool(code)),
             Ty::Opt(..) => {
                 let s = self.show(&t);
-                self.fail_hint(span, format!("This is {s}, so it may have no value to turn into text"), "Give another value with ??, such as ${name ?? \"\"}")
+                let hint = self.only_some.get(&self.at(span)).cloned().unwrap_or_else(|| "Give another value with ??, such as ${name ?? \"\"}".into());
+                self.fail_hint(span, format!("This is {s}, so it may have no value to turn into text"), hint)
             }
             Ty::Date => self.fail_hint(span, "Date cannot be turned into text on its own", "Put the text together, such as ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}, or use d.toISOString()"),
             t => {
