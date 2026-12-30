@@ -5,29 +5,29 @@
 - selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), `+` (พี่น้องถัดไปทันที), `~` (พี่น้องที่ตามมา), จุลภาค
 - `input[type="checkbox"]`, `input[type="radio"]` และ `input[type="range"]` ส่วน `[attribute]` แบบอื่นยังไม่รองรับ
 - สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
-- ตัวแปรใน `:root` กับ `var(--x)`
+- ตัวแปรใน `:root` และกำหนดขอบเขตบน selector ใดก็ได้ พร้อม `var(--x)` และค่าสำรอง
 - `@font-face` กับไฟล์ `.ttf` หรือ `.otf`
 - หน่วยและการคำนวณ: `px`, `%`, `rem`, `vw`, `vh` และ `calc()` ด้วย `+`, `-`, `*`, `/` และวงเล็บ
 - `@media` และ `@keyframes` ดูข้างล่าง
 
 | กลุ่ม | property |
 |---|---|
-| จัดหน้า | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `justify-*`, `align-*`, `place-*`, `gap` |
+| จัดหน้า | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `order`, `justify-*`, `align-*`, `place-*`, `gap` |
 | ตาราง | `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-auto-*`, `grid-column`, `grid-row`, `grid-area` กับ `fr`, `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `fit-content()` |
-| ตำแหน่ง | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `z-index` |
+| ตำแหน่ง | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset*`, `z-index` |
 | เงาและความโปร่ง | `box-shadow` (หลายชั้นและ `inset` ได้), `text-shadow`, `opacity` |
 | ขยับ | `transform` เฉพาะ `translate`, `translateX`, `translateY`, `scale` และ `rotate` กับ `<svg>` |
 | เปลี่ยนอย่างนุ่มนวล | `transition*` กับสี ขนาด ระยะ มุม เงา `opacity` และ `transform` จังหวะ `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | ภาพเคลื่อนไหว | `animation` และแบบแยก: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| ขนาด | `width`, `height`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
-| ระยะห่าง | `margin*`, `padding*` |
-| ขอบ | `border*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี), `border-radius`, `outline*` |
+| ขนาด | `width`, `height`, `inline-size`, `block-size`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
+| ระยะห่าง | `margin*` (รวม `-inline*` และ `-block*`), `padding*` (รวม `-inline*` และ `-block*`) |
+| ขอบ | `border*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี รวม `-inline*` และ `-block*`), `border-radius`, `outline*` |
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
 | ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | รูป | `object-fit` |
 | อื่น ๆ | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `overscroll-behavior`, `app-region` |
 
-ยังไม่มี: `conic-gradient`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `order`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
+ยังไม่มี: `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
 
 - `transition` ทำงานเมื่อค่าทั้งสองฝั่งเป็นหน่วยเดียวกัน เช่น `0%` ไป `50%` ส่วนจาก `auto` เปลี่ยนทันที
 - ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows `transition` จะเปลี่ยนทันที
@@ -59,14 +59,16 @@ svg.busy { animation: spin 800ms linear infinite; }
 ## ไล่สี
 
 ```css
-.hero { background: linear-gradient(135deg, #0369a1, #0ea5e9 45%, #fbbf24); }
-.glow { background: radial-gradient(circle at 30% 30%, #ffffff, transparent 60%), #1e293b; }
+.hero  { background: linear-gradient(135deg, #0369a1, #0ea5e9 45%, #fbbf24); }
+.glow  { background: radial-gradient(circle at 30% 30%, #ffffff, transparent 60%), #1e293b; }
+.wheel { background: conic-gradient(from 90deg at 50% 50%, #ef4444, #3b82f6, #ef4444); }
 ```
 
-- `linear-gradient`, `radial-gradient` และแบบ `repeating-` ซ้อนหลายชั้นได้
-- ทิศทางเป็นมุมหรือ `to right`, `to bottom right` และบอกตำแหน่งสีเป็น `%` หรือ `px`
+- `linear-gradient`, `radial-gradient`, `conic-gradient` และแบบ `repeating-` ซ้อนหลายชั้นได้
+- ทิศทางเป็นมุมหรือ `to right`, `to bottom right` และบอกตำแหน่งสีเป็น `%` หรือ `px` (หรือมุม / `%` สำหรับ `conic-gradient`)
 - `radial-gradient` ใช้ `circle`, `ellipse`, `closest-side` ฯลฯ ขนาดเอง และ `at x y`
-- **ยังไม่ได้:** `conic-gradient`, `in oklch`, จุดกึ่งกลางที่ไม่มีสี, ไล่สีในตัวอักษร และไล่สีในเส้นขอบ
+- `conic-gradient` ใช้ `from <angle>` และ `at x y`
+- **ยังไม่ได้:** `in oklch`, จุดกึ่งกลางที่ไม่มีสี, ไล่สีในตัวอักษร และไล่สีในเส้นขอบ
 
 ## ปรับตามขนาดหน้าต่าง
 
@@ -77,8 +79,8 @@ svg.busy { animation: spin 800ms linear infinite; }
 ```
 
 - เงื่อนไข: `width`, `height` (รวม `min-` กับ `max-` และเครื่องหมาย `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`
-- เปลี่ยนตัวแปรใน `:root` ข้างใน `@media` ได้
+- เปลี่ยนตัวแปรใน `:root` หรือบน selector ใดก็ได้ (เช่น `.dark { --bg: #111; }`) รวมถึงข้างใน `@media` ได้
 - รวมด้วย `and` และจุลภาค ซ้อน `@media` ในกันได้ หน่วย `px`, `rem` และ `em`
-- **ยังไม่ได้:** `not`, `or`, `print`, `hover`, `prefers-contrast`, เปลี่ยนตัวแปรในที่อื่นนอกจาก `:root` และ `@container`
+- **ยังไม่ได้:** `not`, `or`, `print`, `hover`, `prefers-contrast` และ `@container`
 
 ค่าเริ่มต้นของแต่ละแท็ก (เช่น margin ของ `h1`) ตั้งตามเบราว์เซอร์

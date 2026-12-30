@@ -191,6 +191,8 @@ pub enum Run {
     Corner(bool, bool),
     /// From a point outwards: whether round, how far, and the point.
     Radial(bool, Reach, [Len; 2]),
+    /// Around a point clockwise: starting angle in degrees (0 is up), and the center point.
+    Conic(f32, [Len; 2]),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Reach { ClosestSide, FarthestSide, ClosestCorner, FarthestCorner, Size(Len, Len) }
@@ -320,6 +322,12 @@ pub enum Decl {
     PointerEvents(bool), UserSelect(Select), ScrollStays(bool),
     /// `app-region`: 0 none, 1 drag, 2 no-drag.
     Region(u8),
+    /// Flex/grid item ordering (`order`).
+    Order(i32),
+    /// Scoped CSS custom property assignment `(var_id, val_id)`.
+    SetVar(u16, u16),
+    /// Declaration resolved against scoped CSS custom properties `(var_ids, &[(val_ids, decls)])`.
+    VarDecl(&'static [u16], &'static [(&'static [u16], &'static [Decl])]),
     /// Margin in letters of its own size, and letters measured by those around; only the built-in rules use them.
     MarginEm(u8, f32), FontEm(f32),
     /// This box is ticked; only the built-in rules use it.
@@ -464,6 +472,10 @@ pub struct Computed {
     pub scroll_stays: bool,
     /// `app-region`: whether it moves the window.
     pub region: u8,
+    /// Flex/grid item ordering (`order`).
+    pub order: i32,
+    /// Scoped CSS custom properties inherited from ancestors (`None` when unused — zero heap cost).
+    pub vars: Option<std::rc::Rc<[(u16, u16)]>>,
     pub select: Select,
     /// Drawn on its own, after or before the plain content of the page.
     pub layer: bool,
@@ -479,7 +491,7 @@ impl Computed {
     }
     /// Whether children could look different under `o`.
     pub fn same_for_children(&self, o: &Computed) -> bool {
-        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.marker == o.marker && self.layout.display == o.layout.display
+        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.marker == o.marker && self.layout.display == o.layout.display && self.vars == o.vars
     }
     /// How far shadows and the ring around it reach out of the box.
     pub fn reach(&self) -> f32 {
@@ -1031,6 +1043,17 @@ impl Build<'_> {
             Decl::UserSelect(v) => self.c.select = v,
             Decl::ScrollStays(v) => self.c.scroll_stays = v,
             Decl::Region(v) => self.c.region = v,
+            Decl::Order(v) => self.c.order = v,
+            Decl::SetVar(..) => {}
+            Decl::VarDecl(ids, table) => {
+                let vars = self.c.vars.as_deref().unwrap_or(&[]);
+                let get = |id: u16| vars.binary_search_by_key(&id, |&(k, _)| k).map_or(0, |i| vars[i].1);
+                if let Some((_, list)) = table.iter().find(|(vals, _)| vals.len() == ids.len() && vals.iter().zip(ids).all(|(&v, &id)| get(id) == v)) {
+                    for d in *list {
+                        self.apply(*d);
+                    }
+                }
+            }
             Decl::Ticked => {
                 self.ticked = true;
                 self.tick();
@@ -1105,6 +1128,8 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             animations: Vec::new(),
             gradients: &[],
             region: 0,
+            order: 0,
+            vars: parent.and_then(|p| p.vars.clone()),
             hits: parent.map_or(true, |p| p.hits),
             scroll_stays: false,
             select: parent.map_or(Select::Auto, |p| p.select),
@@ -1123,7 +1148,65 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
         anim: Anims { names: &[], time: &[0.0], delay: &[0.0], ease: &[Ease::EASE], times: &[1.0], turn: &[0], fill: &[0], paused: &[false] },
     };
+    let mut stack: [&'static [Decl]; 16] = [&[]; 16];
+    let mut len = 0usize;
+    let mut extra: Vec<&'static [Decl]> = Vec::new();
+    let mut sets_var = false;
+    let has_set_var = |d: &Decl| match d {
+        Decl::SetVar(..) => true,
+        Decl::VarDecl(_, table) => table.iter().any(|(_, ds)| ds.iter().any(|x| matches!(x, Decl::SetVar(..)))),
+        _ => false,
+    };
     for list in decls {
+        if !sets_var && list.iter().any(has_set_var) {
+            sets_var = true;
+        }
+        if len < stack.len() {
+            stack[len] = list;
+            len += 1;
+        } else {
+            extra.push(list);
+        }
+    }
+    if sets_var {
+        fn upsert(merged: &mut Vec<(u16, u16)>, diff: &mut bool, k: u16, v: u16) {
+            match merged.binary_search_by_key(&k, |&(id, _)| id) {
+                Ok(i) if merged[i].1 == v => {}
+                Ok(i) => { merged[i].1 = v; *diff = true; }
+                Err(i) => { merged.insert(i, (k, v)); *diff = true; }
+            }
+        }
+        let mut merged: Vec<(u16, u16)> = b.c.vars.as_deref().unwrap_or(&[]).to_vec();
+        let mut diff = false;
+        for &list in stack[..len].iter().chain(&extra) {
+            for d in list {
+                match *d {
+                    Decl::SetVar(k, v) => upsert(&mut merged, &mut diff, k, v),
+                    Decl::VarDecl(ids, table) => {
+                        if table.iter().any(|(_, ds)| ds.iter().any(|x| matches!(x, Decl::SetVar(..)))) {
+                            let found = table.iter().find(|(vals, _)| {
+                                vals.len() == ids.len() && vals.iter().zip(ids).all(|(&v, &id)| {
+                                    merged.binary_search_by_key(&id, |&(k, _)| k).map_or(0, |i| merged[i].1) == v
+                                })
+                            });
+                            if let Some((_, ds)) = found {
+                                for x in *ds {
+                                    if let Decl::SetVar(k, v) = *x {
+                                        upsert(&mut merged, &mut diff, k, v);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if diff {
+            b.c.vars = Some(std::rc::Rc::from(merged));
+        }
+    }
+    for &list in stack[..len].iter().chain(&extra) {
         for d in list {
             b.apply(*d);
         }

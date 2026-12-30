@@ -115,12 +115,13 @@ impl Ui {
     pub(crate) fn make_flow(&mut self, id: u32) {
         let flex = matches!(self.box_style(id).display, Display::Flex | Display::Grid);
         let kids = &self.node(id).children;
+        let ordered = flex && kids.iter().any(|&c| self.node(c).tag != Tag::Text && self.style_of(c).order != 0);
         // Most boxes hold only blocks, or a single text. Those need no list.
         let plain = |&c: &u32| {
             let n = self.node(c);
             if n.tag == Tag::Text { !self.has_lines(c) && (flex || kids.len() == 1) && !self.is_blank(c) } else { n.tag != Tag::Br && (flex || self.style_of(c).outer == Outer::Block) }
         };
-        if kids.iter().all(plain) {
+        if !ordered && kids.iter().all(plain) {
             if let Some(m) = self.more_mut(id) {
                 m.flow = None;
                 m.runs = Vec::new();
@@ -160,6 +161,12 @@ impl Ui {
             }
             // What is placed by `position` does not part the words around it.
             flow.extend(kids[start..i].iter().filter(|&&c| self.is_loose(c) && !self.is_hidden(c)));
+        }
+        if ordered {
+            flow.sort_by_key(|&c| {
+                let id = c & !RUN;
+                if self.node(id).tag == Tag::Text { 0 } else { self.style_of(id).order }
+            });
         }
         flow.shrink_to_fit();
         let m = self.more(id);
