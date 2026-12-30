@@ -211,8 +211,8 @@ export default function App({ thai }: { thai: boolean }) {
           <Commands t={t} />
           <p>
             {t(
-              "Download Recur, then run these. Only the last one needs Rust. Recur has not reached 1.0. It is tested on Windows 11 and Ubuntu, and does not run on macOS yet.",
-              "ดาวน์โหลด Recur แล้วใช้คำสั่งนี้ เฉพาะบรรทัดสุดท้ายที่ต้องมี Rust Recur ยังไม่ถึงรุ่น 1.0 ลองแล้วบน Windows 11 และ Ubuntu ยังใช้บน macOS ไม่ได้",
+              "Download Recur, then run these. Only the last one needs Rust. Recur has not reached 1.0. It is tested on Windows 11 and Ubuntu. On macOS it should work, but nobody has tried it by hand yet.",
+              "ดาวน์โหลด Recur แล้วใช้คำสั่งนี้ เฉพาะบรรทัดสุดท้ายที่ต้องมี Rust Recur ยังไม่ถึงรุ่น 1.0 ลองแล้วบน Windows 11 และ Ubuntu ส่วน macOS น่าจะใช้ได้ แต่ยังไม่มีใครลองด้วยมือ",
             )}
           </p>
           <a className="button" href={doc("start")}>

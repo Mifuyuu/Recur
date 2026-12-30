@@ -182,7 +182,7 @@ pub mod sys {
     pub const LEGEND: &str = "RSS = หน่วยความจำทั้งหมดที่โปรเซสแตะ (MB)";
 
     pub fn family(root: u32) -> Vec<u32> {
-        let mut parents = Vec::new();
+        let mut parents: Vec<(u32, u32)> = Vec::new();
         if let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,ppid="]).output() {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
                 let mut parts = line.split_whitespace();

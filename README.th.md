@@ -142,7 +142,7 @@ export default function App() {
 
 ## ระบบที่รองรับ
 
-<img src="docs/brand/platforms.th.svg" alt="Recur บน Windows 11 24H2 และ Ubuntu 24.04 (ทดสอบแล้ว) Windows และ Linux รุ่นอื่น (น่าจะใช้ได้ ยังไม่ได้ทดสอบ) และ macOS (ยังไม่รองรับ)" width="100%">
+<img src="docs/brand/platforms.th.svg" alt="Recur บน Windows 11 24H2 และ Ubuntu 24.04 (ทดสอบแล้ว) Windows และ Linux รุ่นอื่น กับ macOS (น่าจะใช้ได้ ยังไม่ได้ลองด้วยมือ)" width="100%">
 
 <details>
 <summary>แบบตาราง</summary>
@@ -153,7 +153,7 @@ export default function App() {
 | Ubuntu 24.04 x64 (X11) | ทดสอบแล้วบนจอจำลอง |
 | Windows 10 และ Windows 11 รุ่นอื่น x64 | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
 | Linux รุ่นอื่น x64 (X11 หรือ XWayland) | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
-| macOS | ยังไม่รองรับ |
+| macOS | คาดว่าใช้ได้ เทสต์อัตโนมัติผ่านบน Mac แต่ยังไม่มีใครลองแอปด้วยมือ |
 
 </details>
 
