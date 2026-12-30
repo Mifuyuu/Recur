@@ -53,6 +53,7 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
     let mut builder = Builder::default();
     builder.apart = true;
     let mut seen = look(dir, &[]);
+    let mut extra = Vec::new();
     let mut first = None;
     // An app that does not compile yet has no window; it opens as soon as it does.
     while first.is_none() {
@@ -61,7 +62,8 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
             Err(f) => {
                 print(&f.diags, dir);
                 eprintln!("Waiting for the files to be fixed. The app will then open by itself (stop with Ctrl+C)");
-                seen = changed(dir, &[], &seen, &mut || true).ok_or(())?;
+                watch(dir, f.diags.iter().map(|d| &d.file), &mut extra, &mut seen);
+                seen = changed(dir, &extra, &seen, &mut || true).ok_or(())?;
             }
         }
     }
@@ -74,7 +76,7 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
     let app = b.app;
     let dir = dir.to_path_buf();
     recur_runtime::window::run_live(app, move |door| {
-        std::thread::spawn(move || follow(&dir, builder, b, seen, &door, print));
+        std::thread::spawn(move || follow(&dir, builder, b, extra, seen, &door, print));
     });
     Ok(())
 }
@@ -101,15 +103,11 @@ fn changed(dir: &Path, extra: &[PathBuf], seen: &Seen, go_on: &mut dyn FnMut() -
     }
 }
 
-fn follow(dir: &Path, mut builder: Builder, first: Build, mut seen: Seen, door: &Door, print: fn(&[Diag], &Path)) {
-    // Files that the app uses from other folders.
-    let mut extra = outside(dir, &first);
+fn follow(dir: &Path, mut builder: Builder, first: Build, mut extra: Vec<PathBuf>, mut seen: Seen, door: &Door, print: fn(&[Diag], &Path)) {
     let mut title = first.app.title;
     let mut broken = false;
     // Things may have changed while the window was opening.
-    seen.extend(look(dir, &extra));
-    seen.sort();
-    seen.dedup();
+    watch(dir, first.output.files.iter(), &mut extra, &mut seen);
     while let Some(now) = changed(dir, &extra, &seen, &mut || true) {
         let since = saved(&seen, &now);
         seen = now;
@@ -119,13 +117,14 @@ fn follow(dir: &Path, mut builder: Builder, first: Build, mut seen: Seen, door: 
         let alive = match r {
             Ok(b) => {
                 print(&b.output.warnings, dir);
-                extra = outside(dir, &b);
+                watch(dir, b.output.files.iter(), &mut extra, &mut seen);
                 title = b.app.title;
                 let was_broken = std::mem::replace(&mut broken, false);
                 door.send(Box::new(move |l| show(l, &b, since, took, was_broken)))
             }
             Err(f) => {
                 print(&f.diags, dir);
+                watch(dir, f.diags.iter().map(|d| &d.file), &mut extra, &mut seen);
                 broken = true;
                 let n = f.diags.iter().filter(|d| d.level == Level::Error).count();
                 let mut lines = vec![format!("Problems to fix: {n}. The window still shows the app from before the change")];
@@ -145,9 +144,16 @@ fn follow(dir: &Path, mut builder: Builder, first: Build, mut seen: Seen, door: 
     }
 }
 
-fn outside(dir: &Path, b: &Build) -> Vec<PathBuf> {
+/// From now on also looks at files that the app uses from other folders, or that have mistakes. That they are new
+/// to `seen` is no change, but if one was saved in the meantime, it is there twice and counts as one.
+fn watch<'f>(dir: &Path, files: impl Iterator<Item = &'f PathBuf>, extra: &mut Vec<PathBuf>, seen: &mut Seen) {
     let full = recur_compiler::full_path(dir).unwrap_or(dir.into());
-    b.output.files.iter().filter(|f| !f.starts_with(&full) && !f.starts_with(dir)).cloned().collect()
+    extra.extend(files.filter(|f| !f.starts_with(&full) && !f.starts_with(dir)).cloned());
+    extra.sort();
+    extra.dedup();
+    seen.extend(look(dir, extra));
+    seen.sort();
+    seen.dedup();
 }
 
 fn show(l: &mut Live, b: &Build, since: Option<SystemTime>, took: Duration, was_broken: bool) {
@@ -169,4 +175,24 @@ fn show(l: &mut Live, b: &Build, since: Option<SystemTime>, took: Duration, was_
         let all = since.and_then(|s| s.elapsed().ok()).map_or(String::new(), |t| format!(", on screen {:.0} ms after saving", t.as_secs_f64() * 1e3));
         println!("{what}{all} (compiled in {:.0} ms)", took.as_secs_f64() * 1e3);
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_outside_the_app_are_followed() {
+        let work = std::env::temp_dir().join(format!("recur-watch-{}", std::process::id()));
+        let (app, kit) = (work.join("app"), work.join("kit.tsx"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(&kit, "broken").unwrap();
+        let (mut extra, mut seen) = (Vec::new(), look(&app, &[]));
+        watch(&app, [&app.join("recur.json"), &kit].into_iter(), &mut extra, &mut seen);
+        assert_eq!(extra, [kit.clone()]);
+        assert!(changed(&app, &extra, &seen, &mut || false).is_none(), "looking at one more file is no change");
+        std::fs::write(&kit, "whole again").unwrap();
+        assert!(changed(&app, &extra, &seen, &mut || false).is_some());
+        std::fs::remove_dir_all(&work).unwrap();
+    }
 }
