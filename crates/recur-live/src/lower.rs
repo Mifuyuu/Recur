@@ -577,7 +577,7 @@ impl Reader<'_> {
                     (_, Some(i)) => (self.shapes.shape(i)?, self.shapes.structs[&i].fields.iter().map(|f| f.ident.as_ref().unwrap().to_string()).collect()),
                     ("MenuItem", _) => (plain(&["label", "disabled", "run"]), ["label", "disabled", "run"].map(String::from).to_vec()),
                     ("Fetch", _) => (plain(&["method", "headers", "body", "timeout"]), ["method", "headers", "body", "timeout"].map(String::from).to_vec()),
-                    ("Trouble", _) => (plain(&["code", "message", "status"]), ["code", "message", "status"].map(String::from).to_vec()),
+                    ("Trouble", _) => (plain(&["code", "message", "status", "body"]), ["code", "message", "status", "body"].map(String::from).to_vec()),
                     _ => return unknown("struct", e),
                 };
                 // They are worked out in the order they are written, which need not be the order of the type.
@@ -850,6 +850,7 @@ impl Reader<'_> {
             "read_text" => Do::ReadText, "write_text" => Do::WriteText, "save_data" => Do::SaveData, "delete_file" => Do::DeleteFile, "list_files" => Do::ListFiles,
             "open_file" => Do::OpenFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
             "open_image" => Do::OpenImage, "keep_image" => Do::KeepImage, "check_update" => Do::CheckUpdate, "install_update" => Do::InstallUpdate,
+            "read_clipboard" => Do::ReadClipboard, "write_clipboard" => Do::WriteClipboard, "open_url" => Do::OpenUrl,
             "load_data" | "fetch_json" => {
                 let Some(syn::GenericArgument::Type(t)) = m.turbofish.as_ref().and_then(|t| t.args.first()) else { return unknown("type", m) };
                 let t = ask(self.shapes.json(t)?);

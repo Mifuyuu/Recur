@@ -1,5 +1,5 @@
 //! Native commands as compiled UI code sees them: ask, go on, and get the answer later in a callback.
-use crate::store::Store;
+use crate::store::{ClipboardOp, Store};
 use crate::value::{num, List, Str};
 use crate::App;
 #[cfg(feature = "network")]
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub use recur_native::json::{Reader, Writer};
 #[cfg(feature = "network")]
-pub use recur_native::net::Reply;
+pub use recur_native::net::{Header, Reply};
 pub use recur_native::{Bad, Failure, Info as FileInfo, Job, Json, Plain};
 
 /// # Safety
@@ -265,6 +265,31 @@ impl Store {
         self.expect("listFiles", id, done, fail)
     }
 
+    /// `readClipboard({ onDone, onError })`
+    pub fn read_clipboard(&mut self, done: Option<Done<Str>>, fail: Option<Fail>) -> JobRef {
+        let id = self.clipboard_id();
+        self.clipboard_ops.push_back(ClipboardOp::Read { id, done, fail });
+        JobRef(id)
+    }
+
+    /// `writeClipboard(text, { onDone, onError })`
+    pub fn write_clipboard(&mut self, text: Str, done: Option<Done<()>>, fail: Option<Fail>) -> JobRef {
+        let id = self.clipboard_id();
+        self.clipboard_ops.push_back(ClipboardOp::Write { id, text, done, fail });
+        JobRef(id)
+    }
+    /// From the top down, away from the numbers that the engine gives.
+    fn clipboard_id(&mut self) -> u64 {
+        self.clipboard_count += 1;
+        u64::MAX - self.clipboard_count
+    }
+
+    /// `openUrl(url, { onDone, onError })`
+    pub fn open_url(&mut self, url: Str, done: Option<Done<()>>, fail: Option<Fail>) -> JobRef {
+        let id = self.natives().engine.open_url(url.to_string());
+        self.expect("openUrl", id, simple(done), fail)
+    }
+
     /// `N*` are the plain types of the native side, `U*` those of the window. The conversions run
     /// beside the window's thread.
     #[allow(clippy::too_many_arguments)]
@@ -283,6 +308,12 @@ impl Store {
     /// `task.cancel()`. From now on no event and no `onDone`; `onError` with `cancelled` tells when it
     /// has really stopped.
     pub fn cancel(&mut self, j: JobRef) {
+        if let Some(i) = self.clipboard_ops.iter().position(|o| matches!(o, ClipboardOp::Read { id, .. } | ClipboardOp::Write { id, .. } if *id == j.0)) {
+            if let Some(ClipboardOp::Read { fail: Some(f), .. } | ClipboardOp::Write { fail: Some(f), .. }) = self.clipboard_ops.remove(i) {
+                self.timer_once(Box::new(move |st| f(st, Failure::new("cancelled", "Cancelled"))));
+            }
+            return;
+        }
         let n = self.natives();
         if let Some(w) = n.waiting.get_mut(&j.0) {
             w.cancelled = true;

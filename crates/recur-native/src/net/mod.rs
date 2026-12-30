@@ -26,8 +26,12 @@ const CONNECT: Duration = Duration::from_secs(10);
 pub const USUAL_TIME: Duration = Duration::from_secs(30);
 pub const LONGEST_TIME: Duration = Duration::from_secs(600);
 const AGENT: &str = concat!("Recur/", env!("CARGO_PKG_VERSION"));
-/// Most text in the headers of one request.
-const HEADERS: usize = 16 * 1024;
+/// Most text in the headers of one request or response.
+pub(super) const HEADERS: usize = 16 * 1024;
+/// Most bytes kept from an HTTP error body (4xx/5xx).
+pub(super) const ERROR_BODY_LIMIT: usize = 64 * 1024;
+/// Longest wait for that body. The status is known by then, and a server that stalls may not hold it up.
+pub(super) const ERROR_BODY_TIME: Duration = Duration::from_secs(2);
 
 pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
@@ -40,12 +44,21 @@ pub struct Request {
     pub time: Duration,
 }
 
+/// One response header, with its name in lowercase.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Header {
+    pub name: String,
+    pub value: String,
+}
+
 /// What came with an answer.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reply {
     pub status: u16,
     /// Where it came from in the end, after redirects.
     pub address: String,
+    /// Response headers sent by the server, with lowercase names.
+    pub headers: Vec<Header>,
 }
 
 /// Headers that say how the connection works. An app that could set them could say one thing to a
@@ -112,7 +125,9 @@ struct Got {
     status: u16,
     /// `Location`
     to: Option<String>,
-    /// Only read when the status says that it worked. Still packed if it came like that.
+    /// Response headers (lowercase names).
+    headers: Vec<Header>,
+    /// Response bytes (2xx, or capped error body on 4xx/5xx). Still packed if it came like that.
     body: Vec<u8>,
     /// `Content-Encoding`
     packed: Option<String>,
@@ -133,6 +148,29 @@ fn unpack(b: Vec<u8>, how: Option<&str>, limit: usize) -> Result<Vec<u8>, Failur
         }
         Some(_) => Err(failed("bad_answer", "unknown packing")),
     }
+}
+
+/// The text of an error, as far as it came. Unlike an answer it is still of use when its end is missing.
+fn error_text(mut b: Vec<u8>, how: Option<&str>, limit: usize) -> String {
+    use std::io::Read;
+    match how.map(|h| h.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("" | "identity") => {}
+        Some("gzip" | "x-gzip") => {
+            let mut out = Vec::new();
+            // What was unpacked before a mistake stays in `out`.
+            let _ = flate2::read::MultiGzDecoder::new(&b[..]).take(limit as u64).read_to_end(&mut out);
+            b = out;
+        }
+        Some(_) => return String::new(),
+    }
+    if b.starts_with(b"\xef\xbb\xbf") {
+        b.drain(..3);
+    }
+    // The cut can be in the middle of a letter.
+    if let Some(e) = std::str::from_utf8(&b).err().filter(|e| e.error_len().is_none()) {
+        b.truncate(e.valid_up_to());
+    }
+    String::from_utf8(b).unwrap_or_default()
 }
 
 /// Whether the app may talk to this place.
@@ -232,12 +270,13 @@ fn go(t: &Terms, mut a: Address, r: Request, sink: Option<&RefCell<Sink>>) -> Re
                 a = next;
             }
             (200..=299, _) => {
-                let reply = Reply { status: got.status, address: a.to_string() };
+                let reply = Reply { status: got.status, address: a.to_string(), headers: got.headers };
                 return Ok((unpack(got.body, got.packed.as_deref(), limit)?, reply));
             }
             (s, _) => {
                 let mut f = failed("http", format!("status {s}"));
                 f.status = s;
+                f.body = error_text(got.body, got.packed.as_deref(), limit.min(ERROR_BODY_LIMIT));
                 return Err(f);
             }
         }

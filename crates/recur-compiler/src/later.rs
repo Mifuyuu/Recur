@@ -244,10 +244,10 @@ impl<'a> Compiler<'a> {
         self.frame.task.as_mut().unwrap()
     }
 
-    /// `T { code, message, status }` out of what the runtime tells.
-    pub fn error_from(&mut self, code: &str, message: &str, status: &str) -> String {
+    /// `T { code, message, status, body }` out of what the runtime tells.
+    pub fn error_from(&mut self, code: &str, message: &str, status: &str, body: &str) -> String {
         let t = self.error_type();
-        format!("{} {{ f_code: {code}, f_message: {message}, f_status: {status} }}", self.rust(&t))
+        format!("{} {{ f_code: {code}, f_message: {message}, f_status: {status}, f_body: {body} }}", self.rust(&t))
     }
 
     /// The body of an `async` function: code for the `Later` it gives back, and its type.
@@ -662,7 +662,7 @@ impl<'a> Compiler<'a> {
         }
         let code = self.expr_as(&t.argument, &e)?;
         let fail = self.fail_name();
-        Ok(format!("    {{ let e = {code}; {fail}(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status }}); }}\n    return;\n"))
+        Ok(format!("    {{ let e = {code}; {fail}(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status, body: e.f_body }}); }}\n    return;\n"))
     }
 
     fn try_(&mut self, t: &'a TryStatement<'a>, rest: &'a [Statement<'a>], then: Option<&str>) -> R<String> {
@@ -704,7 +704,7 @@ impl<'a> Compiler<'a> {
                     let mut start = String::new();
                     if let Some(p) = &c.param {
                         let BindingPattern::BindingIdentifier(i) = &p.pattern else { return s.fail(p.span, "Only one name can follow catch, such as catch (e)") };
-                        let made = s.error_from("e.code", "e.message", "e.status");
+                        let made = s.error_from("e.code", "e.message", "e.status", "e.body");
                         let ty = s.error_type();
                         let l = s.bind(&i.name, ty);
                         start = format!("    let {l} = {made};\n");
@@ -732,7 +732,7 @@ impl<'a> Compiler<'a> {
         match (i.name.as_str(), &args[..]) {
             ("Error", [m]) => {
                 let m = self.expr_as(m, &Ty::Str)?;
-                Ok((self.error_from("Str::Static(\"error\")", &m, "0f64"), self.error_type()))
+                Ok((self.error_from("Str::Static(\"error\")", &m, "0f64", "Str::EMPTY"), self.error_type()))
             }
             ("Error", _) => self.fail_hint(n.span, "new Error needs a message", "Such as new Error(\"The name cannot be empty\")"),
             ("Promise", [f]) => {
@@ -754,7 +754,7 @@ impl<'a> Compiler<'a> {
                 let et = self.rust(&b.params[0]);
                 Ok((format!(
                     "{{ let l: Later<{rt}> = Later::new(); let run = {f}; let good = {{ let l = l.clone(); let f: {gt} = Rc::new(move |st: &mut Store{param}| {{ l.resolve(st, {value}); }}); f }}; \
-                     let bad = {{ let l = l.clone(); let f: {bt} = Rc::new(move |st: &mut Store, e: {et}| {{ l.reject(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status }}); }}); f }}; run({st}, good, bad); l }}"
+                     let bad = {{ let l = l.clone(); let f: {bt} = Rc::new(move |st: &mut Store, e: {et}| {{ l.reject(st, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status, body: e.f_body }}); }}); f }}; run({st}, good, bad); l }}"
                 ), Ty::Promise(std::rc::Rc::new(t))))
             }
             ("Promise", _) => self.fail_hint(n.span, "new Promise needs one function", "Such as new Promise<void>((resolve) => setTimeout(resolve, 1000))"),
@@ -896,7 +896,7 @@ impl<'a> Compiler<'a> {
         let error = self.error_type();
         let f = self.expr_as(f, &Ty::func(vec![error], Ty::Void))?;
         let (rt, st) = (self.rust(t), self.frame.st);
-        let e = self.error_from("e.code", "e.message", "e.status");
+        let e = self.error_from("e.code", "e.message", "e.status", "e.body");
         Ok((format!(
             "{{ let l = {o}; let f = {f}; let out: Later<()> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, _: {rt}| {{ a.resolve(st, ()); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ f(st, {e}); b.resolve(st, ()); }})); out }}"
         ), Ty::Promise(std::rc::Rc::new(Ty::Void))))

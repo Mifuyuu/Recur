@@ -11,6 +11,7 @@ mod log;
 pub mod name;
 #[cfg(feature = "network")]
 pub mod net;
+pub mod open;
 mod picks;
 #[cfg(feature = "pictures")]
 pub mod pictures;
@@ -18,7 +19,7 @@ pub mod pictures;
 pub mod update;
 
 pub use dialog::Ask;
-pub use engine::{Answer, Engine, FileOp, Fresh, Job, Left, Note, Parse, Plain, Setup, EVENTS_WAITING, FILES_WAITING, WORK_RUNNING, WORK_WAITING};
+pub use engine::{Answer, Engine, FileOp, Fresh, Job, Left, Note, Parse, Plain, Setup, UrlOpener, EVENTS_WAITING, FILES_WAITING, WORK_RUNNING, WORK_WAITING};
 #[cfg(feature = "pictures")]
 pub use engine::Opener;
 pub use files::{Files, Info};
@@ -47,12 +48,14 @@ pub struct Failure {
     pub(crate) detail: String,
     /// What a server answered (404, 500), or 0 if it was not that.
     pub status: u16,
+    /// Text body returned with an HTTP error status (4xx/5xx), or empty if none. Never written to logs.
+    pub body: String,
 }
 
 impl Failure {
     /// For native commands of an app: a short code and a sentence for people.
     pub fn new(code: &'static str, message: impl Into<String>) -> Failure {
-        Failure { code, message: message.into(), detail: String::new(), status: 0 }
+        Failure { code, message: message.into(), detail: String::new(), status: 0, body: String::new() }
     }
     pub fn detail(mut self, d: impl Into<String>) -> Failure {
         self.detail = d.into();
@@ -83,6 +86,8 @@ impl Failure {
             "changed" => "Another program changed this file after it was opened, so it was not overwritten",
             "read_only" => "This file is read-only",
             "no_access" => "The system does not let the app read or write here",
+            "bad_address" => "This web address cannot be used",
+            "open_failed" => "The link could not be opened in the browser",
             #[cfg(feature = "network")]
             "no_connection" => "There is no connection, or the server was not found",
             #[cfg(feature = "network")]
@@ -95,8 +100,6 @@ impl Failure {
             "bad_answer" => "The server's answer could not be read",
             #[cfg(feature = "network")]
             "redirected" => "The server redirected to an address that the app did not declare",
-            #[cfg(feature = "network")]
-            "bad_address" => "This web address cannot be used",
             #[cfg(feature = "network")]
             "bad_header" => "The headers of the request cannot be used",
             #[cfg(feature = "pictures")]

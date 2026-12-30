@@ -517,7 +517,7 @@ impl<'a> Compiler<'a> {
                     let error = self.error_type();
                     let c = self.typed(a, &Ty::func(vec![error.clone()], Ty::Void))?;
                     let t = self.rust(&error);
-                    let _ = write!(rest, "{{ let f = {c}; cx.on_fail(Rc::new(move |st: &mut Store, e: native::Failure| f(st, {t} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64 }}))); }}\n");
+                    let _ = write!(rest, "{{ let f = {c}; cx.on_fail(Rc::new(move |st: &mut Store, e: native::Failure| f(st, {t} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64, f_body: e.body.into() }}))); }}\n");
                 }
                 "src" if tag == "img" => {
                     let head = Span::new(e.span.start, a.span.end);

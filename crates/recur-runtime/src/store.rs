@@ -137,8 +137,16 @@ pub struct Store {
     pub(crate) theme: Option<bool>,
     /// What `showMenu` was asked for.
     pub(crate) menu: Option<Vec<crate::menu::MenuItem>>,
+    /// Queued `readClipboard` / `writeClipboard` requests, drained on the next flush.
+    pub(crate) clipboard_ops: std::collections::VecDeque<ClipboardOp>,
+    pub(crate) clipboard_count: u64,
     #[cfg(feature = "pictures")]
     pub(crate) pictures: crate::outside::Mail,
+}
+
+pub(crate) enum ClipboardOp {
+    Read { id: u64, done: Option<crate::native::Done<Str>>, fail: Option<crate::native::Fail> },
+    Write { id: u64, text: Str, done: Option<crate::native::Done<()>>, fail: Option<crate::native::Fail> },
 }
 
 /// The `setX` half of `useState`.

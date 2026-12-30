@@ -62,7 +62,7 @@ declare module "recur" {
   // Everything that takes a while gives a Promise, or a Task if it is given onDone or onError.
   export interface Task { cancel(): void }
   export const noTask: Task;
-  export interface CommandError { code: string; message: string; status: number }
+  export interface CommandError { code: string; message: string; status: number; body: string }
   type Fails = { onError: (e: CommandError) => void };
   type Ends<A extends unknown[]> = { onDone: (...a: A) => void; onError?: (e: CommandError) => void } | (Fails & { onDone?: (...a: A) => void });
 
@@ -99,8 +99,17 @@ declare module "recur" {
   export function keepImage(src: string, name: string): Promise<string>;
   export function keepImage(src: string, name: string, then: Ends<[src: string]>): Task;
 
+  // Clipboard and links
+  export function readClipboard(): Promise<string>;
+  export function readClipboard(then: Ends<[text: string]>): Task;
+  export function writeClipboard(text: string): Promise<void>;
+  export function writeClipboard(text: string, then: Ends<[]>): Task;
+  export function openUrl(url: string): Promise<void>;
+  export function openUrl(url: string, then: Ends<[]>): Task;
+
   // The internet
-  export interface Reply { status: number; url: string }
+  export interface Header { name: string; value: string }
+  export interface Reply { status: number; url: string; headers: Header[]; header(name: string): string | undefined }
   type Asks = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; json?: unknown; text?: string; headers?: Record<string, string>; timeout?: number };
   type Answers<T> = { onDone: (data: T, reply: Reply) => void; onError?: (e: CommandError, status: number) => void } | { onDone?: (data: T, reply: Reply) => void; onError: (e: CommandError, status: number) => void };
   export function fetchJson<T>(url: string, options: Asks & Answers<T>): Task;

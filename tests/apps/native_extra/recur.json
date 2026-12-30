@@ -1,0 +1,11 @@
+{
+  "title": "Native Extra",
+  "width": 600,
+  "height": 400,
+  "permissions": [
+    "clipboard:read",
+    "clipboard:write",
+    "open:https://docs.example.com",
+    "network:https://api.example.com"
+  ]
+}

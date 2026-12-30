@@ -279,6 +279,39 @@ fn what_goes_wrong_has_a_name() {
 }
 
 #[test]
+fn the_text_of_an_error_is_kept_as_far_as_it_came() {
+    // Three bytes a letter, so that 64 KB end in the middle of one.
+    let long = "ก".repeat(30_000);
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(long.as_bytes()).unwrap();
+    let packed = z.finish().unwrap();
+    let (at, _) = server(move |t, c| match t.split(' ').nth(1).unwrap() {
+        "/long" => answer(c, "422 No", "", long.as_bytes()),
+        "/packed" => answer(c, "422 No", "Content-Encoding: gzip\r\n", &packed),
+        "/latin" => answer(c, "422 No", "", b"caf\xe9 is closed"),
+        "/close/stall" => {
+            let _ = c.write_all(b"HTTP/1.1 500 No\r\nContent-Length: 1000\r\n\r\npart").and_then(|_| c.flush());
+            std::thread::sleep(Duration::from_secs(8));
+        }
+        _ => ok(c, b"fine"),
+    });
+    let e = engine(&[&at]);
+    let error = |p: &str| finish(&e, e.fetch(get(format!("{at}{p}")), None)).unwrap_err();
+    for p in ["/long", "/packed"] {
+        assert!(error(p).body == "ก".repeat((64 << 10) / 3), "{p}");
+    }
+    assert_eq!(error("/latin").body, "");
+    // A server that stalls does not hold up the news that it failed, and the next request works.
+    let start = Instant::now();
+    let f = error("/close/stall");
+    // Windows hands over nothing until it has a whole piece.
+    assert!((f.code, f.status) == ("http", 500) && "part".starts_with(&f.body), "{f:?}");
+    assert!(cfg!(windows) || f.body == "part");
+    assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
+    assert!(finish(&e, e.fetch(get(format!("{at}/fine")), None)).is_ok());
+}
+
+#[test]
 fn values_are_read_beside_the_window() {
     let (at, _) = server(|t, c| ok(c, if t.contains("/bad") { b"{\"a\":" } else { b"[1, 2.5]" }));
     let e = engine(&[&at]);

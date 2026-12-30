@@ -140,9 +140,17 @@ impl Session {
         let mut rounds = 0;
         #[cfg(feature = "pictures")]
         self.see_to_pictures();
+        self.run_clipboard();
         self.store.run_soon();
         self.ui.set_dark(self.store.theme.unwrap_or(self.system_dark));
-        while self.store.dirty {
+        while self.store.dirty || !self.store.clipboard_ops.is_empty() {
+            if !self.store.clipboard_ops.is_empty() {
+                self.run_clipboard();
+                self.store.run_soon();
+                if !self.store.dirty {
+                    continue;
+                }
+            }
             rounds += 1;
             if rounds > 50 {
                 eprintln!("recur: state keeps changing in every render; look for a useEffect that sets state without a dependency list");
@@ -157,6 +165,7 @@ impl Session {
                 self.focus(id, true);
             }
             self.store.run_effects(gone);
+            self.run_clipboard();
             self.store.run_soon();
             #[cfg(feature = "pictures")]
             self.see_to_pictures();
@@ -170,6 +179,44 @@ impl Session {
             self.show_app_menu(items);
         }
         self.settle();
+    }
+
+    /// Runs queued `readClipboard` / `writeClipboard` requests against the session's clipboard.
+    fn run_clipboard(&mut self) {
+        use crate::native::Failure;
+        use crate::store::ClipboardOp;
+        while let Some(op) = self.store.clipboard_ops.pop_front() {
+            match op {
+                ClipboardOp::Read { done, fail, .. } => {
+                    if !self.store.natives().engine.allows("clipboard:read") {
+                        let f = Failure::known("denied").detail("needs clipboard:read");
+                        match fail {
+                            Some(g) => g(&mut self.store, f),
+                            None => eprintln!("recur: readClipboard failed and has no onError: {f}"),
+                        }
+                    } else {
+                        let text = self.clipboard.get().unwrap_or_default();
+                        if let Some(d) = done {
+                            d(&mut self.store, text.into());
+                        }
+                    }
+                }
+                ClipboardOp::Write { text, done, fail, .. } => {
+                    if !self.store.natives().engine.allows("clipboard:write") {
+                        let f = Failure::known("denied").detail("needs clipboard:write");
+                        match fail {
+                            Some(g) => g(&mut self.store, f),
+                            None => eprintln!("recur: writeClipboard failed and has no onError: {f}"),
+                        }
+                    } else {
+                        self.clipboard.set(&text);
+                        if let Some(d) = done {
+                            d(&mut self.store, ());
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// What the app asked of its elements: `inputRef.current?.focus()` and the like.

@@ -72,6 +72,12 @@ impl Answer {
     pub fn status(s: u16) -> Answer {
         Answer(s, Vec::new(), Default::default(), String::new())
     }
+    pub fn error(s: u16, body: &str) -> Answer {
+        Answer(s, body.as_bytes().to_vec(), Default::default(), String::new())
+    }
+    pub fn with_headers(body: &str, headers: &str) -> Answer {
+        Answer(200, body.as_bytes().to_vec(), Default::default(), headers.to_string())
+    }
     pub fn later(after: std::time::Duration) -> Answer {
         Answer(200, Vec::new(), after, String::new())
     }

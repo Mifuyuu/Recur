@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::AtomicPtr;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Handle = *mut c_void;
 type Callback = unsafe extern "system" fn(Handle, usize, u32, *mut c_void, u32);
@@ -169,6 +169,9 @@ impl Drop for Open<'_, '_> {
 impl Open<'_, '_> {
     /// Waits until the system has done what it was asked to, or the time is up, or nobody wants it any more.
     fn wait(&self, started: i32) -> Result<Said, Failure> {
+        self.wait_until(started, self.s.until)
+    }
+    fn wait_until(&self, started: i32, until: Instant) -> Result<Said, Failure> {
         if started == 0 {
             // SAFETY: only reads a number.
             return Err(why(unsafe { GetLastError() }));
@@ -183,7 +186,7 @@ impl Open<'_, '_> {
             if self.s.stop.is_on() {
                 return Err(Failure::known("cancelled"));
             }
-            let left = self.s.left();
+            let left = until.saturating_duration_since(Instant::now());
             if left == Duration::ZERO {
                 return Err(Failure::known("timeout"));
             }
@@ -300,6 +303,23 @@ impl Client {
         }
         let to = if (300..400).contains(&status) { o.header(l, 33) } else { None };
         let packed = o.header(l, 29);
+        let mut resp_headers = Vec::new();
+        if let Some(raw) = o.header(l, 22) {
+            let mut total = 0usize;
+            for line in raw.split("\r\n").skip(1) {
+                if let Some((n, v)) = line.split_once(':') {
+                    let n = n.trim().to_ascii_lowercase();
+                    let v = v.trim().to_string();
+                    total += n.len() + v.len();
+                    if total > super::HEADERS {
+                        break;
+                    }
+                    if !n.is_empty() {
+                        resp_headers.push(super::Header { name: n, value: v });
+                    }
+                }
+            }
+        }
         let mut out = Vec::new();
         if (200..300).contains(&status) {
             let size = o.header(l, 5).and_then(|v| v.trim().parse::<u64>().ok());
@@ -337,7 +357,27 @@ impl Client {
             if size.is_some_and(|n| (n_all as u64) < n) {
                 return Err(failed("no_connection", "cut off"));
             }
+        } else if status >= 400 && s.sink.is_none() {
+            let cap = s.limit.min(super::ERROR_BODY_LIMIT);
+            let end = s.until.min(Instant::now() + super::ERROR_BODY_TIME);
+            loop {
+                let left = cap.saturating_sub(out.len());
+                if left == 0 {
+                    break;
+                }
+                let (p, n) = {
+                    let mut b = o.talk.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    (b.as_mut_ptr(), (b.len().min(left)) as u32)
+                };
+                // SAFETY: as above.
+                let Ok(Said::Read(got)) = o.wait_until(unsafe { (l.read)(o.request.1, p as *mut c_void, n, null_mut()) }, end) else { break };
+                if got == 0 {
+                    break;
+                }
+                let b = o.talk.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                out.extend_from_slice(&b[..got as usize]);
+            }
         }
-        Ok(Got { status: status as u16, to, body: out, packed: packed.filter(|_| s.sink.is_none()) })
+        Ok(Got { status: status as u16, to, headers: resp_headers, body: out, packed: packed.filter(|_| s.sink.is_none()) })
     }
 }

@@ -745,3 +745,22 @@ fn title_bars_that_are_not_right() {
     let r = run_native("{\"titleBar\":\"custom\"}", "export default function App() { return <p>x</p>; }", None);
     assert!(r.errors.is_empty() && r.warnings.len() == 2, "{:?} {:?}", r.errors, r.warnings);
 }
+
+#[test]
+fn clipboard_and_open_url_errors() {
+    let app = |call: &str| format!("import {{ readClipboard, writeClipboard, openUrl }} from \"recur\";\nexport default function App() {{\n  return <button onClick={{() => {{ {call}; }}}}>x</button>;\n}}\n");
+    for (json, call, words) in [
+        ("{}", "readClipboard({ onDone: () => {}, onError: () => {} })", "clipboard:read"),
+        ("{}", "writeClipboard(\"hi\", { onDone: () => {}, onError: () => {} })", "clipboard:write"),
+        ("{}", "openUrl(\"https://example.com/docs\", { onDone: () => {}, onError: () => {} })", "open:https://example.com"),
+        ("{\"permissions\":[\"open:https://example.com\"]}", "openUrl(\"javascript:alert(1)\", { onDone: () => {}, onError: () => {} })", "cannot be used"),
+        ("{\"permissions\":[\"open:https://example.com\"]}", "openUrl(\"file:///etc/passwd\", { onDone: () => {}, onError: () => {} })", "cannot be used"),
+        ("{\"permissions\":[\"open:https://example.com\"]}", "openUrl(\"http://example.com\", { onDone: () => {}, onError: () => {} })", "http:// cannot be used"),
+        ("{\"permissions\":[\"open:https://example.com/\"]}", "openUrl(\"https://example.com\", { onDone: () => {}, onError: () => {} })", "cannot be used"),
+        ("{\"permissions\":[\"open:https://*\"]}", "openUrl(\"https://example.com\", { onDone: () => {}, onError: () => {} })", "cannot be used"),
+    ] {
+        let r = run_native(json, &app(call), None);
+        assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json} / {call} wanted {words:?}, got {:#?}", r.errors);
+    }
+}
+

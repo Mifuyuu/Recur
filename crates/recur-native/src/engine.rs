@@ -99,6 +99,8 @@ enum Op {
     /// Copies a picture into the app's folder.
     #[cfg(feature = "pictures")]
     Keep(u64, String),
+    /// Opens a validated web URL in the user's browser.
+    OpenUrl(String),
 }
 impl Op {
     fn writes(&self) -> bool {
@@ -106,7 +108,7 @@ impl Op {
         if matches!(self, Op::OpenImage(_) | Op::Look(_)) {
             return false;
         }
-        !matches!(self, Op::Own(FileOp::Read { .. } | FileOp::List) | Op::Open(_))
+        !matches!(self, Op::Own(FileOp::Read { .. } | FileOp::List) | Op::Open(_) | Op::OpenUrl(_))
     }
     /// Bytes that wait to be written.
     fn size(&self) -> usize {
@@ -116,6 +118,8 @@ impl Op {
 
 /// Answers in place of the system's window, for tests.
 pub type Chooser = Box<dyn Fn(&Ask) -> Option<PathBuf> + Send + Sync>;
+/// Handles `openUrl` in place of the system browser, for tests.
+pub type UrlOpener = Box<dyn Fn(&str) -> Result<(), Failure> + Send + Sync>;
 
 pub enum Answer {
     /// A chosen file: its number, its name, and the text if it was opened.
@@ -244,6 +248,7 @@ struct Shared {
     #[cfg(feature = "update")]
     base: Option<PathBuf>,
     chooser: Mutex<Option<Chooser>>,
+    url_opener: Mutex<Option<UrlOpener>>,
     logs: Option<PathBuf>,
     limit: usize,
     #[cfg(feature = "network")]
@@ -342,7 +347,7 @@ impl Engine {
             shared: Arc::new(Shared {
                 state: Mutex::default(), job: Condvar::new(), room: Condvar::new(), quiet: Condvar::new(),
                 logs: base.as_ref().map(|b| b.join("logs")),
-                picks: Mutex::default(), chooser: Mutex::new(None),
+                picks: Mutex::default(), chooser: Mutex::new(None), url_opener: Mutex::new(None),
                 #[cfg(feature = "pictures")]
                 shelf: Mutex::default(),
                 #[cfg(feature = "update")]
@@ -381,6 +386,10 @@ impl Engine {
     }
     fn allowed(&self, p: &str) -> bool {
         self.permissions.contains(&p)
+    }
+    /// Whether this app declared `p` in `permissions`.
+    pub fn allows(&self, p: &str) -> bool {
+        self.allowed(p)
     }
 
     pub fn file(&self, op: FileOp) -> u64 {
@@ -503,6 +512,29 @@ impl Engine {
     /// Answers in place of the system's window, for tests.
     pub fn set_chooser(&self, f: Chooser) {
         *self.shared.chooser.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Handles `openUrl` in place of the system browser, for tests.
+    pub fn set_url_opener(&self, f: UrlOpener) {
+        *self.shared.url_opener.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Opens a validated `https://` or local `http://` link in the user's browser if declared in `permissions`.
+    pub fn open_url(&self, url: String) -> u64 {
+        let s = self.shared.lock();
+        if !self.permissions.iter().any(|p| p.starts_with("open:")) {
+            return self.refuse(s, "openUrl", Failure::known("denied").detail("needs open:<address>"));
+        }
+        let Some((origin, normalized)) = crate::open::parse(&url) else {
+            return self.refuse(s, "openUrl", Failure::known("bad_address"));
+        };
+        if !self.permissions.iter().any(|p| p.strip_prefix("open:") == Some(origin.as_str())) {
+            return self.refuse(s, "openUrl", Failure::known("denied").detail("the address is not one the app declared"));
+        }
+        if s.closing {
+            return self.refuse(s, "openUrl", Failure::known("closing"));
+        }
+        self.queue(s, "openUrl", Op::OpenUrl(normalized))
     }
 
 
@@ -857,6 +889,16 @@ fn file_loop(shared: &Shared) {
                 }
                 #[cfg(feature = "pictures")]
                 op @ (Op::OpenImage(_) | Op::Look(_) | Op::Keep(..)) => (do_picture(shared, op), Vec::new()),
+                Op::OpenUrl(url) => {
+                    let r = {
+                        let hook = shared.url_opener.lock().unwrap_or_else(|e| e.into_inner());
+                        match hook.as_ref() {
+                            Some(f) => f(&url),
+                            None => crate::open::launch(&url),
+                        }
+                    };
+                    (r.map(|_| Answer::Done), Vec::new())
+                }
                 op => {
                     let mut p = shared.picks.lock().unwrap_or_else(|e| e.into_inner());
                     let r = match op {
