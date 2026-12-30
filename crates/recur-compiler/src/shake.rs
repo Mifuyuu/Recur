@@ -35,6 +35,12 @@ impl<'a> Compiler<'a> {
                         }
                     }
                 }
+                Item::Context(call) => {
+                    let locals = HashMap::new();
+                    for a in &call.arguments {
+                        if let Some(ex) = a.as_expression() { s.walk_expr(module, &locals, ex); }
+                    }
+                }
                 Item::Picture(_) | Item::Drawn(_) | Item::Command(_) => {}
             }
         }

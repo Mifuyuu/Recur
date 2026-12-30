@@ -54,13 +54,13 @@ impl<'a> Compiler<'a> {
             Expression::ConditionalExpression(c) => {
                 let test = self.condition(&c.test)?;
                 let (yes, no) = self.proves(&c.test);
-                let a = self.with(yes, |x| x.child(&c.consequent))?;
-                Ok(format!("if {test} {{\n{a}}} else {{\n{}}}\n", self.with(no, |x| x.child(&c.alternate))?))
+                let a = self.branched(|x| x.with(yes, |x| x.child(&c.consequent)))?;
+                Ok(format!("if {test} {{\n{a}}} else {{\n{}}}\n", self.branched(|x| x.with(no, |x| x.child(&c.alternate)))?))
             }
             Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => {
                 let test = self.shown_condition(&l.left)?;
                 let yes = self.proves(&l.left).0;
-                Ok(format!("if {test} {{\n{}}}\n", self.with(yes, |c| c.child(&l.right))?))
+                Ok(format!("if {test} {{\n{}}}\n", self.branched(|c| c.with(yes, |c| c.child(&l.right)))?))
             }
             Expression::CallExpression(c) if draws(e) => {
                 let (list, f) = map_callback(c).unwrap();
@@ -268,6 +268,7 @@ impl<'a> Compiler<'a> {
             JSXElementName::Identifier(i) => self.host(e, i.name.as_str(), i.span),
             JSXElementName::IdentifierReference(i) if self.is_hook(&i.name, "VirtualList") => self.host(e, "VirtualList", i.span),
             JSXElementName::IdentifierReference(i) => self.use_component(e, i.name.as_str(), i.span),
+            JSXElementName::MemberExpression(m) => self.use_provider(e, m),
             n => self.fail(n.span(), "This kind of name is not supported yet"),
         }
     }
@@ -484,11 +485,19 @@ impl<'a> Compiler<'a> {
                 "windowButton" => return self.fail_hint(a.span, format!("windowButton cannot be used on <{tag}>"), "It only works on <button>"),
                 "ref" => {
                     let (c, t) = self.attribute_value(a, None)?;
-                    if t != Ty::NodeRef {
-                        let s = self.show(&t);
-                        return self.fail_hint(a.span, format!("ref must come from useRef<HTMLElement>(null), but this is {s}"), "Such as const box = useRef<HTMLInputElement>(null), then ref={box}");
+                    match &t {
+                        Ty::NodeRef => {
+                            let _ = write!(rest, "{{ let r = {c}; cx.mark(r); }}\n");
+                        }
+                        Ty::Opt(inner, _) if **inner == Ty::NodeRef => {
+                            let _ = write!(rest, "match {c} {{ Some(r) => {{ cx.mark(r); }} None => {{}} }}\n");
+                        }
+                        Ty::Nil(_) => {}
+                        _ => {
+                            let s = self.show(&t);
+                            return self.fail_hint(a.span, format!("ref must come from useRef<HTMLElement>(null), but this is {s}"), "Such as const box = useRef<HTMLInputElement>(null), then ref={box}");
+                        }
                     }
-                    let _ = write!(rest, "{{ let r = {c}; cx.mark(r); }}\n");
                 }
                 "tabIndex" => {
                     let c = self.number(a)?;
@@ -694,6 +703,40 @@ impl<'a> Compiler<'a> {
         crate::svg::El { tag: tag.to_string(), pos: place(e.opening_element.name.span()), attrs, kids }
     }
 
+    fn use_provider(&mut self, e: &'a JSXElement<'a>, m: &'a JSXMemberExpression<'a>) -> R<String> {
+        let JSXMemberExpressionObject::IdentifierReference(obj) = &m.object else {
+            return self.fail(m.span, "This kind of name is not supported yet");
+        };
+        if m.property.name != "Provider" {
+            return self.fail_hint(m.span, format!("<{}.{}> is not supported", obj.name, m.property.name), format!("Only <{}.Provider value={{...}}> is supported", obj.name));
+        }
+        let Some(g) = self.global(&obj.name) else {
+            return self.fail_hint(obj.span, format!("Cannot find the context {}", obj.name), "Create it at the top level with const MyContext = createContext(...)");
+        };
+        let Sig::Context { id, ty, .. } = self.signature(g)? else {
+            return self.fail_hint(obj.span, format!("{} is not a context", obj.name), "Create a context with createContext(...) from \"recur\"");
+        };
+        self.render_provider(e, &format!("{}.Provider", obj.name), id, &ty, m.span)
+    }
+
+    fn render_provider(&mut self, e: &'a JSXElement<'a>, label: &str, id: u32, ty: &Ty, span: Span) -> R<String> {
+        let mut value = None;
+        for a in &e.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else { continue };
+            let JSXAttributeName::Identifier(n) = &a.name else { continue };
+            match n.name.as_str() {
+                "key" => {}
+                "value" => value = Some(self.typed(a, ty)?),
+                other => return self.fail_hint(n.span, format!("<{label}> has no prop named {other}"), format!("<{label}> only takes value")),
+            }
+        }
+        let Some(val) = value else {
+            return self.fail_hint(span, format!("<{label}> is missing value"), format!("Write <{label} value={{...}}>...</{label}>"));
+        };
+        let kids = self.children(&e.children)?;
+        Ok(format!("{{ let v = {val}; cx.provide({id}u32, v, |cx| {{\n{kids}}}); }}\n"))
+    }
+
     fn use_component(&mut self, e: &'a JSXElement<'a>, name: &'a str, span: Span) -> R<String> {
         let Some(g) = self.global(name) else {
             let names = self.value_names();
@@ -701,7 +744,11 @@ impl<'a> Compiler<'a> {
             self.report(span, format!("Cannot find the component {name}"), near.or(Some("Import it first, or declare it outside of other components".into())));
             return Err(());
         };
-        let Sig::Component { rust, props } = self.signature(g)? else { return self.fail(span, format!("{name} is not a component")) };
+        let (rust, props) = match self.signature(g)? {
+            Sig::Component { rust, props } => (rust, props),
+            Sig::Context { id, ty, .. } => return self.render_provider(e, name, id, &ty, span),
+            _ => return self.fail(span, format!("{name} is not a component")),
+        };
         let mut values: Vec<Option<String>> = vec![None; props.len()];
         for a in &e.opening_element.attributes {
             let JSXAttributeItem::Attribute(a) = a else { continue };

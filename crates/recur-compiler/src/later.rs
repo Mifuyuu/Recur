@@ -164,6 +164,7 @@ fn exprs<'b, 'a>(s: &'b Statement<'a>) -> Vec<&'b Expression<'a>> {
         Statement::IfStatement(i) => vec![&i.test],
         Statement::SwitchStatement(s) => vec![&s.discriminant],
         Statement::ForOfStatement(f) => vec![&f.right],
+        Statement::ForInStatement(f) => vec![&f.right],
         Statement::VariableDeclaration(v) => v.declarations.iter().filter_map(|d| d.init.as_ref()).collect(),
         _ => Vec::new(),
     }
@@ -181,6 +182,7 @@ fn waits(s: &Statement) -> bool {
         Statement::IfStatement(i) if waits(&i.consequent) || i.alternate.as_ref().is_some_and(waits) => true,
         Statement::SwitchStatement(x) if x.cases.iter().any(|c| c.consequent.iter().any(waits)) => true,
         Statement::ForOfStatement(f) if waits(&f.body) => true,
+        Statement::ForInStatement(f) if waits(&f.body) => true,
         Statement::WhileStatement(w) => waits(&w.body) || finds(&w.test),
         Statement::DoWhileStatement(w) => waits(&w.body) || finds(&w.test),
         Statement::ForStatement(f) => waits(&f.body) || for_parts(f).into_iter().any(finds),
@@ -418,6 +420,18 @@ impl<'a> Compiler<'a> {
                 })?;
                 Ok(format!("{code}    {{ let {list} = {}; let {at} = Ref::new({});\n{round}    }}\n", e.list, if e.walk.is_some() { "-1f64" } else { "0f64" }))
             }),
+            Statement::ForInStatement(f) => self.wait_for(&l.found, &mut |c| {
+                let (code, k) = c.join(rest, then)?;
+                let e = c.each_in(f)?;
+                let (list, at) = (c.hidden("list", Ty::Str), c.hidden("at", Ty::Str));
+                let round = c.rounds(k.as_deref(), &mut |c, again| {
+                    let (l, a) = (c.seen(&list), c.seen(&at));
+                    let names = c.each_names(&e, "x", "i")?;
+                    let inside = c.steps(body_of(&f.body), Some(again))?;
+                    Ok(format!("    let i = {a}.get();\n    match item_at(&{l}, i) {{ Some(x) => {{ {a}.put((i + 1f64));\n{names}    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}    }} None => {{\n{}    }} }}\n", c.go_on(k.as_deref())))
+                })?;
+                Ok(format!("{code}    {{ let {list} = {}; let {at} = Ref::new(0f64);\n{round}    }}\n", e.list))
+            }),
             Statement::WhileStatement(w) => {
                 let (code, k) = self.join(rest, then)?;
                 let l = look([&w.test]);
@@ -591,8 +605,25 @@ impl<'a> Compiler<'a> {
     pub fn may_fail(&mut self, x: &Expression) -> bool {
         match x.without_parentheses() {
             Expression::CallExpression(c) => {
-                if let Some(l) = promise_all(x) {
-                    return match l.without_parentheses() { Expression::ArrayExpression(a) => a.elements.iter().filter_map(|x| x.as_expression()).any(|x| self.may_fail(x)), x => self.may_fail(x) };
+                if let Expression::StaticMemberExpression(m) = c.callee.without_parentheses() {
+                    if matches!(m.object.without_parentheses(), Expression::Identifier(i) if i.name == "Promise") {
+                        return match m.property.name.as_str() {
+                            "all" | "race" => match c.arguments.first().and_then(|a| a.as_expression()).map(|e| e.without_parentheses()) {
+                                Some(Expression::ArrayExpression(a)) => a.elements.iter().filter_map(|x| x.as_expression()).any(|x| self.may_fail(x)),
+                                Some(other) => self.may_fail(other),
+                                None => false,
+                            },
+                            "reject" => true,
+                            "resolve" => c.arguments.first().and_then(|a| a.as_expression()).is_some_and(|e| self.may_fail(e)),
+                            _ => false,
+                        };
+                    }
+                    match m.property.name.as_str() {
+                        "catch" => return false,
+                        "then" => return c.arguments.len() < 2 && self.may_fail(&m.object),
+                        "finally" => return self.may_fail(&m.object),
+                        _ => {}
+                    }
                 }
                 let Expression::Identifier(i) = c.callee.without_parentheses() else { return false };
                 if let Some(l) = self.local(&i.name) {
@@ -873,58 +904,233 @@ impl<'a> Compiler<'a> {
     }
 
     /// Methods of `Promise` itself, and of one that was made.
-    pub fn promise_static(&mut self, name: &str, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
+    pub fn promise_static(&mut self, name: &str, args: &[&'a Expression<'a>], span: Span, want: Option<&Ty>) -> R<(String, Ty)> {
         if self.frame.drawing {
             return self.fail(span, "Promise cannot be used while rendering");
         }
-        let [list] = args else { return self.fail(span, "Write Promise.all([loadA(), loadB()])") };
-        if name != "all" {
-            return self.fail_hint(span, format!("There is no Promise.{name} yet"), "Available: Promise.all and new Promise");
-        }
-        if let Expression::ArrayExpression(a) = list.without_parentheses() {
-            // Each may bring something else. Without names for them that is of no use, but waiting is.
-            let mut all = Vec::new();
-            for x in a.elements.iter().filter_map(|x| x.as_expression()) {
-                all.push(self.promise(x)?);
-            }
-            if all.len() == a.elements.len() && all.iter().any(|x| x.1 != all[0].1) {
-                let st = self.frame.st;
-                let code: String = all.iter().map(|(c, _)| format!("let x = {c}; gate.wait_for({st}, &x); ")).collect();
-                return Ok((format!("{{ let gate = Gate::new(); {code}gate.open({st}) }}"), Ty::Promise(std::rc::Rc::new(Ty::Void))));
-            }
-        }
-        let (c, t) = self.expr(list, None)?;
-        match &t {
-            Ty::Array(i) => match &**i {
-                Ty::Promise(t) if **t == Ty::Void => {
-                    let st = self.frame.st;
-                    // A list of nothings is of no use to anybody.
-                    Ok((format!("{{ let a = {c}; let gate = Gate::new(); for (i, x) in a.iter().enumerate() {{ gate.wait_for({st}, x); }} gate.open({st}) }}"), Ty::Promise(t.clone())))
+        match name {
+            "all" => {
+                let [list] = args else { return self.fail(span, "Write Promise.all([loadA(), loadB()])") };
+                if let Expression::ArrayExpression(a) = list.without_parentheses() {
+                    // Each may bring something else. Without names for them that is of no use, but waiting is.
+                    let mut all = Vec::new();
+                    for x in a.elements.iter().filter_map(|x| x.as_expression()) {
+                        all.push(self.promise(x)?);
+                    }
+                    if all.len() == a.elements.len() && all.iter().any(|x| x.1 != all[0].1) {
+                        let st = self.frame.st;
+                        let code: String = all.iter().map(|(c, _)| format!("let x = {c}; gate.wait_for({st}, &x); ")).collect();
+                        return Ok((format!("{{ let gate = Gate::new(); {code}gate.open({st}) }}"), Ty::Promise(std::rc::Rc::new(Ty::Void))));
+                    }
                 }
-                Ty::Promise(t) => Ok((format!("{{ let a = {c}; Later::all({}, a) }}", self.frame.st), Ty::Promise(std::rc::Rc::new(Ty::Array(t.clone()))))),
-                _ => {
-                    let s = self.show(&t);
-                    self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
+                let (c, t) = self.expr(list, None)?;
+                match &t {
+                    Ty::Array(i) => match &**i {
+                        Ty::Promise(t) if **t == Ty::Void => {
+                            let st = self.frame.st;
+                            // A list of nothings is of no use to anybody.
+                            Ok((format!("{{ let a = {c}; let gate = Gate::new(); for (i, x) in a.iter().enumerate() {{ gate.wait_for({st}, x); }} gate.open({st}) }}"), Ty::Promise(t.clone())))
+                        }
+                        Ty::Promise(t) => Ok((format!("{{ let a = {c}; Later::all({}, a) }}", self.frame.st), Ty::Promise(std::rc::Rc::new(Ty::Array(t.clone()))))),
+                        _ => {
+                            let s = self.show(&t);
+                            self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
+                        }
+                    },
+                    _ => {
+                        let s = self.show(&t);
+                        self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
+                    }
                 }
+            }
+            "race" => {
+                let [list] = args else { return self.fail(span, "Write Promise.race([loadA(), loadB()])") };
+                let want_list = match want { Some(Ty::Promise(inner)) => Some(Ty::array(Ty::Promise(inner.clone()))), _ => None };
+                let (c, t) = self.expr(list, want_list.as_ref())?;
+                match &t {
+                    Ty::EmptyArray => {
+                        let inner = match want { Some(Ty::Promise(inner)) => (**inner).clone(), _ => Ty::Void };
+                        let rt = self.rust(&inner);
+                        Ok((format!("{{ let l: Later<{rt}> = Later::new(); l }}"), Ty::Promise(std::rc::Rc::new(inner))))
+                    }
+                    Ty::Array(i) => match &**i {
+                        Ty::Promise(inner) => Ok((format!("{{ let a = {c}; Later::race({}, a) }}", self.frame.st), Ty::Promise(inner.clone()))),
+                        _ => {
+                            let s = self.show(&t);
+                            self.fail(list.span(), format!("Promise.race needs a list of Promises, but got {s}"))
+                        }
+                    },
+                    _ => {
+                        let s = self.show(&t);
+                        self.fail(list.span(), format!("Promise.race needs a list of Promises, but got {s}"))
+                    }
+                }
+            }
+            "resolve" => match args {
+                [] => Ok((format!("{{ let l: Later<()> = Later::new(); l.resolve({}, ()); l }}", self.frame.st), Ty::Promise(std::rc::Rc::new(Ty::Void)))),
+                [val] => {
+                    let want_inner = match want { Some(Ty::Promise(inner)) => Some((**inner).clone()), _ => None };
+                    let (c, t) = self.expr(val, want_inner.as_ref())?;
+                    if let Ty::Promise(inner) = t {
+                        return Ok((c, Ty::Promise(inner)));
+                    }
+                    if t.is_event() {
+                        return self.fail(val.span(), format!("A Promise of {} cannot be used", self.show(&t)));
+                    }
+                    let (c, t) = if t.is_vague() {
+                        let Some(w) = want_inner else {
+                            return self.fail_hint(val.span(), "This does not say what type the Promise holds", "Give the variable or function a type, such as const p: Promise<string | null> = Promise.resolve(null)");
+                        };
+                        (self.coerce(c, &t, &w, val.span())?, w)
+                    } else {
+                        (c, t)
+                    };
+                    let rt = self.rust(&t);
+                    Ok((format!("{{ let l: Later<{rt}> = Later::new(); let v = {c}; l.resolve({}, v); l }}", self.frame.st), Ty::Promise(std::rc::Rc::new(t))))
+                }
+                _ => self.fail(span, "Promise.resolve takes at most 1 value"),
             },
-            _ => {
-                let s = self.show(&t);
-                self.fail(list.span(), format!("Promise.all needs a list of Promises, but got {s}"))
-            }
+            "reject" => match args {
+                [err] => {
+                    if matches!(err.without_parentheses(), Expression::StringLiteral(_) | Expression::TemplateLiteral(_) | Expression::NumericLiteral(_)) {
+                        return self.fail_hint(err.span(), "Promise.reject needs a new Error or an error that came from catch", "Such as Promise.reject(new Error(\"Something went wrong\"))");
+                    }
+                    let e = self.error_type();
+                    let c = self.expr_as(err, &e)?;
+                    let inner = match want { Some(Ty::Promise(inner)) => (**inner).clone(), _ => Ty::Void };
+                    let rt = self.rust(&inner);
+                    Ok((format!(
+                        "{{ let l: Later<{rt}> = Later::new(); let e = {c}; l.reject({}, Trouble {{ code: e.f_code, message: e.f_message, status: e.f_status, body: e.f_body }}); l }}",
+                        self.frame.st
+                    ), Ty::Promise(std::rc::Rc::new(inner))))
+                }
+                _ => self.fail_hint(span, "Promise.reject needs an error", "Such as Promise.reject(new Error(\"Something went wrong\"))"),
+            },
+            _ => self.fail_hint(span, format!("There is no Promise.{name} yet"), "Available: Promise.all, Promise.race, Promise.resolve, Promise.reject and new Promise"),
         }
     }
-    pub fn promise_method(&mut self, name: &str, o: String, t: &Ty, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
-        let [f] = args else { return self.fail(span, format!("{name} expects 1 value")) };
-        if name != "catch" {
-            return self.fail_hint(span, format!(".{name}() of a Promise is not supported yet"), "Use await instead, such as const data = await load()");
+
+    /// `like` is what a value such as `[]` or `null` stands for, which does not say so itself.
+    fn promise_fn(&mut self, e: &'a Expression<'a>, params: &[Ty], like: Option<&Ty>) -> R<(String, Ty)> {
+        let f = match e.without_parentheses() {
+            Expression::ArrowFunctionExpression(f) => Some(self.arrow_like(f)?),
+            Expression::FunctionExpression(f) => Some(self.fn_like(f)?),
+            _ => None,
+        };
+        if let Some(f) = f {
+            let like = like.filter(|t| !f.is_async && matches!(f.body, Body::Expr(x) if match (x.without_parentheses(), t) {
+                (Expression::ArrayExpression(_), Ty::Array(_)) | (Expression::ObjectExpression(_), Ty::Object(_)) | (Expression::NullLiteral(_), Ty::Opt(..)) => true,
+                (Expression::Identifier(i), Ty::Opt(..)) => i.name == "undefined",
+                _ => false,
+            }));
+            let (code, ty) = self.closure_with_params(f, params, like)?;
+            let Ty::Func(ft) = ty else { unreachable!() };
+            return Ok((code, ft.ret.clone()));
         }
-        let error = self.error_type();
-        let f = self.expr_as(f, &Ty::func(vec![error], Ty::Void))?;
-        let (rt, st) = (self.rust(t), self.frame.st);
-        let e = self.error_from("e.code", "e.message", "e.status", "e.body");
-        Ok((format!(
-            "{{ let l = {o}; let f = {f}; let out: Later<()> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, _: {rt}| {{ a.resolve(st, ()); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ f(st, {e}); b.resolve(st, ()); }})); out }}"
-        ), Ty::Promise(std::rc::Rc::new(Ty::Void))))
+        let (code, t) = self.expr(e, None)?;
+        let Ty::Func(ft) = &t else { return self.fail(e.span(), "This must be a function") };
+        if !params.starts_with(&ft.params) {
+            let s = self.show(&t);
+            return self.fail(e.span(), format!("The function {s} cannot be used here, because the types do not match"));
+        }
+        if ft.params.len() == params.len() {
+            return Ok((code, ft.ret.clone()));
+        }
+        let ps: String = params.iter().enumerate().map(|(i, p)| format!(", p{i}: {}", self.rust(p))).collect();
+        let args: String = (0..ft.params.len()).map(|i| format!(", p{i}")).collect();
+        let wrapped = Ty::func(params.to_vec(), ft.ret.clone());
+        let (rt, rr) = (self.rust(&wrapped), self.rust(&ft.ret));
+        Ok((format!("{{ let g = {code}; let f: {rt} = Rc::new(move |st: &mut Store{ps}| -> {rr} {{ g(st{args}) }}); f }}"), ft.ret.clone()))
+    }
+
+    pub fn promise_method(&mut self, name: &str, o: String, t: &Ty, args: &[&'a Expression<'a>], span: Span) -> R<(String, Ty)> {
+        match name {
+            "then" => {
+                if args.is_empty() || args.len() > 2 {
+                    return self.fail(span, "then expects 1 or 2 functions");
+                }
+                let params = if *t == Ty::Void { Vec::new() } else { vec![t.clone()] };
+                let (ok_code, ok_ret) = self.promise_fn(args[0], &params, None)?;
+                let (out_ty, ok_is_promise) = match &ok_ret { Ty::Promise(inner) => ((**inner).clone(), true), r => (r.clone(), false) };
+                if out_ty.is_event() {
+                    return self.fail(args[0].span(), format!("A Promise of {} cannot be used", self.show(&out_ty)));
+                }
+                let (rt, r_out, st) = (self.rust(t), self.rust(&out_ty), self.frame.st);
+                let (v_pat, call_ok) = if *t == Ty::Void { ("_", "ok(st)") } else { ("v", "ok(st, v)") };
+                let on_ok = if ok_is_promise {
+                    format!("let p = {call_ok}; let (a1, a2) = (a.clone(), a.clone()); p.then(st, Box::new(move |st: &mut Store, x: {r_out}| {{ a1.resolve(st, x); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ a2.reject(st, e); }}));")
+                } else {
+                    format!("let x = {call_ok}; a.resolve(st, x);")
+                };
+                if args.len() == 1 {
+                    return Ok((format!(
+                        "{{ let l = {o}; let ok = {ok_code}; let out: Later<{r_out}> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, {v_pat}: {rt}| {{ {on_ok} }}), Rc::new(move |st: &mut Store, e: Trouble| {{ b.reject(st, e); }})); out }}"
+                    ), Ty::Promise(std::rc::Rc::new(out_ty))));
+                }
+                let error = self.error_type();
+                let (err_code, err_ret) = self.promise_fn(args[1], &[error], Some(&out_ty))?;
+                let (err_ty, err_is_promise) = match &err_ret { Ty::Promise(inner) => ((**inner).clone(), true), r => (r.clone(), false) };
+                if err_ty != out_ty {
+                    return self.fail(args[1].span(), format!("Both functions in .then() must return the same type, but the first returns {} and the second returns {}", self.show(&out_ty), self.show(&err_ty)));
+                }
+                let e_obj = self.error_from("e.code", "e.message", "e.status", "e.body");
+                let on_err = if err_is_promise {
+                    format!("let p = err(st, {e_obj}); let (b1, b2) = (b.clone(), b.clone()); p.then(st, Box::new(move |st: &mut Store, x: {r_out}| {{ b1.resolve(st, x); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ b2.reject(st, e); }}));")
+                } else {
+                    format!("let x = err(st, {e_obj}); b.resolve(st, x);")
+                };
+                Ok((format!(
+                    "{{ let l = {o}; let ok = {ok_code}; let err = {err_code}; let out: Later<{r_out}> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, {v_pat}: {rt}| {{ {on_ok} }}), Rc::new(move |st: &mut Store, e: Trouble| {{ {on_err} }})); out }}"
+                ), Ty::Promise(std::rc::Rc::new(out_ty))))
+            }
+            "catch" => {
+                let [f] = args else { return self.fail(span, "catch expects 1 value") };
+                let error = self.error_type();
+                // What it gives back may have no type here, such as null or two kinds of things. Then only the waiting counts.
+                let before = self.diags.len();
+                let (f_code, f_ret) = match self.promise_fn(f, std::slice::from_ref(&error), Some(t)) {
+                    Err(()) => {
+                        self.diags.truncate(before);
+                        (self.expr_as(f, &Ty::func(vec![error], Ty::Void))?, Ty::Void)
+                    }
+                    Ok(f) => f,
+                };
+                let (rt, st) = (self.rust(t), self.frame.st);
+                let e_obj = self.error_from("e.code", "e.message", "e.status", "e.body");
+                let (err_ty, err_is_promise) = match &f_ret { Ty::Promise(inner) => ((**inner).clone(), true), r => (r.clone(), false) };
+                // One that gives something else back can only be waited for: there is no type for either of two things.
+                let same = err_ty == *t;
+                let (out, v, ok, x) = if same { (rt.clone(), "v", "v", "x") } else { ("()".into(), "_", "()", "()") };
+                let on_err = if err_is_promise {
+                    let r_err = self.rust(&err_ty);
+                    let x_pat = if same { "x" } else { "_" };
+                    format!("let p = f(st, {e_obj}); let (b1, b2) = (b.clone(), b.clone()); p.then(st, Box::new(move |st: &mut Store, {x_pat}: {r_err}| {{ b1.resolve(st, {x}); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ b2.reject(st, e); }}));")
+                } else if same {
+                    format!("let x = f(st, {e_obj}); b.resolve(st, x);")
+                } else {
+                    format!("f(st, {e_obj}); b.resolve(st, ());")
+                };
+                Ok((format!(
+                    "{{ let l = {o}; let f = {f_code}; let out: Later<{out}> = Later::new(); let (a, b) = (out.clone(), out.clone()); l.then({st}, Box::new(move |st: &mut Store, {v}: {rt}| {{ a.resolve(st, {ok}); }}), Rc::new(move |st: &mut Store, e: Trouble| {{ {on_err} }})); out }}"
+                ), Ty::Promise(std::rc::Rc::new(if same { t.clone() } else { Ty::Void }))))
+            }
+            "finally" => {
+                let [f] = args else { return self.fail(span, "finally expects 1 value") };
+                let (f_code, f_ret) = self.promise_fn(f, &[], None)?;
+                let (rt, st) = (self.rust(t), self.frame.st);
+                // What it gives back does not count, but a Promise is waited for, and its error takes the place of what was there.
+                let (ok, bad) = if let Ty::Promise(inner) = &f_ret {
+                    let wait = |then: &str| format!("let p = f(st); let (a1, a2) = (a.clone(), a.clone()); p.then(st, Box::new(move |st: &mut Store, _: {}| {{ {then} }}), Rc::new(move |st: &mut Store, e: Trouble| {{ a2.reject(st, e); }}));", self.rust(inner));
+                    (wait("a1.resolve(st, v);"), wait("a1.reject(st, e);"))
+                } else {
+                    ("f(st); a.resolve(st, v);".into(), "f(st); a.reject(st, e);".into())
+                };
+                Ok((format!(
+                    "{{ let l = {o}; let f = {f_code}; let out: Later<{rt}> = Later::new(); let (a, b) = (out.clone(), out.clone()); let f2 = f.clone(); l.then({st}, Box::new(move |st: &mut Store, v: {rt}| {{ {ok} }}), Rc::new(move |st: &mut Store, e: Trouble| {{ let (a, f) = (b.clone(), f2.clone()); {bad} }})); out }}"
+                ), Ty::Promise(std::rc::Rc::new(t.clone()))))
+            }
+            _ => self.fail_hint(span, format!(".{name}() of a Promise is not supported yet"), "Available: .then(), .catch() and .finally(), or use await"),
+        }
     }
 }
 

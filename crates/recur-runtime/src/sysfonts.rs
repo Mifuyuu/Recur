@@ -8,35 +8,39 @@ struct Script {
     from: u32,
     to: u32,
     windows: &'static [&'static str],
+    macos: &'static [&'static str],
     others: &'static [&'static str],
 }
-const fn s(from: u32, to: u32, windows: &'static [&'static str], others: &'static [&'static str]) -> Script {
-    Script { from, to, windows, others }
+const fn s(from: u32, to: u32, windows: &'static [&'static str], macos: &'static [&'static str], others: &'static [&'static str]) -> Script {
+    Script { from, to, windows, macos, others }
 }
 const HAN: &[&str] = &["msyh", "msjh", "yugothm", "simsun", "malgun", "meiryo"];
+const MAC_CJK: &[&str] = &["pingfang", "hiragino sans gb", "hiragino sans", "applesdgothicneo", "songti", "stheiti", "arial unicode"];
 const NOTO_CJK: &[&str] = &["notosanscjk-regular", "notosanscjk", "notosanssc-regular", "wqy-microhei", "wqy-zenhei", "droidsansfallback"];
 const SCRIPTS: &[Script] = &[
-    s(0x0590, 0x08ff, &["segoeui", "tahoma", "arial"], &["notosansarabic-regular", "notosanshebrew-regular", "dejavusans"]),
-    s(0x0900, 0x0dff, &["nirmala"], &["notosansdevanagari-regular", "notosansbengali-regular", "notosanstamil-regular", "lohit"]),
-    s(0x0e80, 0x0eff, &["leelawui", "leelaui"], &["notosanslao-regular", "dejavusans"]),
-    s(0x0f00, 0x0fff, &["himalaya"], &["notoseriftibetan-regular"]),
-    s(0x1000, 0x109f, &["mmrtext"], &["notosansmyanmar-regular"]),
-    s(0x10a0, 0x10ff, &["segoeui", "sylfaen"], &["notosansgeorgian-regular", "dejavusans"]),
-    s(0x1100, 0x11ff, &["malgun"], NOTO_CJK),
-    s(0x1200, 0x139f, &["ebrima"], &["notosansethiopic-regular"]),
-    s(0x1780, 0x17ff, &["leelawui", "leelaui"], &["notosanskhmer-regular"]),
-    s(0x2190, 0x2bff, &["segoeui", "seguisym", "cambria"], &["dejavusans", "notosanssymbols2-regular", "notosanssymbols-regular", "notosansmath-regular"]),
-    s(0x3040, 0x30ff, &["yugothm", "meiryo", "msgothic"], NOTO_CJK),
-    s(0x3130, 0x318f, &["malgun"], NOTO_CJK),
-    s(0x2e80, 0x9fff, HAN, NOTO_CJK),
-    s(0xac00, 0xd7ff, &["malgun"], NOTO_CJK),
-    s(0xf900, 0xfaff, HAN, NOTO_CJK),
-    s(0xff00, 0xffef, &["yugothm", "msyh"], NOTO_CJK),
-    s(0x1d400, 0x1d7ff, &["cambria", "seguisym"], &["dejavusans", "notosansmath-regular"]),
-    s(0x20000, 0x323af, &["simsunb", "msyh", "mingliub"], NOTO_CJK),
+    s(0x0590, 0x08ff, &["segoeui", "tahoma", "arial"], &["geezapro", "sfarabic", "arialhb", "sfhebrew"], &["notosansarabic-regular", "notosanshebrew-regular", "dejavusans"]),
+    s(0x0900, 0x0dff, &["nirmala"], &["kohinoor", "devanagarimt", "bangla mn", "tamil mn", "gujaratimt"], &["notosansdevanagari-regular", "notosansbengali-regular", "notosanstamil-regular", "lohit"]),
+    s(0x0e00, 0x0e7f, &["leelawui", "leelaui", "tahoma"], &["thonburi", "ayuthaya", "sathu", "krungthep", "silom", "sukhumvitset"], &["notosansthai-regular", "loma", "garuda", "waree"]),
+    s(0x0e80, 0x0eff, &["leelawui", "leelaui"], &["lao mn", "lao sangam mn"], &["notosanslao-regular", "dejavusans"]),
+    s(0x0f00, 0x0fff, &["himalaya"], &["kailasa"], &["notoseriftibetan-regular"]),
+    s(0x1000, 0x109f, &["mmrtext"], &["myanmar mn", "myanmar sangam mn"], &["notosansmyanmar-regular"]),
+    s(0x10a0, 0x10ff, &["segoeui", "sylfaen"], &["sfgeorgian", "menlo", "arial unicode"], &["notosansgeorgian-regular", "dejavusans"]),
+    s(0x1100, 0x11ff, &["malgun"], &["applesdgothicneo"], NOTO_CJK),
+    s(0x1200, 0x139f, &["ebrima"], &["kefa"], &["notosansethiopic-regular"]),
+    s(0x1780, 0x17ff, &["leelawui", "leelaui"], &["khmer mn", "khmer sangam mn"], &["notosanskhmer-regular"]),
+    s(0x2190, 0x2bff, &["segoeui", "seguisym", "cambria"], &["apple symbols", "stixtwomath-regular", "stixgeneral", "symbol", "lucidagrande"], &["dejavusans", "notosanssymbols2-regular", "notosanssymbols-regular", "notosansmath-regular"]),
+    s(0x3040, 0x30ff, &["yugothm", "meiryo", "msgothic"], &["hiragino sans", "hiragino maru gothic", "aquakana", "pingfang"], NOTO_CJK),
+    s(0x3130, 0x318f, &["malgun"], &["applesdgothicneo"], NOTO_CJK),
+    s(0x2e80, 0x9fff, HAN, MAC_CJK, NOTO_CJK),
+    s(0xac00, 0xd7ff, &["malgun"], &["applesdgothicneo"], NOTO_CJK),
+    s(0xf900, 0xfaff, HAN, MAC_CJK, NOTO_CJK),
+    s(0xff00, 0xffef, &["yugothm", "msyh"], MAC_CJK, NOTO_CJK),
+    s(0x1d400, 0x1d7ff, &["cambria", "seguisym"], &["stixtwomath-regular", "stixgeneral", "apple symbols"], &["dejavusans", "notosansmath-regular"]),
+    s(0x20000, 0x323af, &["simsunb", "msyh", "mingliub"], MAC_CJK, NOTO_CJK),
 ];
 /// Tried for everything, after the above.
 const WINDOWS: &[&str] = &["segoeui", "seguisym", "seguiemj", "leelawui", "nirmala", "msyh", "malgun", "yugothm", "tahoma", "arial", "ebrima", "gadugi", "javatext", "mmrtext"];
+const MACOS: &[&str] = &["sfns", "helveticaneue", "helvetica", "lucidagrande", "thonburi", "apple symbols", "pingfang", "hiragino sans", "applesdgothicneo", "arial unicode", "apple color emoji", "menlo"];
 const OTHERS: &[&str] = &["dejavusans", "notosans-regular", "liberationsans-regular", "freesans", "notosanssymbols2-regular", "notosanscjk-regular", "unifont"];
 
 /// The font files of this computer, found once.
@@ -52,8 +56,12 @@ fn folders() -> Vec<PathBuf> {
         let mut v = vec![env("WINDIR").unwrap_or(PathBuf::from("C:\\Windows")).join("Fonts")];
         v.extend(env("LOCALAPPDATA").map(|p| p.join("Microsoft\\Windows\\Fonts")));
         v
+    } else if cfg!(target_os = "macos") {
+        let mut v: Vec<PathBuf> = ["/System/Library/Fonts", "/Library/Fonts"].map(PathBuf::from).into();
+        v.extend(env("HOME").map(|h| h.join("Library/Fonts")));
+        v
     } else {
-        let mut v: Vec<PathBuf> = ["/usr/share/fonts", "/usr/local/share/fonts", "/System/Library/Fonts", "/Library/Fonts"].map(PathBuf::from).into();
+        let mut v: Vec<PathBuf> = ["/usr/share/fonts", "/usr/local/share/fonts"].map(PathBuf::from).into();
         v.extend(env("HOME").into_iter().flat_map(|h| [h.join(".fonts"), h.join(".local/share/fonts")]));
         v
     }
@@ -95,13 +103,13 @@ impl Library {
             v.sort();
             v
         });
-        let pick = |s: &Script| if cfg!(windows) { s.windows } else { s.others };
+        let pick = |s: &Script| if cfg!(windows) { s.windows } else if cfg!(target_os = "macos") { s.macos } else { s.others };
         let mut names: Vec<&str> = Vec::new();
         if emoji {
             names.extend(["seguiemj", "notocoloremoji", "apple color emoji", "twemoji"]);
         }
         names.extend(SCRIPTS.iter().filter(|s| (s.from..=s.to).contains(&(c as u32))).flat_map(pick));
-        names.extend(if cfg!(windows) { WINDOWS } else { OTHERS });
+        names.extend(if cfg!(windows) { WINDOWS } else if cfg!(target_os = "macos") { MACOS } else { OTHERS });
         self.tried.clear();
         for n in names {
             // An exact name is better than one that goes on, such as the bold file of a family.

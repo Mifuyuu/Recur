@@ -15,7 +15,7 @@ pub const TAGS: &[(&str, &str)] = &[
 
 const PROPERTIES: &[&str] = &[
     "display", "flex-direction", "flex-wrap", "flex-flow", "justify-content", "align-items", "align-content", "align-self", "flex",
-    "flex-grow", "flex-shrink", "flex-basis", "gap", "row-gap", "column-gap", "width", "height", "min-width", "min-height", "max-width",
+    "flex-grow", "flex-shrink", "flex-basis", "order", "gap", "row-gap", "column-gap", "width", "height", "min-width", "min-height", "max-width",
     "max-height", "inline-size", "block-size", "min-inline-size", "min-block-size", "max-inline-size", "max-block-size",
     "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
     "margin-inline", "margin-inline-start", "margin-inline-end", "margin-block", "margin-block-start", "margin-block-end",
@@ -31,13 +31,12 @@ const PROPERTIES: &[&str] = &[
     "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
     "border-inline-style", "border-inline-start-style", "border-inline-end-style", "border-block-style", "border-block-start-style", "border-block-end-style",
     "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
-    "border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius",
+    "border-start-start-radius", "border-start-end-radius", "border-end-end-radius", "border-end-start-radius",
     "background", "background-color", "background-image", "color", "font-size", "font-weight", "font-family", "line-height",
     "letter-spacing", "text-align", "text-transform", "text-overflow", "text-shadow", "white-space", "overflow", "overflow-x", "overflow-y", "box-sizing", "cursor",
     "outline", "outline-width", "outline-style", "outline-color", "outline-offset", "object-fit", "accent-color", "font-style", "text-decoration", "text-decoration-line",
     "overflow-wrap", "word-wrap", "resize", "aspect-ratio", "visibility", "list-style", "list-style-type",
-    "position", "top", "right", "bottom", "left", "inset",
-    "inset-inline", "inset-inline-start", "inset-inline-end", "inset-block", "inset-block-start", "inset-block-end",
+    "position", "top", "right", "bottom", "left", "inset", "inset-inline", "inset-inline-start", "inset-inline-end", "inset-block", "inset-block-start", "inset-block-end",
     "z-index", "opacity", "transform", "box-shadow",
     "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-columns", "grid-auto-rows", "grid-auto-flow",
     "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start", "grid-row-end", "grid-area",
@@ -51,11 +50,10 @@ const PROPERTIES: &[&str] = &[
 /// Real CSS that Recur does not have yet. Listed so that the message can say so instead of "unknown".
 const LATER: &[&str] = &[
     "transform-origin", "rotate", "scale", "translate", "transition-behavior",
-    "grid", "grid-template", "order", "float", "clear", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
+    "grid", "grid-template", "float", "clear", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
     "animation-timeline", "animation-composition", "fill", "stroke", "stroke-width",
     "font", "text-indent", "word-break", "vertical-align",
-    "content", "filter", "backdrop-filter",
-    "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
+    "content", "filter", "backdrop-filter", "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
 ];
 
 type Pos = (usize, usize);
@@ -597,7 +595,7 @@ impl Css {
     }
 
     /// Turns `@keyframes` into Rust. Returns whether it turns things around.
-    fn finish_keys(&mut self, k: RawKeys, known: &Known) -> bool {
+    fn finish_keys(&mut self, k: RawKeys, known: &Known, scoped: &ScopedVars) -> bool {
         // Declarations of each part, and which properties it says something about.
         struct Part { at: f32, decls: Vec<String>, props: Vec<String>, ease: Option<String> }
         let mut parts: Vec<Part> = Vec::new();
@@ -610,6 +608,9 @@ impl Css {
                 self.uses(&d.value, &mut u);
                 if let Some(n) = u.iter().find(|n| self.var_media.iter().any(|m| m.1.contains_key(*n))) {
                     let m = format!("In @keyframes, the variable {n} always has its normal value and does not follow @media");
+                    self.report(k.file, Level::Warning, d.name_pos, m, None);
+                } else if let Some(n) = u.iter().find(|n| scoped.id(n).is_some()) {
+                    let m = format!("In @keyframes, the variable {n} always has its value from :root, not the one that other rules give it");
                     self.report(k.file, Level::Warning, d.name_pos, m, None);
                 }
                 let done: Res<()> = (|| {
@@ -937,34 +938,55 @@ impl Css {
         let mut raw_keys = std::mem::take(&mut self.raw_keys);
         let names: Vec<String> = raw_keys.iter().map(|k| k.name.clone()).collect();
         let known = Known { fonts: &fonts, keys: &names };
-        // Which `@keyframes` turn things around.
-        let turning: Vec<bool> = raw_keys.drain(..).map(|k| self.finish_keys(k, &known)).collect();
-        let mut used = vec![false; names.len()];
-        let mut out: Vec<((usize, u32), OutRule)> = Vec::new();
         let base = self.vars.clone();
-        for r in raw {
-            // The rule as it is, then once more for every condition under which a variable in it is another.
-            let mut local_uses: BTreeMap<String, Vec<String>> = BTreeMap::new();
-            let used_vars: Vec<Vec<String>> = r.decls.iter().map(|d| {
-                let mut u = Vec::new();
-                self.uses(&d.value, &mut u);
-                // Expand transitive references through local `--*` variables declared earlier in this rule.
-                let mut extra = Vec::new();
-                for name in &u {
-                    if let Some(lu) = local_uses.get(name) {
-                        for x in lu {
-                            if !u.contains(x) && !extra.contains(x) {
-                                extra.push(x.clone());
-                            }
+
+        // Variables that only `:root` declares are put in here and cost nothing later. One that another rule declares too is
+        // worked out by the runtime for every element, from a list of all the values it can have.
+        let mut scoped = ScopedVars::default();
+        scoped.names = raw.iter().flat_map(|r| &r.decls).filter(|d| d.name.starts_with("--")).map(|d| d.name.clone()).collect();
+        scoped.names.sort();
+        scoped.names.dedup();
+        scoped.vals.resize_with(scoped.names.len(), Vec::new);
+        let sets: Vec<(u16, &RawRule, &RawDecl)> = raw.iter().flat_map(|r| r.decls.iter().map(move |d| (r, d))).filter_map(|(r, d)| Some((scoped.id(&d.name)?, r, d))).collect();
+        let mut order = Vec::new();
+        for (id, r, d) in &sets {
+            if !in_order(*id, &sets, &scoped, &mut Vec::new(), &mut order) {
+                self.report(r.file, Level::Error, d.name_pos, format!("The variable {} refers to itself in a circle", d.name), None);
+                break;
+            }
+        }
+        for id in order {
+            for (_, _, d) in sets.iter().filter(|s| s.0 == id) {
+                let mut names = Vec::new();
+                self.uses(&d.value, &mut names);
+                let other: Vec<usize> = (0..self.var_media.len()).filter(|&m| names.iter().any(|n| self.var_media[m].1.contains_key(n))).collect();
+                if other.len() > 3 {
+                    continue; // Reported below.
+                }
+                let refs = scoped_refs(&d.value, &scoped);
+                for set in 0u32..1 << other.len() {
+                    let mut root = base.clone();
+                    other.iter().enumerate().filter(|(i, _)| set >> i & 1 != 0).for_each(|(_, m)| root.extend(self.var_media[*m].1.clone()));
+                    for combo in cartesian(&scoped, &refs).unwrap_or_default() {
+                        match substitute_scoped(&d.value, &root, &scoped, &scoped.values(&refs, &combo)) {
+                            Ok(Some(v)) => scoped.intern(id, v),
+                            // Without a value in `:root`, 0 says this already.
+                            Ok(None) if base.contains_key(&d.name) || self.var_media.iter().any(|m| m.1.contains_key(&d.name)) => scoped.intern(id, Vec::new()),
+                            _ => {}
                         }
                     }
                 }
-                u.extend(extra);
-                if d.name.starts_with("--") {
-                    local_uses.insert(d.name.clone(), u.clone());
-                }
-                u
-            }).collect();
+            }
+        }
+
+        // Which `@keyframes` turn things around.
+        let turning: Vec<bool> = raw_keys.drain(..).map(|k| self.finish_keys(k, &known, &scoped)).collect();
+        let mut used = vec![false; names.len()];
+        let mut out: Vec<((usize, u32), OutRule)> = Vec::new();
+
+        for r in raw {
+            // The rule as it is, then once more for every condition under which a variable in it is another.
+            let used_vars: Vec<Vec<String>> = r.decls.iter().map(|d| { let mut u = Vec::new(); self.uses(&d.value, &mut u); u }).collect();
             let touched = |m: &BTreeMap<String, Vals>, i: usize| used_vars[i].iter().any(|n| m.contains_key(n));
             let other: Vec<usize> = (0..self.var_media.len()).filter(|&m| (0..r.decls.len()).any(|i| touched(&self.var_media[m].1, i))).collect();
             if other.len() > 3 {
@@ -986,17 +1008,10 @@ impl Css {
                 let Some(media) = media else { continue };
                 let mut decls = Vec::new();
                 for (i, d) in r.decls.iter().enumerate() {
-                    if d.name.starts_with("--") {
-                        // Local custom properties (such as Tailwind's `--tw-*`) resolve in declaration order inside this rule.
-                        if let Ok(v) = substitute(&d.value, &self.vars, 0) {
-                            self.vars.insert(d.name.clone(), v);
-                        }
-                        continue;
-                    }
                     if !on.is_empty() && !on.iter().any(|m| touched(&self.var_media[*m].1, i)) {
                         continue;
                     }
-                    decls.extend(self.finish_decl(&r, d, &known, &turning, &mut used, set == 0));
+                    decls.extend(self.finish_decl(&r, d, &known, &turning, &mut used, set == 0, &scoped));
                 }
                 for s in &r.selectors {
                     out.push(((rank, s.weight()), OutRule { parts: s.parts.clone(), comb: s.comb.clone(), decls: decls.clone(), media }));
@@ -1008,7 +1023,7 @@ impl Css {
             self.report(0, Level::Error, (0, 1), "There are more than 64 different @media conditions".into(), None);
         }
         // Without any gradient there is nothing that `background` would have to take away.
-        if !out.iter().any(|r| r.1.decls.iter().any(|d| d.starts_with("Decl::Gradients(&[G"))) {
+        if !out.iter().any(|r| r.1.decls.iter().any(|d| d.contains("Decl::Gradients(&[G"))) {
             out.iter_mut().for_each(|r| r.1.decls.retain(|d| !d.starts_with("Decl::Gradients")));
         }
         self.fonts = fonts;
@@ -1103,18 +1118,12 @@ impl Css {
     }
 
     /// What one declaration comes to. Mistakes are reported, but warnings only the first time around.
-    fn finish_decl(&mut self, r: &RawRule, d: &RawDecl, known: &Known, turning: &[bool], used: &mut [bool], first: bool) -> Vec<String> {
+    fn finish_decl(&mut self, r: &RawRule, d: &RawDecl, known: &Known, turning: &[bool], used: &mut [bool], first: bool, scoped: &ScopedVars) -> Vec<String> {
         if d.name == "color-scheme" {
             self.report(r.file, Level::Error, d.name_pos, "color-scheme can only be set in :root or body".into(), Some("Such as :root { color-scheme: light dark; }".into()));
             return Vec::new();
         }
-        let mut warnings = Vec::new();
-        let done = substitute(&d.value, &self.vars, 0).and_then(|v| {
-            if v.is_empty() {
-                return err(d.name_pos, format!("{} has no value", d.name));
-            }
-            declaration(&d.name, d.name_pos, &v, known, &mut warnings)
-        }).and_then(|list| {
+        let check_list = |list: Vec<String>, used: &mut [bool]| -> Res<Vec<String>> {
             for x in &list {
                 let keys: Vec<usize> = x.strip_prefix("Decl::AnimName").map_or(Vec::new(), |x| x.split("&KF").skip(1).filter_map(|k| k.split(')').next()?.parse().ok()).collect());
                 keys.iter().for_each(|k| used[*k] = true);
@@ -1123,24 +1132,49 @@ impl Css {
                 }
             }
             Ok(list)
-        });
-        if first {
-            for (p, m) in warnings {
-                self.report(r.file, Level::Warning, p, m, None);
+        };
+        let refs = scoped_refs(&d.value, scoped);
+        let id = scoped.id(&d.name);
+        let Some(combos) = cartesian(scoped, &refs) else {
+            self.report(r.file, Level::Error, d.name_pos, "This declaration combines too many scoped CSS variables".into(), Some("Use fewer scoped variables in one declaration".into()));
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        let mut warned = false;
+        for combo in combos {
+            let mut warnings = Vec::new();
+            let res = substitute_scoped(&d.value, &self.vars, scoped, &scoped.values(&refs, &combo)).and_then(|v| match (v, id) {
+                (Some(v), _) if v.is_empty() => err(d.name_pos, format!("{} has no value", d.name)),
+                // One that cannot be worked out is like one that was never set.
+                (v, Some(id)) => Ok(vec![format!("Decl::SetVar({id}, {})", scoped.find(id, &v.unwrap_or_default()))]),
+                (None, _) => Ok(Vec::new()),
+                (Some(v), _) => declaration(&d.name, d.name_pos, &v, known, &mut warnings).and_then(|list| check_list(list, used)),
+            });
+            if first && !warned && !warnings.is_empty() {
+                warned = true;
+                for (p, m) in warnings {
+                    self.report(r.file, Level::Warning, p, m, None);
+                }
+            }
+            match res {
+                Ok(list) if refs.is_empty() => return list,
+                Ok(list) => {
+                    let val_str = combo.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+                    entries.push(format!("(&[{val_str}], &[{}])", list.join(", ")));
+                }
+                Err((p, m, h)) => {
+                    self.report(r.file, Level::Error, p, m, h);
+                    return Vec::new();
+                }
             }
         }
-        match done {
-            Ok(v) => v,
-            Err((p, m, h)) => {
-                self.report(r.file, Level::Error, p, m, h);
-                Vec::new()
-            }
-        }
+        let ids = refs.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(", ");
+        vec![format!("Decl::VarDecl(&[{ids}], &[{}])", entries.join(", "))]
     }
 
     /// Whether anything on the page moves the window.
     pub fn has_drag(&self) -> bool {
-        self.rules.iter().any(|r| r.decls.iter().any(|d| d == "Decl::Region(1)"))
+        self.rules.iter().any(|r| r.decls.iter().any(|d| d.contains("Decl::Region(1)")))
     }
 
     pub fn class_names(&self) -> Vec<String> {
@@ -1194,9 +1228,9 @@ impl Css {
     /// Whether a rule asks for something that only the usual painter can draw.
     pub fn needs_cpu(&self) -> bool {
         let cpu = |d: &str| {
-            d.starts_with("Decl::Opacity(0")
-                || d.starts_with("Decl::BoxShadow(&[S")
-                || d.starts_with("Decl::Gradients(&[G")
+            d.contains("Decl::Opacity(0")
+                || d.contains("Decl::BoxShadow(&[S")
+                || d.contains("Decl::Gradients(&[G")
                 || d.contains("BorderStyle::Dashed")
                 || d.contains("BorderStyle::Dotted")
         };
@@ -1308,6 +1342,125 @@ fn substitute(v: &[(V, Pos)], vars: &BTreeMap<String, Vals>, depth: usize) -> Re
         }
     }
     Ok(out)
+}
+
+/// Variables that rules other than `:root` declare, and every value each of them can have there. Value 0 is the one from `:root`,
+/// 1 the first in the list; an empty one is no value at all.
+#[derive(Default)]
+struct ScopedVars {
+    names: Vec<String>,
+    vals: Vec<Vec<(Vec<V>, Vals)>>,
+}
+impl ScopedVars {
+    fn id(&self, name: &str) -> Option<u16> {
+        self.names.binary_search_by(|s| s.as_str().cmp(name)).ok().map(|i| i as u16)
+    }
+    fn intern(&mut self, id: u16, value: Vals) {
+        let key = strip_pos(&value);
+        let slot = &mut self.vals[id as usize];
+        if !slot.iter().any(|(k, _)| *k == key) {
+            slot.push((key, value));
+        }
+    }
+    /// 0 only after a mistake that has been reported.
+    fn find(&self, id: u16, value: &[(V, Pos)]) -> u16 {
+        let key = strip_pos(value);
+        self.vals[id as usize].iter().position(|(k, _)| *k == key).map_or(0, |i| i as u16 + 1)
+    }
+    /// What one combination means, without those that have their value from `:root`.
+    fn values(&self, refs: &[u16], combo: &[u16]) -> Vec<(&str, &Vals)> {
+        refs.iter().zip(combo).filter(|(_, v)| **v > 0).map(|(r, v)| (self.names[*r as usize].as_str(), &self.vals[*r as usize][*v as usize - 1].1)).collect()
+    }
+}
+
+/// Adds a variable to `order` after those it is made of. False if it is made of itself.
+fn in_order(id: u16, sets: &[(u16, &RawRule, &RawDecl)], scoped: &ScopedVars, open: &mut Vec<u16>, order: &mut Vec<u16>) -> bool {
+    if order.contains(&id) || open.contains(&id) {
+        return !open.contains(&id);
+    }
+    open.push(id);
+    let ok = sets.iter().filter(|s| s.0 == id).all(|s| scoped_refs(&s.2.value, scoped).into_iter().all(|r| in_order(r, sets, scoped, open, order)));
+    open.pop();
+    order.push(id);
+    ok
+}
+
+fn strip_pos(v: &[(V, Pos)]) -> Vec<V> {
+    v.iter().map(|(x, _)| match x {
+        V::Func(n, args) => V::Func(n.clone(), strip_pos(args).into_iter().map(|a| (a, (0, 0))).collect()),
+        other => other.clone(),
+    }).collect()
+}
+
+/// The scoped variables in a value. What `:root` declares has its value from there, whatever it is made of.
+fn scoped_refs(v: &[(V, Pos)], scoped: &ScopedVars) -> Vec<u16> {
+    fn walk(v: &[(V, Pos)], scoped: &ScopedVars, out: &mut Vec<u16>) {
+        for (x, _) in v {
+            let V::Func(n, args) = x else { continue };
+            if let (true, Some((V::Ident(name), _))) = (n == "var", args.first()) {
+                out.extend(scoped.id(name).filter(|id| !out.contains(id)));
+            }
+            walk(args, scoped, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, scoped, &mut out);
+    out.sort();
+    out
+}
+
+/// Every combination of the values that `refs` can have; None if there are too many.
+fn cartesian(scoped: &ScopedVars, refs: &[u16]) -> Option<Vec<Vec<u16>>> {
+    let counts = refs.iter().map(|r| scoped.vals[*r as usize].len());
+    if counts.clone().try_fold(1usize, |all, c| all.checked_mul(c + 1).filter(|n| *n <= 64)).is_none() {
+        return None;
+    }
+    let mut out = vec![Vec::with_capacity(refs.len())];
+    for c in counts {
+        let mut next = Vec::with_capacity(out.len() * (c + 1));
+        for prefix in &out {
+            for v in 0..=(c as u16) {
+                let mut row = prefix.clone();
+                row.push(v);
+                next.push(row);
+            }
+        }
+        out = next;
+    }
+    Some(out)
+}
+
+/// Like `substitute`, where the variables in `set` have those values instead of the one from `:root`.
+/// None if a scoped one has no value here and nothing takes its place.
+fn substitute_scoped(v: &[(V, Pos)], root: &BTreeMap<String, Vals>, scoped: &ScopedVars, set: &[(&str, &Vals)]) -> Res<Option<Vals>> {
+    let mut out = Vec::new();
+    for (x, p) in v {
+        match x {
+            V::Func(n, args) if n == "var" => {
+                let Some((V::Ident(name), _)) = args.first() else { return err(*p, "var() needs the name of a variable, such as var(--main)") };
+                let own = set.iter().find(|s| s.0 == name).map(|s| s.1);
+                let value = match own {
+                    Some(v) if !v.is_empty() => Some(v.clone()),
+                    // In `:root` a variable is made of what is there, not of what is set here.
+                    None if root.contains_key(name) => Some(substitute(&[(x.clone(), *p)], root, 0)?),
+                    _ if args.len() > 2 && args[1].0 == V::Comma => substitute_scoped(&args[2..], root, scoped, set)?,
+                    _ if scoped.id(name).is_some() => None,
+                    _ => {
+                        let near = closest(name, root.keys().chain(&scoped.names).map(|k| k.as_str())).map(|k| format!("Did you mean {k}?"));
+                        return Err((*p, format!("Cannot find the variable {name} in :root"), near));
+                    }
+                };
+                let Some(value) = value else { return Ok(None) };
+                out.extend(value.into_iter().map(|(v, _)| (v, *p)));
+            }
+            V::Func(n, args) => {
+                let Some(inner) = substitute_scoped(args, root, scoped, set)? else { return Ok(None) };
+                out.push((V::Func(n.clone(), inner), *p));
+            }
+            _ => out.push((x.clone(), *p)),
+        }
+    }
+    Ok(Some(out))
 }
 
 fn parse_pseudo(p: &mut Parser, c: &mut Compound, base: usize, start: usize, in_not: bool) -> Res<()> {
@@ -2516,7 +2669,7 @@ fn degrees(v: &(V, Pos)) -> Res<Option<f32>> {
 }
 /// Whether a declaration turns things around.
 fn turns(d: &str) -> bool {
-    d.starts_with("Decl::Transform(") && d.contains("turn: ") && !d.contains("turn: 0.0 ")
+    d.contains("Decl::Transform(") && d.contains("turn: ") && d.split("turn: ").skip(1).any(|s| !s.starts_with("0.0 "))
 }
 /// The longhand a finished declaration stands for, with its side.
 fn longhand(d: &str) -> String {
@@ -2530,13 +2683,42 @@ fn gradient_length(v: &(V, Pos)) -> Res<String> {
         _ => Ok(format!("Len::Px({})", f(pixels(v, true)?))),
     }
 }
+fn conic_stop(v: &(V, Pos)) -> Res<String> {
+    match &v.0 {
+        V::Pct(n) => Ok(format!("Len::Pct({})", f(*n))),
+        V::Num(n) if *n == 0.0 => Ok("Len::Pct(0.0)".into()),
+        V::Dim(..) => match degrees(v)? {
+            Some(deg) => Ok(format!("Len::Pct({})", f(deg / 360.0))),
+            None => bad(v, "an angle or percentage, such as 90deg or 25%"),
+        },
+        _ => bad(v, "an angle or percentage, such as 90deg or 25%"),
+    }
+}
+fn gradient_at(rest: &[(V, Pos)], at_pos: Pos) -> Res<[String; 2]> {
+    let is = |x: &(V, Pos), s: &str| matches!(&x.0, V::Ident(i) if i.eq_ignore_ascii_case(s));
+    let mut spot = ["Len::Pct(0.5)".to_string(), "Len::Pct(0.5)".to_string()];
+    let mut places: Vec<&(V, Pos)> = rest.iter().collect();
+    // `top left` is the same as `left top`.
+    if places.len() == 2 && (["top", "bottom"].iter().any(|s| is(places[0], s)) || ["left", "right"].iter().any(|s| is(places[1], s))) {
+        places.swap(0, 1);
+    }
+    let side = |x: &(V, Pos), lo: &str, hi: &str| -> Res<String> {
+        if is(x, lo) { Ok("Len::Pct(0.0)".into()) } else if is(x, hi) { Ok("Len::Pct(1.0)".into()) } else if is(x, "center") { Ok("Len::Pct(0.5)".into()) } else if matches!(x.0, V::Ident(_)) { bad(x, "a position, such as at 30% 20% or at top left") } else { gradient_length(x) }
+    };
+    match places[..] {
+        [y] if is(y, "top") || is(y, "bottom") => spot[1] = side(y, "top", "bottom")?,
+        [x] => spot[0] = side(x, "left", "right")?,
+        [x, y] => spot = [side(x, "left", "right")?, side(y, "top", "bottom")?],
+        _ => return err_hint(at_pos, "A position after at takes 1 or 2 values", "Such as at 30% 20%"),
+    }
+    Ok(spot)
+}
 /// `linear-gradient(...)` and its relatives. None if it is something else.
 fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
     let V::Func(name, args) = &v.0 else { return Ok(None) };
     let (repeat, kind) = match name.strip_prefix("repeating-") { Some(k) => (true, k), None => (false, name.as_str()) };
     match kind {
-        "linear-gradient" | "radial-gradient" => {}
-        "conic-gradient" => return err_hint(v.1, "conic-gradient is not supported yet", "Use linear-gradient or radial-gradient"),
+        "linear-gradient" | "radial-gradient" | "conic-gradient" => {}
         _ => return Ok(None),
     }
     let mut parts: Vec<&[(V, Pos)]> = args.split(|x| x.0 == V::Comma).collect();
@@ -2569,6 +2751,26 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
             };
             parts.remove(0);
         }
+    } else if kind == "conic-gradient" {
+        let (mut from, mut spot) = (0.0f32, ["Len::Pct(0.5)".to_string(), "Len::Pct(0.5)".to_string()]);
+        if first.first().is_some_and(|x| is(x, "from") || is(x, "at")) {
+            let cut = first.iter().position(|x| is(x, "at")).unwrap_or(first.len());
+            match &first[..cut] {
+                [] => {}
+                [k, a] if is(k, "from") => {
+                    from = match &a.0 {
+                        V::Num(n) if *n == 0.0 => 0.0,
+                        _ => degrees(a)?.ok_or_else(|| (a.1, "Expected an angle after from".to_string(), Some("Such as from 90deg".to_string())))?,
+                    };
+                }
+                _ => return err_hint(first[0].1, "Expected from <angle> or at <position>", "Such as conic-gradient(from 90deg at 50% 50%, red, blue)"),
+            }
+            if cut < first.len() {
+                spot = gradient_at(&first[cut + 1..], first[cut].1)?;
+            }
+            parts.remove(0);
+        }
+        shape = format!("Run::Conic({}, [{}, {}])", f(from), spot[0], spot[1]);
     } else {
         let mut reach = "Reach::FarthestCorner".to_string();
         let (mut circle, mut spot) = (None, ["Len::Pct(0.5)".to_string(), "Len::Pct(0.5)".to_string()]);
@@ -2605,35 +2807,23 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
                 [a, ..] => return err_hint(a.1, "The size of the gradient is not valid", "Such as circle 80px or 80px 40px"),
             }
             if cut < first.len() {
-                let mut places: Vec<&(V, Pos)> = first[cut + 1..].iter().collect();
-                // `top left` is the same as `left top`.
-                if places.len() == 2 && (["top", "bottom"].iter().any(|s| is(places[0], s)) || ["left", "right"].iter().any(|s| is(places[1], s))) {
-                    places.swap(0, 1);
-                }
-                let side = |x: &(V, Pos), lo: &str, hi: &str| -> Res<String> {
-                    if is(x, lo) { Ok("Len::Pct(0.0)".into()) } else if is(x, hi) { Ok("Len::Pct(1.0)".into()) } else if is(x, "center") { Ok("Len::Pct(0.5)".into()) } else if matches!(x.0, V::Ident(_)) { bad(x, "a position, such as at 30% 20% or at top left") } else { gradient_length(x) }
-                };
-                match places[..] {
-                    [y] if is(y, "top") || is(y, "bottom") => spot[1] = side(y, "top", "bottom")?,
-                    [x] => spot[0] = side(x, "left", "right")?,
-                    [x, y] => spot = [side(x, "left", "right")?, side(y, "top", "bottom")?],
-                    _ => return err_hint(first[cut].1, "A position after at takes 1 or 2 values", "Such as at 30% 20%"),
-                }
+                spot = gradient_at(&first[cut + 1..], first[cut].1)?;
             }
             parts.remove(0);
         }
         shape = format!("Run::Radial({}, {reach}, [{}, {}])", circle.unwrap_or(false), spot[0], spot[1]);
     }
+    let stop_pos = |x: &(V, Pos)| if kind == "conic-gradient" { conic_stop(x) } else { gradient_length(x) };
     let mut stops = Vec::new();
     for p in &parts {
         match p {
             [] => return err(v.1, "There is an extra comma in the gradient"),
             [x] if matches!(x.0, V::Pct(_) | V::Dim(..)) => return err_hint(x.1, "A position without a color is not supported yet", "Put the position after a color, such as red 30%"),
             [c] => stops.push(format!("({}, None)", border_paint(c)?)),
-            [c, a] => stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(a)?)),
+            [c, a] => stops.push(format!("({}, Some({}))", border_paint(c)?, stop_pos(a)?)),
             [c, a, b] => {
-                stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(a)?));
-                stops.push(format!("({}, Some({}))", border_paint(c)?, gradient_length(b)?));
+                stops.push(format!("({}, Some({}))", border_paint(c)?, stop_pos(a)?));
+                stops.push(format!("({}, Some({}))", border_paint(c)?, stop_pos(b)?));
             }
             [_, _, _, x, ..] => return err(x.1, "Each color takes at most 2 positions"),
         }
@@ -2879,9 +3069,9 @@ const MOVES: &[(&str, &str)] = &[
     ("border-block-color", "BorderColor"), ("border-block-start-color", "BorderColor"), ("border-block-end-color", "BorderColor"),
     ("border-width", "BorderWidth"), ("border-radius", "Radius"),
     ("outline", "Outline"), ("outline-color", "Outline"), ("outline-width", "Outline"), ("outline-offset", "Outline"), ("opacity", "Opacity"), ("transform", "Transform"),
-    ("box-shadow", "Shadow"), ("accent-color", "Accent"), ("width", "Width"), ("height", "Height"), ("inline-size", "Width"), ("block-size", "Height"),
-    ("min-width", "MinWidth"), ("min-height", "MinHeight"), ("min-inline-size", "MinWidth"), ("min-block-size", "MinHeight"),
-    ("max-width", "MaxWidth"), ("max-height", "MaxHeight"), ("max-inline-size", "MaxWidth"), ("max-block-size", "MaxHeight"),
+    ("box-shadow", "Shadow"), ("accent-color", "Accent"),
+    ("width", "Width"), ("height", "Height"), ("min-width", "MinWidth"), ("min-height", "MinHeight"), ("max-width", "MaxWidth"), ("max-height", "MaxHeight"),
+    ("inline-size", "Width"), ("block-size", "Height"), ("min-inline-size", "MinWidth"), ("min-block-size", "MinHeight"), ("max-inline-size", "MaxWidth"), ("max-block-size", "MaxHeight"),
     ("margin", "Margin"), ("margin-top", "Margin"), ("margin-right", "Margin"), ("margin-bottom", "Margin"), ("margin-left", "Margin"),
     ("margin-inline", "Margin"), ("margin-inline-start", "Margin"), ("margin-inline-end", "Margin"), ("margin-block", "Margin"), ("margin-block-start", "Margin"), ("margin-block-end", "Margin"),
     ("padding", "Padding"), ("padding-top", "Padding"), ("padding-right", "Padding"), ("padding-bottom", "Padding"), ("padding-left", "Padding"),
@@ -3080,6 +3270,15 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         ])?)),
         "top" | "right" | "bottom" | "left" => single(format!("Decl::Inset({}, {})", SIDES.iter().position(|s| *s == name).unwrap(), length(one(v, at)?, true, true)?)),
         "inset" => Ok(four(v, at, |x| length(x, true, true))?.iter().enumerate().map(|(i, l)| format!("Decl::Inset({i}, {l})")).collect()),
+        "inset-inline" | "inset-block" => {
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            let (s0, s1) = if name == "inset-inline" { (3, 1) } else { (0, 2) };
+            Ok(vec![format!("Decl::Inset({s0}, {})", length(a, true, true)?), format!("Decl::Inset({s1}, {})", length(b, true, true)?)])
+        }
+        "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
+            let s = match name { "inset-inline-start" => 3, "inset-inline-end" => 1, "inset-block-start" => 0, _ => 2 };
+            single(format!("Decl::Inset({s}, {})", length(one(v, at)?, true, true)?))
+        }
         "z-index" => match one(v, at)? {
             (V::Ident(s), _) if s == "auto" => single("Decl::ZIndex(None)".into()),
             (V::Num(n), _) if n.fract() == 0.0 && n.abs() <= 2147483647.0 => single(format!("Decl::ZIndex(Some({}))", *n as i32)),
@@ -3138,7 +3337,10 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             Ok(vec![format!("Decl::GridRow(0, {row})"), format!("Decl::GridColumn(0, {column})"), format!("Decl::GridRow(1, {row_end})"), format!("Decl::GridColumn(1, {column_end})")])
         }
         "grid" | "grid-template" => err_hint(at, format!("The shorthand {name} is not supported yet"), "Split it into grid-template-columns, grid-template-rows and grid-template-areas"),
-        "order" => err_hint(at, "order is not supported yet", "Change the order in the .tsx file, or place the cells with grid-row and grid-column"),
+        "order" => match one(v, at)? {
+            (V::Num(n), _) if n.fract() == 0.0 && n.abs() <= 2147483647.0 => single(format!("Decl::Order({})", *n as i32)),
+            x => bad(x, "a whole number, such as -1, 0 or 2"),
+        },
         "animation" => animation(v, at, known),
         "animation-name" => single(format!("Decl::AnimName(&[{}])", commas(v, at, |x| keys(x, known))?.join(", "))),
         "animation-duration" | "animation-delay" => {
@@ -3242,12 +3444,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         "row-gap" => single(format!("Decl::RowGap({})", length(one(v, at)?, false, false)?)),
         "column-gap" => single(format!("Decl::ColumnGap({})", length(one(v, at)?, false, false)?)),
         "width" | "height" | "min-width" | "min-height" | "inline-size" | "block-size" | "min-inline-size" | "min-block-size" => {
-            let k = match name {
-                "width" | "inline-size" => "Width",
-                "height" | "block-size" => "Height",
-                "min-width" | "min-inline-size" => "MinWidth",
-                _ => "MinHeight",
-            };
+            let k = match name { "width" | "inline-size" => "Width", "height" | "block-size" => "Height", "min-width" | "min-inline-size" => "MinWidth", _ => "MinHeight" };
             single(format!("Decl::{k}({})", length(one(v, at)?, true, false)?))
         }
         "max-width" | "max-height" | "max-inline-size" | "max-block-size" => {
@@ -3257,32 +3454,23 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         }
         "margin" => Ok(four(v, at, |x| length(x, true, true))?.iter().enumerate().map(|(i, l)| format!("Decl::Margin({i}, {l})")).collect()),
         "margin-inline" | "margin-block" => {
-            let (s, e) = if name == "margin-inline" { (3, 1) } else { (0, 2) };
             let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
-            Ok(vec![format!("Decl::Margin({s}, {})", length(a, true, true)?), format!("Decl::Margin({e}, {})", length(b, true, true)?)])
+            let (s0, s1) = if name == "margin-inline" { (3, 1) } else { (0, 2) };
+            Ok(vec![format!("Decl::Margin({s0}, {})", length(a, true, true)?), format!("Decl::Margin({s1}, {})", length(b, true, true)?)])
         }
         "margin-inline-start" | "margin-inline-end" | "margin-block-start" | "margin-block-end" => {
-            let i = match name { "margin-inline-start" => 3, "margin-inline-end" => 1, "margin-block-start" => 0, _ => 2 };
-            single(format!("Decl::Margin({i}, {})", length(one(v, at)?, true, true)?))
+            let s = match name { "margin-inline-start" => 3, "margin-inline-end" => 1, "margin-block-start" => 0, _ => 2 };
+            single(format!("Decl::Margin({s}, {})", length(one(v, at)?, true, true)?))
         }
         "padding" => Ok(four(v, at, |x| length(x, false, false))?.iter().enumerate().map(|(i, l)| format!("Decl::Padding({i}, {l})")).collect()),
         "padding-inline" | "padding-block" => {
-            let (s, e) = if name == "padding-inline" { (3, 1) } else { (0, 2) };
             let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
-            Ok(vec![format!("Decl::Padding({s}, {})", length(a, false, false)?), format!("Decl::Padding({e}, {})", length(b, false, false)?)])
+            let (s0, s1) = if name == "padding-inline" { (3, 1) } else { (0, 2) };
+            Ok(vec![format!("Decl::Padding({s0}, {})", length(a, false, false)?), format!("Decl::Padding({s1}, {})", length(b, false, false)?)])
         }
         "padding-inline-start" | "padding-inline-end" | "padding-block-start" | "padding-block-end" => {
-            let i = match name { "padding-inline-start" => 3, "padding-inline-end" => 1, "padding-block-start" => 0, _ => 2 };
-            single(format!("Decl::Padding({i}, {})", length(one(v, at)?, false, false)?))
-        }
-        "inset-inline" | "inset-block" => {
-            let (s, e) = if name == "inset-inline" { (3, 1) } else { (0, 2) };
-            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
-            Ok(vec![format!("Decl::Inset({s}, {})", length(a, true, true)?), format!("Decl::Inset({e}, {})", length(b, true, true)?)])
-        }
-        "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
-            let i = match name { "inset-inline-start" => 3, "inset-inline-end" => 1, "inset-block-start" => 0, _ => 2 };
-            single(format!("Decl::Inset({i}, {})", length(one(v, at)?, true, true)?))
+            let s = match name { "padding-inline-start" => 3, "padding-inline-end" => 1, "padding-block-start" => 0, _ => 2 };
+            single(format!("Decl::Padding({s}, {})", length(one(v, at)?, false, false)?))
         }
         "border" => border_side(v, &[0, 1, 2, 3]),
         "border-inline" => border_side(v, &[3, 1]),
@@ -3313,13 +3501,13 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         }
         "border-color" => Ok(four(v, at, border_paint)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderColor({i}, {l})")).collect()),
         "border-inline-color" | "border-block-color" => {
-            let (s, e) = if name == "border-inline-color" { (3, 1) } else { (0, 2) };
             let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
-            Ok(vec![format!("Decl::BorderColor({s}, {})", border_paint(a)?), format!("Decl::BorderColor({e}, {})", border_paint(b)?)])
+            let (s0, s1) = if name == "border-inline-color" { (3, 1) } else { (0, 2) };
+            Ok(vec![format!("Decl::BorderColor({s0}, {})", border_paint(a)?), format!("Decl::BorderColor({s1}, {})", border_paint(b)?)])
         }
         "border-inline-start-color" | "border-inline-end-color" | "border-block-start-color" | "border-block-end-color" => {
-            let i = match name { "border-inline-start-color" => 3, "border-inline-end-color" => 1, "border-block-start-color" => 0, _ => 2 };
-            single(format!("Decl::BorderColor({i}, {})", border_paint(one(v, at)?)?))
+            let s = match name { "border-inline-start-color" => 3, "border-inline-end-color" => 1, "border-block-start-color" => 0, _ => 2 };
+            single(format!("Decl::BorderColor({s}, {})", border_paint(one(v, at)?)?))
         }
         "border-radius" => {
             if let Some(x) = v.iter().find(|x| x.0 == V::Slash) {
@@ -3364,7 +3552,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                         V::Ident(s) if matches!(s.as_str(), "repeat" | "no-repeat" | "repeat-x" | "repeat-y" | "center" | "top" | "left" | "right" | "bottom" | "cover" | "contain" | "fixed" | "scroll" | "local" | "border-box" | "padding-box" | "content-box" | "text") => {
                             return err_hint(x.1, format!("{s} in a background is not supported yet"), "A gradient always fills the whole box. To fill only a part, use a box inside it");
                         }
-                        _ if name == "background-image" => return bad(x, "linear-gradient(...) or radial-gradient(...)"),
+                        _ if name == "background-image" => return bad(x, "linear-gradient(...), radial-gradient(...) or conic-gradient(...)"),
                         _ if l.len() > 1 && !list.is_empty() && k > 0 && matches!(x.0, V::Num(_) | V::Dim(..) | V::Pct(_)) => return err(x.1, "The position of a background cannot be set yet"),
                         _ if plain != "0x00000000" => return err(x.1, "A background can only have one plain color"),
                         _ => {

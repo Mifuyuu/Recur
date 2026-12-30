@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 import { site, tags } from "../seo";
 import { version } from "../version";
@@ -43,6 +44,32 @@ const pages: [string, string, [string, string, string, string, string][]][] = [
     ["/tutorial/5-share", "5. Share your app", "5. ส่งให้คนอื่นใช้",
       "Part 5 of the Recur tutorial: build a real program and a Windows installer that people can open without installing anything else.",
       "บทเรียน Recur ตอนที่ 5 สร้างโปรแกรมจริงและตัวติดตั้ง Windows ที่คนอื่นเปิดได้โดยไม่ต้องลงอะไรเพิ่ม"],
+  ]],
+  ["Components", "คอมโพเนนต์", [
+    ["/components/", "Overview", "ภาพรวม",
+      "Ready-made components for Recur desktop apps: buttons, fields, cards, dialogs and a title bar, in light and dark. Try them in the browser and copy the code.",
+      "คอมโพเนนต์พร้อมใช้สำหรับแอปเดสก์ท็อป Recur ทั้งปุ่ม ช่องกรอก การ์ด กล่องโต้ตอบ และแถบหัวหน้าต่าง มีทั้งโหมดสว่างและมืด ลองกดและคัดลอกโค้ดได้"],
+    ["/components/button", "Button", "Button",
+      "Buttons for a Recur desktop app: main, outline, plain and delete, in two sizes, with icons and disabled.",
+      "ปุ่มสำหรับแอปเดสก์ท็อป Recur ทั้งปุ่มหลัก ปุ่มมีกรอบ ปุ่มเรียบ และปุ่มลบ มีสองขนาด ใส่ไอคอนและปิดใช้งานได้"],
+    ["/components/input", "Input", "Input",
+      "Text fields for a Recur desktop app, with labels, help text, several lines and a form.",
+      "ช่องกรอกข้อความสำหรับแอปเดสก์ท็อป Recur พร้อมป้ายชื่อ คำอธิบาย หลายบรรทัด และฟอร์ม"],
+    ["/components/checkbox", "Checkbox and Radio", "Checkbox และ Radio",
+      "Checkboxes and radio buttons for a Recur desktop app, in the colors of your theme.",
+      "ช่องติ๊กและปุ่มตัวเลือกสำหรับแอปเดสก์ท็อป Recur ใช้สีตามธีมของแอป"],
+    ["/components/card", "Card", "Card",
+      "Cards that group what belongs together in a Recur desktop app: a heading, content and buttons.",
+      "การ์ดสำหรับจัดกลุ่มเนื้อหาในแอปเดสก์ท็อป Recur มีหัวข้อ เนื้อหา และปุ่ม"],
+    ["/components/badge", "Badge", "Badge",
+      "Small labels that show a state in a Recur desktop app: neutral, good, warning and bad.",
+      "ป้ายเล็กบอกสถานะในแอปเดสก์ท็อป Recur ทั้งแบบทั่วไป ดี เตือน และมีปัญหา"],
+    ["/components/dialog", "Dialog", "Dialog",
+      "A dialog for a Recur desktop app that keeps the keyboard inside, closes with Esc and stops the page behind it from scrolling.",
+      "กล่องโต้ตอบสำหรับแอปเดสก์ท็อป Recur ปุ่ม Tab ไม่หลุดออกไป ปิดด้วย Esc และหน้าด้านหลังเลื่อนไม่ได้"],
+    ["/components/window", "Window", "Window",
+      "A title bar for a Recur desktop app that follows your theme, with minimize, maximize and close buttons.",
+      "แถบหัวหน้าต่างสำหรับแอปเดสก์ท็อป Recur ที่เข้ากับธีม พร้อมปุ่มย่อ ขยาย และปิด"],
   ]],
   ["Screen", "หน้าจอ", [
     ["/guide/dark-mode", "Dark mode", "โหมดมืด",
@@ -131,7 +158,10 @@ const sidebar = (thai: boolean) =>
     items: items.map(([link, en, th]) => ({ text: thai ? th : en, link: thai ? "/th" + link : link })),
   }));
 
-const about = new Map(pages.flatMap(([, , items]) => items.flatMap(([link, , , en, th]) => [[`${link.slice(1)}.md`, en], [`th${link}.md`, th]] as [string, string][])));
+const about = new Map(pages.flatMap(([, , items]) => items.flatMap(([link, , , en, th]) => {
+  const file = link.replace(/\/$/, "/index") + ".md";
+  return [[file.slice(1), en], ["th" + file, th]] as [string, string][];
+})));
 
 const edit = `${repo}/edit/main/docs/:path`;
 
@@ -143,14 +173,25 @@ export default defineConfig({
   head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}icon.svg` }]],
   transformPageData: (page) => ({ description: about.get(page.relativePath) ?? page.description }),
   transformHead: ({ pageData: { relativePath: path }, title, description }) =>
-    about.has(path) ? tags(path.replace(/^th\//, "").replace(/md$/, "html"), path.startsWith("th/"), title, description) : [],
+    about.has(path) ? tags(path.replace(/^th\//, "").replace(/index\.md$|md$/, (end) => (end === "md" ? "html" : "")), path.startsWith("th/"), title, description) : [],
   sitemap: {
     hostname: site,
     // The home page is not one of these pages.
     transformItems: (pages) => [...["", "th/"].map((url) => ({ url, links: [{ lang: "en", url: "" }, { lang: "th", url: "th/" }] })), ...pages],
   },
-  // The font of the apps lies outside of this folder.
-  vite: { server: { fs: { allow: [".."] } } },
+  vite: {
+    // The fonts of the apps and recur/ui lie outside of this folder.
+    server: { fs: { allow: [".."] } },
+    // The examples of the components run in the page, with React in the place of Recur. preview.ts adds the CSS.
+    esbuild: { jsx: "automatic" },
+    resolve: {
+      dedupe: ["react"],
+      alias: [
+        { find: /^recur(\/ui\.css)?$/, replacement: fileURLToPath(new URL("theme/recur.ts", import.meta.url)) },
+        { find: /^recur\/ui$/, replacement: fileURLToPath(new URL("../../crates/recur-compiler/lib/ui.tsx", import.meta.url)) },
+      ],
+    },
+  },
   markdown: {
     config(md) {
       // `{{ }}` in code is code, not something for Vue to fill in.
@@ -170,6 +211,7 @@ export default defineConfig({
         nav: [
           { text: "Get started", link: "/start" },
           { text: "Tutorial", link: "/tutorial/1-screen" },
+          { text: "Components", link: "/components/" },
           { text: "Supported language", link: "/LANGUAGE" },
         ],
         sidebar: sidebar(false),
@@ -185,6 +227,7 @@ export default defineConfig({
         nav: [
           { text: "เริ่มใช้งาน", link: "/th/start" },
           { text: "บทเรียน", link: "/th/tutorial/1-screen" },
+          { text: "คอมโพเนนต์", link: "/th/components/" },
           { text: "ภาษาที่ใช้ได้", link: "/th/LANGUAGE" },
         ],
         sidebar: sidebar(true),

@@ -69,7 +69,8 @@ pub fn dev(dir: &Path, print: fn(&[Diag], &Path)) -> Result<(), ()> {
     print(&b.output.warnings, dir);
     b.start();
     println!("Open. Edit the files in {} and save, and the window follows", dir.display());
-    println!("Ctrl+Shift+R in the window of the app = start the app again (state goes back to its initial values)");
+    let shortcut = if cfg!(target_os = "macos") { "Cmd+Shift+R" } else { "Ctrl+Shift+R" };
+    println!("{shortcut} in the window of the app = start the app again (state goes back to its initial values)");
     let app = b.app;
     let dir = dir.to_path_buf();
     recur_runtime::window::run_live(app, move |door| {
