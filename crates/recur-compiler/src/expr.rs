@@ -576,21 +576,32 @@ impl<'a> Compiler<'a> {
     pub fn event_field(&mut self, code: &str, t: &Ty, name: &str, span: Span) -> R<(String, Ty)> {
         let (field, ty) = match (t, name) {
             (Ty::Event(k), "target" | "currentTarget") if *k != Ev::Mouse && *k != Ev::Form => return Ok((code.to_string(), Ty::Target(*k))),
-            (Ty::Target(_), "value") => ("value.clone()", Ty::Str),
+            (Ty::Target(Ev::Scroll), "scrollTop") => ("scroll_top", Ty::Num),
+            (Ty::Target(Ev::Scroll), "scrollLeft") => ("scroll_left", Ty::Num),
+            (Ty::Target(Ev::Scroll), "scrollHeight") => ("scroll_height", Ty::Num),
+            (Ty::Target(Ev::Scroll), "scrollWidth") => ("scroll_width", Ty::Num),
+            (Ty::Target(Ev::Scroll), "clientHeight") => ("client_height", Ty::Num),
+            (Ty::Target(Ev::Scroll), "clientWidth") => ("client_width", Ty::Num),
+            (Ty::Target(k), "value") if *k != Ev::Scroll => ("value.clone()", Ty::Str),
             (Ty::Target(Ev::Change), "checked") => ("checked", Ty::Bool),
+            (Ty::Event(Ev::Mouse), "clientX") => ("client_x", Ty::Num),
+            (Ty::Event(Ev::Mouse), "clientY") => ("client_y", Ty::Num),
+            (Ty::Event(Ev::Mouse), "button") => ("button", Ty::Num),
             (Ty::Event(Ev::Key), "key") => ("key.clone()", Ty::Str),
-            (Ty::Event(Ev::Key), "shiftKey") => ("shift", Ty::Bool),
-            (Ty::Event(Ev::Key), "ctrlKey") => ("ctrl", Ty::Bool),
-            (Ty::Event(Ev::Key), "altKey") => ("alt", Ty::Bool),
-            (Ty::Event(Ev::Key), "metaKey") => ("meta", Ty::Bool),
+            (Ty::Event(Ev::Key | Ev::Mouse), "shiftKey") => ("shift", Ty::Bool),
+            (Ty::Event(Ev::Key | Ev::Mouse), "ctrlKey") => ("ctrl", Ty::Bool),
+            (Ty::Event(Ev::Key | Ev::Mouse), "altKey") => ("alt", Ty::Bool),
+            (Ty::Event(Ev::Key | Ev::Mouse), "metaKey") => ("meta", Ty::Bool),
             (Ty::Event(Ev::Key), "repeat") => ("repeat", Ty::Bool),
             _ => {
                 let has = match t {
-                    Ty::Event(Ev::Mouse) => "MouseEvent has stopPropagation() and preventDefault()",
+                    Ty::Event(Ev::Mouse) => "MouseEvent has clientX, clientY, button, shiftKey, ctrlKey, altKey, metaKey, stopPropagation() and preventDefault()",
                     Ty::Event(Ev::Form) => "FormEvent has preventDefault() and stopPropagation(). Read the values of the fields from state",
                     Ty::Event(Ev::Key) => "KeyboardEvent has key, shiftKey, ctrlKey, altKey, metaKey, repeat and target.value",
                     Ty::Event(Ev::Change) => "ChangeEvent has target.value and target.checked",
                     Ty::Event(Ev::Focus) => "FocusEvent has target.value",
+                    Ty::Event(Ev::Scroll) => "UIEvent has target/currentTarget scrollTop, scrollLeft, scrollHeight, scrollWidth, clientHeight and clientWidth",
+                    Ty::Target(Ev::Scroll) => "e.currentTarget has scrollTop, scrollLeft, scrollHeight, scrollWidth, clientHeight and clientWidth",
                     _ => "e.target has value and checked",
                 };
                 return self.fail_hint(span, format!(".{name} of an event is not supported yet"), has);

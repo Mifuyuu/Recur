@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 /// Kinds of events. Each has its own fields.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Ev { Mouse, Change, Key, Focus, Form }
+pub enum Ev { Mouse, Change, Key, Focus, Form, Scroll }
 impl Ev {
     pub fn name(self) -> &'static str {
-        match self { Ev::Mouse => "MouseEvent", Ev::Change => "ChangeEvent", Ev::Key => "KeyboardEvent", Ev::Focus => "FocusEvent", Ev::Form => "FormEvent" }
+        match self { Ev::Mouse => "MouseEvent", Ev::Change => "ChangeEvent", Ev::Key => "KeyboardEvent", Ev::Focus => "FocusEvent", Ev::Form => "FormEvent", Ev::Scroll => "UIEvent" }
     }
 }
 
@@ -280,7 +280,7 @@ impl<'a> Compiler<'a> {
                 let name = r.type_name.span().source_text(self.source()).to_string();
                 // The element in ChangeEvent<HTMLInputElement> adds nothing here.
                 if self.type_named(&name).is_none() {
-                    let kinds = [Ev::Mouse, Ev::Change, Ev::Key, Ev::Focus, Ev::Form];
+                    let kinds = [Ev::Mouse, Ev::Change, Ev::Key, Ev::Focus, Ev::Form, Ev::Scroll];
                     if let Some(k) = kinds.into_iter().find(|k| name.trim_start_matches("React.") == k.name()) {
                         return Ok(Ty::Event(k));
                     }

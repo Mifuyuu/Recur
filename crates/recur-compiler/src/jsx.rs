@@ -407,13 +407,17 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &event(Ev::Form))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::Submit, h); }}\n");
                 }
-                "onContextMenu" => {
+                x @ ("onContextMenu" | "onDoubleClick" | "onMouseDown" | "onMouseUp" | "onMouseMove" | "onMouseEnter" | "onMouseLeave") => {
                     let c = self.typed(a, &event(Ev::Mouse))?;
-                    let _ = write!(rest, "{{ let h = {c}; cx.on(On::ContextMenu, h); }}\n");
-                }
-                x @ ("onKeyDown" | "onFocus" | "onBlur") => {
-                    let c = self.typed(a, &event(if x == "onKeyDown" { Ev::Key } else { Ev::Focus }))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::{}, h); }}\n", &x[2..]);
+                }
+                x @ ("onKeyDown" | "onKeyUp" | "onFocus" | "onBlur") => {
+                    let c = self.typed(a, &event(if matches!(x, "onKeyDown" | "onKeyUp") { Ev::Key } else { Ev::Focus }))?;
+                    let _ = write!(rest, "{{ let h = {c}; cx.on(On::{}, h); }}\n", &x[2..]);
+                }
+                "onScroll" => {
+                    let c = self.typed(a, &event(Ev::Scroll))?;
+                    let _ = write!(rest, "{{ let h = {c}; cx.on(On::Scroll, h); }}\n");
                 }
                 "disabled" if field || toggle || range || tag == "button" => {
                     let c = self.typed(a, &Ty::Bool)?;

@@ -109,7 +109,7 @@ impl Range {
 #[derive(Default)]
 pub(crate) struct More {
     /// In the order of `On`.
-    pub handlers: [Option<Handler>; 6],
+    pub handlers: [Option<Handler>; 14],
     pub edit: Option<Box<Edit>>,
     pub range: Option<Range>,
     pub image: Option<Picture>,
@@ -142,7 +142,10 @@ pub(crate) struct More {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum On { Change, KeyDown, Submit, Focus, Blur, ContextMenu }
+pub enum On {
+    Change, KeyDown, KeyUp, Submit, Focus, Blur, ContextMenu,
+    DoubleClick, MouseDown, MouseUp, MouseMove, MouseEnter, MouseLeave, Scroll,
+}
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub(crate) struct Picture {
@@ -243,6 +246,8 @@ pub struct Ui {
     pub(crate) dark: bool,
     /// Nodes with a higher number were made in this render.
     born: u32,
+    /// Nodes whose scroll position changed and still need an `onScroll` event.
+    pub(crate) scrolled: Vec<u32>,
     /// What `recur dev` has to say, at the bottom of the window.
     #[cfg(feature = "live")]
     pub(crate) notice: Vec<String>,
@@ -377,6 +382,7 @@ impl Ui {
             dark: false,
             maximized: false,
             born: 0,
+            scrolled: Vec::new(),
             #[cfg(feature = "live")]
             notice: Vec::new(),
         };
@@ -523,6 +529,7 @@ impl Ui {
         self.edits.retain(|&e| e != id);
         self.lists.retain(|&e| e != id);
         self.touched_boxes.retain(|&e| e != id);
+        self.scrolled.retain(|&e| e != id);
         if !self.moving.is_empty() || !self.alive.is_empty() {
             self.stop_all(id);
         }
@@ -865,12 +872,22 @@ impl Ui {
         }
     }
 
-    pub(crate) fn hover(&mut self, target: u32) {
+    /// Updates `:hover` state and returns `(left, entered)` nodes in browser dispatch order.
+    pub(crate) fn hover_diff(&mut self, target: u32) -> (Vec<u32>, Vec<u32>) {
         if self.hovered == target {
-            return;
+            return (Vec::new(), Vec::new());
         }
         let old = std::mem::replace(&mut self.hovered, target);
-        self.move_state(old, target, HOVER);
+        let (a, b) = (self.chain(old), self.chain(target));
+        let left: Vec<u32> = a.iter().copied().filter(|i| !b.contains(i)).collect();
+        let entered: Vec<u32> = b.iter().rev().copied().filter(|i| !a.contains(i)).collect();
+        for &id in &left {
+            self.set_state(id, HOVER, false);
+        }
+        for &id in &entered {
+            self.set_state(id, HOVER, true);
+        }
+        (left, entered)
     }
     pub(crate) fn press(&mut self, target: u32) {
         let old = std::mem::replace(&mut self.pressed, target);
@@ -883,6 +900,9 @@ impl Ui {
             id = self.node(id).parent;
         }
         v
+    }
+    pub(crate) fn is_disabled(&self, id: u32) -> bool {
+        self.chain(id).iter().any(|&i| self.node(i).state & DISABLED != 0)
     }
     fn move_state(&mut self, old: u32, new: u32, bit: u8) {
         let (a, b) = (self.chain(old), self.chain(new));
@@ -897,14 +917,16 @@ impl Ui {
     /// Runs click handlers from the clicked node outwards. Returns whether the usual effect of the
     /// click should follow.
     pub(crate) fn click(&mut self, target: u32, store: &mut Store) -> bool {
+        self.click_with(target, &Event::default(), store)
+    }
+    pub(crate) fn click_with(&mut self, target: u32, ev: &Event, store: &mut Store) -> bool {
         let chain = self.chain(target);
         if chain.iter().any(|&i| self.node(i).state & DISABLED != 0) {
             return false;
         }
-        let ev = Event::default();
         let handlers: Vec<Handler> = chain.iter().filter_map(|&i| self.node(i).extra.as_ref()?.on_click.clone()).collect();
         for h in handlers {
-            h(store, &ev);
+            h(store, ev);
             if ev.stopped.get() {
                 break;
             }
@@ -920,6 +942,27 @@ impl Ui {
             if ev.stopped.get() {
                 break;
             }
+        }
+    }
+    /// Runs pointer handlers from a node outwards, but none in disabled subtrees. Returns whether nothing stopped what follows by itself, such as moving the focus.
+    pub(crate) fn send_pointer(&mut self, target: u32, kind: On, ev: &Event, store: &mut Store) -> bool {
+        let chain = self.chain(target);
+        if chain.iter().any(|&i| self.node(i).state & DISABLED != 0) {
+            return true;
+        }
+        let handlers: Vec<Handler> = chain.iter().filter_map(|&i| self.more_of(i)?.handlers[kind as usize].clone()).collect();
+        for h in handlers {
+            h(store, ev);
+            if ev.stopped.get() {
+                break;
+            }
+        }
+        !ev.prevented.get()
+    }
+    /// Runs a non-bubbling event handler on a single node (e.g., `mouseenter`, `mouseleave`, `scroll`).
+    pub(crate) fn send_direct(&self, target: u32, kind: On, ev: &Event, store: &mut Store) {
+        if let Some(h) = self.more_of(target).and_then(|m| m.handlers[kind as usize].clone()) {
+            h(store, ev);
         }
     }
 
@@ -1038,6 +1081,9 @@ impl Ui {
             return false;
         }
         self.extra(id).scroll = new;
+        if !self.scrolled.contains(&id) {
+            self.scrolled.push(id);
+        }
         self.needs_paint = true;
         true
     }

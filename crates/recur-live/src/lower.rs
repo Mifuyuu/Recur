@@ -773,7 +773,12 @@ impl Reader<'_> {
             }
             ("on", [k, h]) => {
                 let Expr::Path(k) = k else { return unknown("event", m) };
-                let k = match last(&k.path).as_str() { "Change" => On::Change, "KeyDown" => On::KeyDown, "Submit" => On::Submit, "Focus" => On::Focus, "Blur" => On::Blur, "ContextMenu" => On::ContextMenu, _ => return unknown("event", m) };
+                let k = match last(&k.path).as_str() {
+                    "Change" => On::Change, "KeyDown" => On::KeyDown, "KeyUp" => On::KeyUp, "Submit" => On::Submit, "Focus" => On::Focus, "Blur" => On::Blur, "ContextMenu" => On::ContextMenu,
+                    "DoubleClick" => On::DoubleClick, "MouseDown" => On::MouseDown, "MouseUp" => On::MouseUp, "MouseMove" => On::MouseMove, "MouseEnter" => On::MouseEnter, "MouseLeave" => On::MouseLeave,
+                    "Scroll" => On::Scroll,
+                    _ => return unknown("event", m),
+                };
                 say(Say::On(k), vec![self.expr(h)?])
             }
             ("keyed", [site, k, f]) => {

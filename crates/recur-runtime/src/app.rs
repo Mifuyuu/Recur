@@ -89,6 +89,8 @@ pub struct Session {
     pub(crate) store: Store,
     root: fn(&mut Cx),
     pointer: (f32, f32),
+    /// `onMouseEnter` and `onMouseLeave` have run for this event and changed something.
+    hover_told: bool,
     drag: Option<Drag>,
     pub clipboard: Box<dyn Clipboard>,
     /// Time, place and number of the last click, for double clicks.
@@ -106,6 +108,8 @@ pub struct Session {
     system_dark: bool,
     /// The caret came or went by blinking, which is worth a new frame but nothing else.
     blinked: bool,
+    /// Current keyboard modifiers `(shift, ctrl, alt, meta)` for mouse events.
+    modifiers: (bool, bool, bool, bool),
 }
 
 impl Session {
@@ -116,8 +120,9 @@ impl Session {
     pub fn with_data(app: &App, viewport: (f32, f32), data: Option<std::path::PathBuf>) -> Session {
         let images = Images::new(app.images, app.image_memory);
         let mut s = Session {
-            ui: Ui::new(app.sheet, app.fonts, images, viewport), store: Store::default(), root: app.root, pointer: (-1.0, -1.0), drag: None,
+            ui: Ui::new(app.sheet, app.fonts, images, viewport), store: Store::default(), root: app.root, pointer: (-1.0, -1.0), hover_told: false, drag: None,
             clipboard: Box::new(Pocket::default()), last_click: (-1e9, (0.0, 0.0), 0), caret_since: 0.0, unfinished: false, by_keys: false, swallow: false, pull_at: None, system_dark: false, blinked: false,
+            modifiers: (false, false, false, false),
         };
         s.store.native = Some(Box::new(crate::native::Natives::new(app, data)));
         s.ui.drawings = app.drawings;
@@ -194,13 +199,79 @@ impl Session {
         }
     }
 
+    pub fn set_modifiers(&mut self, shift: bool, ctrl: bool, alt: bool, meta: bool) {
+        self.modifiers = (shift, ctrl, alt, meta);
+    }
+
+    fn mouse_event(&self, button: u8, shift: bool) -> Event {
+        let (s, c, a, m) = self.modifiers;
+        Event {
+            client_x: self.pointer.0.max(0.0) as f64,
+            client_y: self.pointer.1.max(0.0) as f64,
+            button: button as f64,
+            shift: shift || s,
+            ctrl: c,
+            alt: a,
+            meta: m,
+            ..Default::default()
+        }
+    }
+
+    /// Tells the elements that the pointer left or came to. When a handler changes something, that may move
+    /// what is under the pointer; this is looked at again after the next event, not at once, or an element
+    /// that steps aside for the pointer would come and go without end.
+    fn update_hover(&mut self, target: u32) {
+        let (left, entered) = self.ui.hover_diff(target);
+        if left.is_empty() && entered.is_empty() {
+            return;
+        }
+        let ev = self.mouse_event(0, false);
+        for id in left {
+            if !self.ui.is_disabled(id) {
+                self.ui.send_direct(id, On::MouseLeave, &ev, &mut self.store);
+            }
+        }
+        for id in entered {
+            if !self.ui.is_disabled(id) {
+                self.ui.send_direct(id, On::MouseEnter, &ev, &mut self.store);
+            }
+        }
+        self.hover_told = self.store.dirty;
+    }
+
+    fn fire_scroll(&mut self) {
+        let ids = std::mem::take(&mut self.ui.scrolled);
+        for id in ids {
+            let s = self.ui.scroll_of(id);
+            let client = if id == ROOT {
+                self.ui.viewport
+            } else {
+                let r = self.ui.inside_border(id);
+                (r.w, r.h)
+            };
+            let over = self.ui.node(id).overflow;
+            let ev = Event {
+                scroll_left: s[0] as f64,
+                scroll_top: s[1] as f64,
+                client_width: client.0 as f64,
+                client_height: client.1 as f64,
+                scroll_width: (client.0 + over[0]) as f64,
+                scroll_height: (client.1 + over[1]) as f64,
+                ..Default::default()
+            };
+            self.ui.send_direct(id, On::Scroll, &ev, &mut self.store);
+        }
+    }
+
     /// Brings layout up to date and re-checks what is under the pointer.
     fn settle(&mut self) {
         self.settle_once();
+        self.fire_scroll();
         if self.store.dirty {
-            // Effects of rows that came or went changed something.
+            // Effects of rows that came or went, or hover/scroll handlers, changed something.
             self.flush();
         }
+        self.hover_told = false;
     }
     fn settle_once(&mut self) {
         // The text where a selection was started may have gone.
@@ -216,9 +287,9 @@ impl Session {
             self.store.run_effects(gone);
         }
         self.ui.lay_fields();
-        if self.pointer.0 >= 0.0 && self.drag.is_none() {
+        if self.pointer.0 >= 0.0 && self.drag.is_none() && !self.hover_told {
             let h = self.ui.hit(self.pointer.0, self.pointer.1);
-            self.ui.hover(h);
+            self.update_hover(h);
             self.ui.layout();
         }
     }
@@ -543,18 +614,42 @@ impl Session {
                     if at < first.start { e.select(first.end, unit.start) } else { e.select(first.start, unit.end.max(first.end)) }
                     self.show_caret(id);
                 }
+                let h = self.ui.hit(x, y);
+                let ev = self.mouse_event(0, false);
+                self.ui.send_pointer(h, On::MouseMove, &ev, &mut self.store);
+                if self.store.dirty {
+                    self.flush();
+                }
             }
             Some(Drag::Page(a, b)) => {
                 self.stretch(a, b);
                 self.pull_at = self.pull_by().map(|_| self.store.now + 16.0);
+                let h = self.ui.hit(x, y);
+                let ev = self.mouse_event(0, false);
+                self.ui.send_pointer(h, On::MouseMove, &ev, &mut self.store);
+                if self.store.dirty {
+                    self.flush();
+                }
             }
             Some(Drag::Range(id)) => {
                 self.set_range_at(id, x);
+                let h = self.ui.hit(x, y);
+                let ev = self.mouse_event(0, false);
+                self.ui.send_pointer(h, On::MouseMove, &ev, &mut self.store);
+                if self.store.dirty {
+                    self.flush();
+                }
             }
             None => {
                 let h = self.ui.hit(x, y);
-                self.ui.hover(h);
-                self.ui.layout();
+                self.update_hover(h);
+                let ev = self.mouse_event(0, false);
+                self.ui.send_pointer(h, On::MouseMove, &ev, &mut self.store);
+                if self.store.dirty {
+                    self.flush();
+                } else {
+                    self.ui.layout();
+                }
             }
         }
     }
@@ -688,16 +783,16 @@ impl Session {
             }
             self.show_caret(id);
         }
-        self.menu_for(target);
+        let ev = self.mouse_event(2, false);
+        self.menu_for(target, ev);
     }
     /// The menu key, or Shift+F10.
     fn context_key(&mut self) {
         self.by_keys = true;
         let f = self.ui.focused;
-        self.menu_for(if f == NONE { ROOT } else { f });
+        self.menu_for(if f == NONE { ROOT } else { f }, Event::default());
     }
-    fn menu_for(&mut self, target: u32) {
-        let ev = Event::default();
+    fn menu_for(&mut self, target: u32, ev: Event) {
         self.ui.send(target, On::ContextMenu, &ev, &mut self.store);
         let shown = self.store.menu.is_some();
         self.flush();
@@ -772,8 +867,12 @@ impl Session {
     pub fn pointer_left(&mut self) {
         self.pointer = (-1.0, -1.0);
         if self.drag.is_none() {
-            self.ui.hover(NONE);
-            self.ui.layout();
+            self.update_hover(NONE);
+            if self.store.dirty {
+                self.flush();
+            } else {
+                self.ui.layout();
+            }
         }
     }
 
@@ -795,6 +894,35 @@ impl Session {
 
     pub fn pointer_down(&mut self) {
         self.pointer_down_with(false)
+    }
+    pub fn pointer_button_down(&mut self, button: u8) {
+        if button == 0 {
+            return self.pointer_down_with(self.modifiers.0);
+        }
+        let (x, y) = self.pointer;
+        if x < 0.0 || self.ui.menu.is_some() {
+            return;
+        }
+        self.by_keys = false;
+        let target = self.ui.hit(x, y);
+        let ev = self.mouse_event(button, false);
+        self.ui.send_pointer(target, On::MouseDown, &ev, &mut self.store);
+        self.flush();
+        self.ui.layout();
+    }
+    pub fn pointer_button_up(&mut self, button: u8) {
+        if button == 0 {
+            return self.pointer_up();
+        }
+        let (x, y) = self.pointer;
+        if x < 0.0 || self.ui.menu.is_some() {
+            return;
+        }
+        let target = self.ui.hit(x, y);
+        let ev = self.mouse_event(button, false);
+        self.ui.send_pointer(target, On::MouseUp, &ev, &mut self.store);
+        self.flush();
+        self.ui.layout();
     }
     pub fn pointer_down_with(&mut self, shift: bool) {
         let (x, y) = self.pointer;
@@ -821,29 +949,34 @@ impl Session {
         let n = if near && self.store.now - then < 500.0 { n % 3 + 1 } else { 1 };
         self.last_click = (self.store.now, (x, y), n);
 
+        let ev = self.mouse_event(0, shift);
+        let allow = self.ui.send_pointer(target, On::MouseDown, &ev, &mut self.store);
+
         self.ui.press(target);
-        let field = self.ui.nearest(target, |i| self.ui.can_focus(i));
-        let on_label = field.is_none() && self.ui.nearest(target, |i| self.ui.node(i).tag == Tag::Label).is_some();
-        // A click beside every field takes the focus away, except on a label, which will pass it on.
-        if !on_label {
-            self.focus(field.unwrap_or(NONE), false);
-        }
-        if let Some(id) = field.filter(|&i| self.ui.node(i).tag.is_edit()) {
-            let at = self.text_at(id, x, y);
-            let e = self.ui.edit_mut(id).unwrap();
-            e.compose("", None);
-            let first = match n { 2 => e.word_at(at), 3 => e.paragraph_at(at), _ => at..at };
-            if shift && n == 1 { e.select(e.anchor, at) } else { e.select(first.start, first.end) }
-            let first = if shift && n == 1 { e.anchor..e.anchor } else { first };
-            self.drag = Some(Drag::Text(id, first));
-            self.show_caret(id);
-        } else if let Some(id) = field.filter(|&i| self.ui.node(i).tag == Tag::Range) {
-            self.drag = Some(Drag::Range(id));
-            self.set_range_at(id, x);
-        } else if self.ui.may_pick(target) && self.ui.nearest(target, |i| self.ui.node(i).tag == Tag::Button).is_none() {
-            self.start_picking(target, x, y, n, shift);
-        } else if !shift {
-            self.ui.unpick();
+        if allow {
+            let field = self.ui.nearest(target, |i| self.ui.can_focus(i));
+            let on_label = field.is_none() && self.ui.nearest(target, |i| self.ui.node(i).tag == Tag::Label).is_some();
+            // A click beside every field takes the focus away, except on a label, which will pass it on.
+            if !on_label {
+                self.focus(field.unwrap_or(NONE), false);
+            }
+            if let Some(id) = field.filter(|&i| self.ui.node(i).tag.is_edit()) {
+                let at = self.text_at(id, x, y);
+                let e = self.ui.edit_mut(id).unwrap();
+                e.compose("", None);
+                let first = match n { 2 => e.word_at(at), 3 => e.paragraph_at(at), _ => at..at };
+                if shift && n == 1 { e.select(e.anchor, at) } else { e.select(first.start, first.end) }
+                let first = if shift && n == 1 { e.anchor..e.anchor } else { first };
+                self.drag = Some(Drag::Text(id, first));
+                self.show_caret(id);
+            } else if let Some(id) = field.filter(|&i| self.ui.node(i).tag == Tag::Range) {
+                self.drag = Some(Drag::Range(id));
+                self.set_range_at(id, x);
+            } else if self.ui.may_pick(target) && self.ui.nearest(target, |i| self.ui.node(i).tag == Tag::Button).is_none() {
+                self.start_picking(target, x, y, n, shift);
+            } else if !shift {
+                self.ui.unpick();
+            }
         }
         self.flush();
         self.ui.layout();
@@ -889,10 +1022,19 @@ impl Session {
         }
         let pressed = self.ui.pressed;
         self.ui.press(NONE);
-        if pressed != NONE && self.pointer.0 >= 0.0 {
+        if self.pointer.0 >= 0.0 {
             let released = self.ui.hit(self.pointer.0, self.pointer.1);
-            if let Some(a) = self.ui.nearest(pressed, |a| self.ui.nearest(released, |b| a == b).is_some()) {
-                self.click_node(a);
+            let ev = self.mouse_event(0, false);
+            self.ui.send_pointer(released, On::MouseUp, &ev, &mut self.store);
+            if pressed != NONE {
+                if let Some(a) = self.ui.nearest(pressed, |a| self.ui.nearest(released, |b| a == b).is_some()) {
+                    let click_ev = self.mouse_event(0, false);
+                    self.click_node_with(a, &click_ev);
+                    if self.last_click.2 == 2 {
+                        let dbl_ev = self.mouse_event(0, false);
+                        self.ui.send_pointer(a, On::DoubleClick, &dbl_ev, &mut self.store);
+                    }
+                }
             }
         }
         self.flush();
@@ -901,7 +1043,10 @@ impl Session {
 
     /// A click from any source: pointer, keyboard or screen reader.
     fn click_node(&mut self, id: u32) {
-        if !self.ui.click(id, &mut self.store) {
+        self.click_node_with(id, &Event::default());
+    }
+    fn click_node_with(&mut self, id: u32, ev: &Event) {
+        if !self.ui.click_with(id, ev, &mut self.store) {
             return;
         }
         // Then what the element itself does. Handlers may have asked for a render; that comes after.
@@ -1149,9 +1294,27 @@ impl Session {
     }
 
     pub fn key_up(&mut self, key: &str) {
+        self.key_up_press(&Press { key: key.into(), ..Default::default() });
+    }
+    pub fn key_up_press(&mut self, p: &Press) {
+        if self.ui.menu.is_some() {
+            return;
+        }
+        let at = self.ui.focused;
+        let target = if at == NONE { ROOT } else { at };
+        let ev = Event {
+            key: p.key.clone().into(), shift: p.shift, ctrl: p.ctrl, alt: p.alt, meta: p.meta, repeat: false,
+            value: self.ui.edit(target).map_or("".into(), |e| e.text.clone().into()),
+            ..Default::default()
+        };
+        self.ui.send(target, On::KeyUp, &ev, &mut self.store);
+        self.flush();
+        if ev.prevented.get() {
+            return;
+        }
         let at = self.ui.focused;
         // Like in browsers, the space bar clicks when it is let go.
-        if key == " " && at != NONE && self.ui.node(at).state & ACTIVE != 0 && matches!(self.ui.node(at).tag, Tag::Button | Tag::Checkbox | Tag::Radio) {
+        if p.key == " " && at != NONE && self.ui.node(at).state & ACTIVE != 0 && matches!(self.ui.node(at).tag, Tag::Button | Tag::Checkbox | Tag::Radio) {
             self.ui.set_state(at, ACTIVE, false);
             self.click_node(at);
             self.flush();
@@ -1599,7 +1762,7 @@ impl Session {
         }
         self.key_down(&p);
         self.ui.verify();
-        self.key_up(rest);
+        self.key_up_press(&p);
         self.ui.verify();
     }
     /// Types letter by letter.
