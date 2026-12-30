@@ -4,13 +4,13 @@ Not started. In the order they should be done.
 
 ## Plugins and mods
 
-Today there is no plugin system. An app can only use its own files, `recur`, `recur/ui`, and Rust code in `native/mod.rs` with the standard library.
+Today there is no plugin system. An app can only use its own files, `recur`, `recur/ui`, [packages](docs/guide/packages.md) from folders on the same computer, and Rust code in `native/mod.rs` with the standard library.
 
 - [ ] **1. Rust crates in `native/`.** Let an app add crates, so that it can use a database, sound, PDF and so on without Recur having to make each of them.
   - ใช้ library Rust จากข้างนอกใน `native/` ได้
-- [ ] **2. Packages for developers.** Import a set of components, CSS and Rust code from a folder or from GitHub, the way `recur/ui` is imported now.
-  - import ชุดเสริมที่รวม component, CSS และ Rust จากโฟลเดอร์หรือ GitHub
-  - To decide: how versions are fixed, and how an app agrees to the permissions a package asks for.
+- [ ] **2. Packages from GitHub.** Packages from a folder work: components, CSS and Rust code, with permissions that the app has to list too. Getting them from GitHub is still missing.
+  - import แพ็กเกจจากโฟลเดอร์ได้แล้ว ยังเหลือจาก GitHub
+  - To decide: how versions are fixed.
 - [ ] **3. Mods for the people who use an app.** Load code into a finished program. Last, because that code must not be able to harm the computer, and it makes every app that allows it larger.
   - ให้ผู้ใช้เพิ่ม mod เข้าไปในแอปที่ build เสร็จแล้ว
   - Until then, an app can read JSON files that people edit themselves: texts, levels, lists.
