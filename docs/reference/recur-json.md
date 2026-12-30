@@ -8,6 +8,7 @@
 | `imageMemory` | The memory limit for images, in MB. The default is 24 |
 | `id` | The app's permanent name, used as the name of its data folder. If you change it, the app no longer sees its old data |
 | `permissions` | What the app may do (`files:read`, `files:write`, `dialog:open`, `dialog:save`, `clipboard:read`, `clipboard:write`, `open:https://...`, `network:https://...`, `command:...`). Anything not listed is refused |
+| `packages` | Local packages: `{ "ui-kit": "./packages/ui-kit" }` or `{ "name": { "path": "...", "version": "1.0.0" } }`. See [Packages](../guide/packages.md) |
 | `update` | The address and key for self-updating. See [self-updating](../UPDATE.md) |
 | `fileLimit` | The size limit for one file, in MB. The default is 4 and the most is 64 |
 | `networkLimit` | The size limit for one answer from the network, in MB. The default is 4 and the most is 64 |

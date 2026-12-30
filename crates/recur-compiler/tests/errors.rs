@@ -785,3 +785,45 @@ fn clipboard_and_open_url_errors() {
     }
 }
 
+
+/// An app folder with extra files, written as (path, text).
+fn run_files(json: &str, app: &str, files: &[(&str, &str)]) -> Report {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir: PathBuf = std::env::temp_dir().join(format!("recur-pkg-errors-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("recur.json"), json).unwrap();
+    std::fs::write(dir.join("src/App.tsx"), app).unwrap();
+    for (p, t) in files {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, t).unwrap();
+    }
+    let diags = match compile(&dir) {
+        Ok(o) => o.warnings,
+        Err(f) => f.diags,
+    };
+    let errors: Vec<String> = diags.into_iter().filter(|d| d.level == Level::Error).map(|d| format!("{} {}", d.message, d.hint.clone().unwrap_or_default())).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    Report { errors: errors.into_iter().map(|m: String| (0, m)).collect(), warnings: vec![] }
+}
+
+#[test]
+fn package_errors() {
+    let app = "import { A } from \"kit\";\nexport default function App() {\n  return <A />;\n}\n";
+    let ok_index = ("pk/kit/src/index.tsx", "export function A() { return <p>a</p>; }\n");
+    let cases: Vec<(&str, Vec<(&str, &str)>, &str)> = vec![
+        (r#"{"packages":{"Bad Name":"./pk/kit"}}"#, vec![ok_index], "cannot be used"),
+        (r#"{"packages":{"kit":"./pk/nowhere"}}"#, vec![ok_index], "Cannot find the folder"),
+        (r#"{"packages":{"kit":{"path":"./pk/kit","version":"2.0.0"}}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"version":"1.0.0"}"#)], "requires"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"permissions":["clipboard:read"]}"#)], "needs the permission"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"bogus":1}"#)], "bogus"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"entry":"../x.tsx"}"#)], "Cannot find the entry"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/readme.txt", "x")], "no entry file"),
+        (r#"{"packages":{"kit":{"version":"1.0.0"}}}"#, vec![ok_index], "needs a path"),
+        (r#"{}"#, vec![], "packages"),
+    ];
+    for (json, files, words) in cases {
+        let r = run_files(json, app, &files);
+        assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json} wanted {words:?}, got {:#?}", r.errors);
+    }
+}

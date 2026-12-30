@@ -217,7 +217,7 @@ impl Builder {
         self.functions = functions;
 
         let c = &output.config;
-        let settings = format!("{:?}", (&c.title, c.width, c.height, c.image_memory, &c.id, &c.permissions, c.file_limit, c.network_limit, &c.update, &c.version));
+        let settings = format!("{:?}", (&c.title, c.width, c.height, c.image_memory, &c.id, &c.permissions, c.file_limit, c.network_limit, &c.update, &c.version, &c.packages));
         let permissions: Vec<&'static str> = c.permissions.iter().map(|p| intern(p)).collect();
         let list = |v: &[String]| -> &'static [&'static str] { Vec::leak(v.iter().map(|s| intern(s)).collect()) };
         // The id is the real one: that is what updates are made for.

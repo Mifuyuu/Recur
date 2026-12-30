@@ -1,0 +1,6 @@
+{
+  "name": "@demo/greeter",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "permissions": ["command:greeter.hello"]
+}

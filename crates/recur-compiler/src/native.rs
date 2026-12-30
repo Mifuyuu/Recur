@@ -16,6 +16,8 @@ struct Command {
     input: Ty,
     output: Ty,
     event: Ty,
+    /// `None` for the app's own `native/mod.rs`, `Some(idx)` for a local package's `native/mod.rs`.
+    source: Option<usize>,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub struct Native {
     config: PathBuf,
     /// `native/mod.rs` of the app.
     code: PathBuf,
+    /// `(package_name, optional native/mod.rs)` for each configured local package.
+    pkg_codes: Vec<(String, Option<PathBuf>)>,
     commands: Vec<Command>,
     /// The caller wants a `Task`, not something to wait for.
     keep: bool,
@@ -55,13 +59,27 @@ impl Native {
         self.version = c.version.clone();
         self.config = dir.join("recur.json");
         self.code = dir.join("native").join("mod.rs");
+        self.pkg_codes = c.packages.iter().map(|p| (p.name.clone(), p.native.clone())).collect();
     }
     pub fn has_commands(&self) -> bool {
         !self.commands.is_empty()
     }
-    /// The app's own Rust file, if its commands need one.
-    pub fn file(&self) -> Option<PathBuf> {
-        self.has_commands().then(|| self.code.clone())
+    /// Every `native/mod.rs` file (app and packages) used by commands.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if self.commands.iter().any(|c| c.source.is_none()) {
+            out.push(self.code.clone());
+        }
+        for c in &self.commands {
+            if let Some(pkg) = c.source {
+                if let Some(p) = self.pkg_codes.get(pkg).and_then(|(_, p)| p.as_ref()) {
+                    if !out.contains(p) {
+                        out.push(p.clone());
+                    }
+                }
+            }
+        }
+        out
     }
 }
 
@@ -847,19 +865,27 @@ impl<'a> Compiler<'a> {
         }
         self.need(&format!("command:{name}"), &format!("The command {name}"), n.span);
         // Say what the Rust side has to look like, before Rust itself does.
+        let source = self.current_package();
         let f = rust_name(&name);
-        let code = std::fs::read_to_string(&self.native.code).unwrap_or_default();
+        let (code_path, where_desc) = match source {
+            None => (Some(self.native.code.clone()), "native/mod.rs of the app".to_string()),
+            Some(idx) => {
+                let (pkg_name, pkg_path) = &self.native.pkg_codes[idx];
+                (pkg_path.clone(), format!("native/mod.rs of package {pkg_name:?}"))
+            }
+        };
+        let code = code_path.as_deref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         if !code.contains(&format!("pub fn {f}(")) {
             let p = type_name(&name);
             return self.fail_hint(
                 n.span,
-                format!("There is no pub fn {f} in native/mod.rs of the app"),
+                format!("There is no pub fn {f} in {where_desc}"),
                 format!("Add this to the file:\n    use super::commands::*;\n    pub fn {f}(input: {p}Input, job: &Job<{p}Event>) -> Result<{p}Output, Failure> {{ ... }}"),
             );
         }
         let event = if t.len() == 3 { t.pop().unwrap() } else { Ty::Void };
         let output = t.pop().unwrap();
-        self.native.commands.push(Command { name, input: t.pop().unwrap(), output, event });
+        self.native.commands.push(Command { name, input: t.pop().unwrap(), output, event, source });
         Ok(Sig::Command(self.native.commands.len() - 1))
     }
 
@@ -878,7 +904,7 @@ impl<'a> Compiler<'a> {
             return self.fail_hint(cmd.span(), "The first value of startTask must be a command declared with command", usage);
         };
         let x = &self.native.commands[n];
-        let (name, ti, to, te) = (x.name.clone(), x.input.clone(), x.output.clone(), x.event.clone());
+        let (name, ti, to, te, source) = (x.name.clone(), x.input.clone(), x.output.clone(), x.event.clone(), x.source);
         let input = self.expr_as(input, &ti)?;
         let one = |t: &Ty| if *t == Ty::Void { Vec::new() } else { vec![t.clone()] };
         let error = self.error_type();
@@ -900,10 +926,14 @@ impl<'a> Compiler<'a> {
         };
         let (st, fail) = (self.frame.st, self.fail_code("fail"));
         let run = rust_name(&name);
+        let mod_name = match source {
+            None => "app_native".to_string(),
+            Some(idx) => format!("pkg_native_{idx}"),
+        };
         Ok((
             format!(
                 "{{ let v: {rti} = {input}; let i: {ni} = {given}; let event = {event}; let done = {}; let fail = {}; \
-                 {st}.start_task::<{ni}, {ne}, {no}, {rte}, {rto}>({name:?}, i, app_native::{run}, \
+                 {st}.start_task::<{ni}, {ne}, {no}, {rte}, {rto}>({name:?}, i, {mod_name}::{run}, \
                  |v: {ne}| {{ let v: {rte} = {seen}; unsafe {{ recur_runtime::native::fresh(v) }} }}, |v: {no}| {{ let v: {rto} = {made}; unsafe {{ recur_runtime::native::fresh(v) }} }}, \
                  event, done.map(|f| Box::new(move |st: &mut Store, v: {rto}| {}) as native::Done<{rto}>), {fail}) }}",
                 typed(&f[0], &done_t), typed_fail(self, &f[1]), pass(&to)
@@ -992,7 +1022,6 @@ impl<'a> Compiler<'a> {
         if self.native.commands.is_empty() {
             return Ok(out);
         }
-        let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "There is no native/mod.rs in the app") };
         let mut types = String::new();
         for &i in &self.native.plain {
             let (o, n) = (&self.objects[i], self.plain_name(i));
@@ -1013,7 +1042,24 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        out += &format!("/// Types of the app's native commands, from their declarations in TypeScript.\npub mod commands {{\n    pub use recur_runtime::native::{{Failure, Job, Plain}};\n{types}}}\n#[path = {:?}]\nmod app_native;\n", code.display().to_string());
+        out += &format!("/// Types of the app's native commands, from their declarations in TypeScript.\npub mod commands {{\n    pub use recur_runtime::native::{{Failure, Job, Plain}};\n{types}}}\n");
+        if self.native.commands.iter().any(|c| c.source.is_none()) {
+            let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "There is no native/mod.rs in the app") };
+            out += &format!("#[path = {:?}]\nmod app_native;\n", code.display().to_string());
+        }
+        let mut emitted_pkgs: Vec<usize> = Vec::new();
+        for c in &self.native.commands {
+            if let Some(idx) = c.source {
+                if !emitted_pkgs.contains(&idx) {
+                    emitted_pkgs.push(idx);
+                    let (pkg_name, pkg_path) = &self.native.pkg_codes[idx];
+                    let Some(code) = pkg_path.as_deref().and_then(crate::full_path) else {
+                        return self.fail(at, format!("There is no native/mod.rs in package {pkg_name:?}"));
+                    };
+                    out += &format!("#[path = {:?}]\nmod pkg_native_{idx};\n", code.display().to_string());
+                }
+            }
+        }
         Ok(out)
     }
 }

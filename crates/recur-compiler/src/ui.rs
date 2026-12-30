@@ -125,6 +125,8 @@ struct Module<'a> {
     /// Local names for `useState`, `loadData` and everything else that comes from "recur".
     hooks: BTreeMap<String, &'static str>,
     loading: bool,
+    /// Index into `Compiler::packages` if this module belongs to a local package.
+    package: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -202,6 +204,7 @@ pub struct Compiler<'a> {
     /// Most memory pictures may use, in bytes, and the folder of the app.
     pub image_memory: usize,
     pub root: PathBuf,
+    pub packages: Vec<crate::packages::Package>,
     pub native: crate::native::Native,
     /// Values that `?.` has looked at, by where they are written.
     pub given: Vec<(Span, String)>,
@@ -224,12 +227,16 @@ impl<'a> Compiler<'a> {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
-            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
+            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
     }
 
     pub fn files(&self) -> Vec<PathBuf> {
         self.modules.iter().map(|m| m.path.clone()).chain(self.css_files.iter().cloned()).chain(self.css.fonts.iter().map(|f| f.path.clone())).chain(self.pictures.iter().map(|p| p.path.clone())).chain(self.drawn.iter().map(|p| p.path.clone())).filter(|p| p.is_absolute()).collect()
+    }
+
+    pub(crate) fn current_package(&self) -> Option<usize> {
+        self.modules.get(self.module).and_then(|m| m.package)
     }
 
     // ---- messages ----
@@ -304,17 +311,25 @@ impl<'a> Compiler<'a> {
     }
 
     fn load(&mut self, path: &Path) -> Option<usize> {
+        self.load_in_package(path, None)
+    }
+
+    fn load_in_package(&mut self, path: &Path, package: Option<usize>) -> Option<usize> {
         let path = crate::full_path(path)?;
         if let Some(i) = self.modules.iter().position(|m| m.path == path) {
             return Some(i);
         }
         let text = std::fs::read_to_string(&path).ok()?;
-        Some(self.read(path, &text))
+        Some(self.read_in_package(path, &text, package))
     }
 
     fn read(&mut self, path: PathBuf, text: &str) -> usize {
+        self.read_in_package(path, text, None)
+    }
+
+    fn read_in_package(&mut self, path: PathBuf, text: &str, package: Option<usize>) -> usize {
         let source: &'a str = self.arena.alloc_str(text.trim_start_matches('\u{feff}'));
-        self.modules.push(Module { path: path.clone(), source, loading: true, ..Default::default() });
+        self.modules.push(Module { path: path.clone(), source, loading: true, package, ..Default::default() });
         let me = self.modules.len() - 1;
         self.module = me;
         let parsed = Parser::new(self.arena, source, SourceType::tsx()).parse();
@@ -330,6 +345,19 @@ impl<'a> Compiler<'a> {
         }
         self.modules[me].loading = false;
         me
+    }
+
+    fn load_css(&mut self, p: PathBuf, first: bool) -> bool {
+        let Ok(text) = std::fs::read_to_string(&p) else { return false };
+        if !self.css_files.contains(&p) {
+            self.css_files.push(p.clone());
+        }
+        if first {
+            self.css.add_first(&p, &text);
+        } else {
+            self.css.add_file(&p, &text);
+        }
+        true
     }
 
     fn top_level(&mut self, me: usize, s: &'a Statement<'a>, path: &Path) {
@@ -438,22 +466,63 @@ impl<'a> Compiler<'a> {
             return self.take(me, from, other, specs);
         }
         if !from.starts_with('.') {
-            let hint = if from == "react" || from.starts_with("react/") { "Change \"react\" to \"recur\"" } else { "Recur does not run JavaScript, so packages from npm cannot be used" };
+            if let Some(res) = crate::packages::resolve(&self.packages, from) {
+                match res {
+                    Ok(crate::packages::PackageTarget::Entry { pkg, file, css }) => {
+                        if let Some(css_path) = css {
+                            self.load_css(css_path, true);
+                        }
+                        let Some(other) = self.load_in_package(&file, Some(pkg)) else {
+                            return self.report(i.source.span, format!("Cannot read package {from}"), None);
+                        };
+                        self.module = me;
+                        if self.modules[other].loading {
+                            return self.report(i.source.span, "These two files import each other in a circle", Some("Move what they share into a third file".into()));
+                        }
+                        return self.take(me, from, other, specs);
+                    }
+                    Ok(crate::packages::PackageTarget::Module { pkg, file }) => {
+                        let Some(other) = self.load_in_package(&file, Some(pkg)) else {
+                            return self.report(i.source.span, format!("Cannot read the file {from}"), None);
+                        };
+                        self.module = me;
+                        if self.modules[other].loading {
+                            return self.report(i.source.span, "These two files import each other in a circle", Some("Move what they share into a third file".into()));
+                        }
+                        return self.take(me, from, other, specs);
+                    }
+                    Ok(crate::packages::PackageTarget::Css { file }) => {
+                        if !specs.is_empty() {
+                            return self.report(i.span, "CSS modules are not supported yet", Some(format!("Write just import \"{from}\" and use the name of the class in className")));
+                        }
+                        if !self.load_css(file, true) {
+                            self.report(i.source.span, format!("Cannot read the file {from}"), None);
+                        }
+                        return;
+                    }
+                    Ok(crate::packages::PackageTarget::Image { file }) => {
+                        return self.picture(me, i, from, &file, specs);
+                    }
+                    Ok(crate::packages::PackageTarget::Svg { file }) => {
+                        return self.svg_file(me, i, from, &file, specs);
+                    }
+                    Err(msg) => {
+                        return self.report(i.source.span, msg, None);
+                    }
+                }
+            }
+            let hint = if from == "react" || from.starts_with("react/") { "Change \"react\" to \"recur\"" } else { "Recur does not run JavaScript, so packages from npm cannot be used. For a local Recur package, add it under \"packages\" in recur.json" };
             return self.report(i.source.span, format!("{from} cannot be used"), Some(hint.into()));
         }
+        let me_pkg = self.modules[me].package;
         let base = path.parent().unwrap().join(from);
         if from.ends_with(".css") {
             if !specs.is_empty() {
                 return self.report(i.span, "CSS modules are not supported yet", Some(format!("Write just import \"{from}\" and use the name of the class in className")));
             }
-            match (crate::full_path(&base), std::fs::read_to_string(&base)) {
-                (Some(p), Ok(text)) => {
-                    self.css.add_file(&p, &text);
-                    if !self.css_files.contains(&p) {
-                        self.css_files.push(p);
-                    }
-                }
-                _ => self.report(i.source.span, format!("Cannot find the file {from}"), None),
+            let found = crate::full_path(&base).is_some_and(|p| self.load_css(p, me_pkg.is_some()));
+            if !found {
+                self.report(i.source.span, format!("Cannot find the file {from}"), None);
             }
             return;
         }
@@ -474,7 +543,7 @@ impl<'a> Compiler<'a> {
         if !matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "ts")) {
             return self.report(i.source.span, format!("This kind of file cannot be imported yet: {from}"), Some("Available: .tsx, .ts, .css, .png, .jpg and .svg".into()));
         }
-        let Some(other) = self.load(file) else { return self.report(i.source.span, format!("Cannot read the file {from}"), None) };
+        let Some(other) = self.load_in_package(file, me_pkg) else { return self.report(i.source.span, format!("Cannot read the file {from}"), None) };
         self.module = me;
         if self.modules[other].loading {
             return self.report(i.source.span, "These two files import each other in a circle", Some("Move what they share into a third file".into()));

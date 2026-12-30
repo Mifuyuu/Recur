@@ -9,6 +9,7 @@ mod flow;
 mod jsx;
 mod later;
 mod native;
+pub mod packages;
 pub mod svg;
 mod types;
 mod ui;
@@ -41,6 +42,8 @@ pub struct Config {
     pub update: Option<Update>,
     /// The app draws its own title bar.
     pub own_bar: bool,
+    /// Local packages declared under `"packages"` in `recur.json`.
+    pub packages: Vec<packages::Package>,
 }
 
 /// Where newer versions of the app are, and who may have made them.
@@ -104,7 +107,8 @@ fn config(dir: &Path) -> Result<Config, Failure> {
     let text = std::fs::read_to_string(&path).map_err(|_| Failure::one(&path, "There is no recur.json in the app folder", Some("Create a new app with recur new my-app".into())))?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| Failure::one(&path, format!("Cannot read recur.json: {e}"), None))?;
     let Some(map) = v.as_object() else { return Err(Failure::one(&path, "recur.json must be { ... }", None)) };
-    let mut c = Config { title: "Recur".into(), width: 800.0, height: 600.0, entry: dir.join("src/App.tsx"), image_memory: 24.0, screen_reader: true, id: String::new(), permissions: Vec::new(), file_limit: 4.0, network_limit: 4.0, version: String::new(), publisher: String::new(), icon: None, update: None, own_bar: false };
+    let mut c = Config { title: "Recur".into(), width: 800.0, height: 600.0, entry: dir.join("src/App.tsx"), image_memory: 24.0, screen_reader: true, id: String::new(), permissions: Vec::new(), file_limit: 4.0, network_limit: 4.0, version: String::new(), publisher: String::new(), icon: None, update: None, own_bar: false, packages: Vec::new() };
+    let mut raw_packages: Option<&serde_json::Value> = None;
     for (k, v) in map {
         match (k.as_str(), v.as_str(), v.as_f64()) {
             ("title", Some(s), _) => c.title = s.into(),
@@ -144,10 +148,14 @@ fn config(dir: &Path) -> Result<Config, Failure> {
                     }
                 }
             }
+            ("packages", ..) => raw_packages = Some(v),
             ("update", ..) if v.is_object() => c.update = Some(update(&path, v)?),
             ("update" | "title" | "entry" | "width" | "height" | "imageMemory" | "screenReader" | "fileLimit" | "networkLimit" | "permissions" | "publisher" | "icon", ..) => return Err(Failure::one(&path, format!("The value of {k} in recur.json is not valid"), None)),
-            _ => return Err(Failure::one(&path, format!("Unknown setting {k} in recur.json"), Some("Available: title, width, height, entry, imageMemory, screenReader, id, permissions, fileLimit, networkLimit, version, publisher, icon, titleBar and update".into()))),
+            _ => return Err(Failure::one(&path, format!("Unknown setting {k} in recur.json"), Some("Available: title, width, height, entry, imageMemory, screenReader, id, permissions, packages, fileLimit, networkLimit, version, publisher, icon, titleBar and update".into()))),
         }
+    }
+    if let Some(raw) = raw_packages {
+        c.packages = packages::load_packages(dir, &path, raw, &c.permissions)?;
     }
     if c.update.is_some() && (c.id.is_empty() || c.version.is_empty()) {
         return Err(Failure::one(&path, "An app that updates itself needs id and version in recur.json", Some("Such as \"id\": \"com.example.notes\", \"version\": \"1.0.0\"".into())));
@@ -205,6 +213,7 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
     let mut c = ui::Compiler::new(&arena);
     c.image_memory = (config.image_memory * 1048576.0) as usize;
     c.root = full_path(config.entry.parent().unwrap_or(dir)).unwrap_or(dir.to_path_buf());
+    c.packages = config.packages.clone();
     c.native.set(dir, &config);
     let body = c.app(&config.entry);
     if config.own_bar && body.is_ok() {
@@ -216,7 +225,12 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
         }
     }
     let mut files = c.files();
-    files.extend(c.native.file());
+    files.extend(c.native.files());
+    for pkg in &config.packages {
+        if let Some(m) = &pkg.manifest {
+            files.push(m.clone());
+        }
+    }
     let mut diags = std::mem::take(&mut c.css.diags);
     diags.append(&mut c.diags);
     // The same mistake can be reached twice when a function is used from two places.

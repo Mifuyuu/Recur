@@ -1,0 +1,13 @@
+{
+  "title": "Packages",
+  "width": 500,
+  "height": 400,
+  "permissions": ["command:greeter.hello"],
+  "packages": {
+    "ui-kit": "./packages/ui-kit",
+    "@demo/greeter": {
+      "path": "./packages/greeter",
+      "version": "1.0.0"
+    }
+  }
+}

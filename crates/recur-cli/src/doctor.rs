@@ -166,6 +166,12 @@ fn check_app(dir: &Path, explicit_dir: bool, problems: &mut usize) {
             } else {
                 warn(format!("Missing {} in recur.json (only needed for recur installer / recur update)", missing.join(" and ")));
             }
+            if !out.config.packages.is_empty() {
+                let names: Vec<String> = out.config.packages.iter().map(|p| {
+                    if p.version.is_empty() { p.name.clone() } else { format!("{}@{}", p.name, p.version) }
+                }).collect();
+                ok(format!("Packages: {}", names.join(", ")));
+            }
             let dts = dir.join("recur.d.ts");
             if let Ok(existing) = std::fs::read_to_string(&dts) {
                 if existing != include_str!("new/recur.d.ts") {

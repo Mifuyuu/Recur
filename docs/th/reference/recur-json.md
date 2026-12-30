@@ -8,6 +8,7 @@
 | `imageMemory` | เพดานแรมของรูป หน่วย MB ค่าเริ่มต้น 24 |
 | `id` | ชื่อของแอปที่ไม่เปลี่ยน ใช้เป็นชื่อโฟลเดอร์เก็บข้อมูล ถ้าเปลี่ยน แอปจะไม่เห็นข้อมูลเดิม |
 | `permissions` | สิ่งที่แอปทำได้ (`files:read`, `files:write`, `dialog:open`, `dialog:save`, `clipboard:read`, `clipboard:write`, `open:https://...`, `network:https://...`, `command:...`) ไม่เขียนคือทำไม่ได้ |
+| `packages` | แพ็กเกจในเครื่อง: `{ "ui-kit": "./packages/ui-kit" }` หรือ `{ "ชื่อ": { "path": "...", "version": "1.0.0" } }` ดู [แพ็กเกจ](../guide/packages.md) |
 | `update` | ที่อยู่และกุญแจสำหรับอัปเดตตัวเอง ดู [UPDATE.md](../UPDATE.md) |
 | `fileLimit` | เพดานของไฟล์หนึ่งไฟล์ หน่วย MB ค่าเริ่มต้น 4 สูงสุด 64 |
 | `networkLimit` | เพดานของคำตอบจากเน็ตหนึ่งครั้ง หน่วย MB ค่าเริ่มต้น 4 สูงสุด 64 |
