@@ -829,7 +829,7 @@ WebView ที่เทียบคือ WebKitGTK วิธีวัดแล�
 - ภาษาที่เขียนจากขวาไปซ้าย
 - `conic-gradient`, หมุนกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `filter`, `subgrid`, `@container`
 - ไล่สี ข้อความ และรูปทรงที่เปลี่ยนตาม state ใน `<svg>`
-- `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการ, ชนิดผสม และ `useMemo`
+- `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการ และชนิดผสม
 - `.then()`, `Promise.race`, `await` ใน `? :` กับ `&&` และการส่ง `ref` ให้คอมโพเนนต์
 - เปลี่ยนตัวแปร CSS ในที่อื่นนอกจาก `:root` และ `prefers-contrast`
 - หลายหน้าต่าง หน้าต่างโปร่งแสง และเงาของหน้าต่างบน Linux เมื่อแอปวาดแถบเอง

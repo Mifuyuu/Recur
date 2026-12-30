@@ -691,7 +691,13 @@ impl Walk<'_> {
                 }
                 continue;
             }
-            let r = Rect { x: x + f.rect.x, y: y + f.rect.y, ..f.rect };
+            let mut r = Rect { x: x + f.rect.x, y: y + f.rect.y, ..f.rect };
+            let filled = self.ui.node(f.node).tag == Tag::Text || self.ui.outer(f.node) == Outer::Piece;
+            let cut = if filled { self.cut_part(id, i) } else { None };
+            if cut.as_ref().is_some_and(|c| c.0 < i) {
+                continue;
+            }
+            let cut = cut.filter(|c| c.0 == i).map(|c| (x + c.1, c.2));
             if self.ui.node(f.node).tag == Tag::Text {
                 let st = self.ui.style_of(f.node);
                 if !st.visible {
@@ -707,13 +713,27 @@ impl Walk<'_> {
                 let shaped = self.ui.fonts.shape(&shown, &ts);
                 let asc = self.ui.fonts.letter_box(&ts).0;
                 let base = self.px(r.y + asc);
-                self.mark(f.node, &shaped, 0, (f.a, f.b), r.x, r.y, r.h, clip);
-                self.glyphs(&shaped.glyphs[f.a as usize..f.b as usize], r.x, base, &ts, clip);
+                let mut to = f.b;
+                if let Some((limit, dots)) = cut {
+                    (to, r.w) = fitting(&shaped, f.a, f.b, limit - r.x);
+                    let block = self.ui.node(id & !RUN).parent;
+                    let ts = self.ui.style_of(block).text;
+                    self.glyphs(&dots.glyphs, (r.x + r.w).min(limit), base, &ts, clip);
+                }
+                self.mark(f.node, &shaped, 0, (f.a, to), r.x, r.y, r.h, clip);
+                self.glyphs(&shaped.glyphs[f.a as usize..to as usize], r.x, base, &ts, clip);
                 // Spaces at the end of the run's last line are not underlined; the ones between words are.
                 self.decorate(&ts, r.x, r.w, r.y + asc, clip);
                 continue;
             }
             if self.ui.outer(f.node) == Outer::Piece {
+                // The first thing on a line is shown even if it does not fit.
+                if let Some((limit, dots)) = cut.filter(|_| f.rect.x > 0.01) {
+                    let ts = self.ui.style_of(self.ui.node(id & !RUN).parent).text;
+                    let base = self.px(r.y + r.h);
+                    self.glyphs(&dots.glyphs, r.x.min(limit), base, &ts, clip);
+                    continue;
+                }
                 if !self.ui.is_layer(f.node) {
                     let own = self.ui.node(f.node).rect;
                     self.node(f.node, r.x - own.x, r.y - own.y, clip);
@@ -1013,6 +1033,36 @@ impl Walk<'_> {
         self.ui.more(id).edit = Some(e);
     }
 
+    /// `text-overflow: ellipsis`: where lines in this box have to end, from its left edge.
+    fn dots_at(&self, block: u32) -> Option<f32> {
+        if block == NONE {
+            return None;
+        }
+        let st = self.ui.style_of(block);
+        let r = self.ui.field_inside(block);
+        (st.ellipsis && st.clip[0] && !st.text.white_space.wraps() && r.w > 0.0).then_some(r.x + r.w)
+    }
+
+    /// The same for one part of a line made of several: which part is cut, and the space up to the dots.
+    fn cut_part(&mut self, id: u32, i: usize) -> Option<(usize, f32, Rc<crate::text::Shaped>)> {
+        let block = self.ui.node(id & !RUN).parent;
+        let end = self.dots_at(block)?;
+        let ts = self.ui.style_of(block).text;
+        let dots = self.ui.fonts.shape("…", &ts);
+        let run = self.ui.run(id)?;
+        let (end, all) = (end - run.rect.x, &run.frags);
+        // Parts go from left to right, so one further left starts another line.
+        let from = (1..=i).rev().find(|&j| all[j].rect.x < all[j - 1].rect.x).unwrap_or(0);
+        let to = (i + 1..all.len()).find(|&j| all[j].rect.x < all[j - 1].rect.x).unwrap_or(all.len());
+        let right = |f: &crate::inline::Frag| f.rect.x + f.rect.w;
+        let filled = |j: &usize| self.ui.node(all[*j].node).tag == Tag::Text || self.ui.outer(all[*j].node) == Outer::Piece;
+        if !(from..to).filter(filled).any(|j| right(&all[j]) > end + 0.01) {
+            return None;
+        }
+        let limit = (end - dots.width).max(0.0);
+        (from..to).filter(filled).find(|&j| right(&all[j]) > limit + 0.01).map(|j| (j, limit, dots))
+    }
+
     fn text(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, clip: &Clip) {
         if !self.ui.style_of(id).visible {
             return;
@@ -1031,73 +1081,50 @@ impl Walk<'_> {
         let shown = crate::text::display_text(&text, &ts);
         let lead = if ts.white_space.preserves_spaces() { 0 } else { text.len() - text.trim_start_matches(' ').len() };
         let (ascent, height) = self.ui.fonts.line_metrics(&ts);
-        let parent = self.ui.node(id).parent;
-        let ellipsis = parent != NONE && {
-            let ps = self.ui.style_of(parent);
-            ps.ellipsis && ps.clip[0] && !ts.white_space.wraps()
-        };
-        let avail_w = if ellipsis { w.min(self.ui.field_inside(parent).w) } else { w };
-        let nowrap = !ts.white_space.wraps();
-        let draw_paragraph = |this: &mut Self, part: &str, byte_off: usize, row: &mut usize| {
-            let shaped = this.ui.fonts.shape(part, &ts);
-            let lines = shaped.lines(w, nowrap, ts.cut);
-            if lines.is_empty() {
-                *row += 1;
-                return;
+        let room = self.dots_at(self.ui.node(id).parent).map(|e| e - self.ui.node(id).rect.x);
+        let shaped = self.ui.fonts.shape(&shown, &ts);
+        for (i, l) in shaped.lines(w, !ts.white_space.wraps(), ts.cut).into_iter().enumerate() {
+            let row = y + height * i as f32;
+            let base = self.px(row + ascent);
+            if base + self.px(m) < clip.rect[1] || base - self.px(2.0 * m) > clip.rect[3] {
+                continue;
             }
-            for l in lines {
-                let row_y = y + height * *row as f32;
-                *row += 1;
-                let base = this.px(row_y + ascent);
-                if base + this.px(m) < clip.rect[1] || base - this.px(2.0 * m) > clip.rect[3] {
-                    continue;
-                }
-                if ellipsis && l.width > avail_w + 0.01 && avail_w > 0.0 {
-                    let dots = this.ui.fonts.shape("…", &ts);
-                    let limit = (avail_w - dots.width).max(0.0);
-                    let mut kept = l.start as usize;
-                    let mut used = 0.0f32;
-                    while kept < l.end as usize {
-                        let adv = shaped.glyphs[kept].advance;
-                        if adv > 0.0 && used + adv > limit + 0.01 {
-                            break;
-                        }
-                        used += adv;
-                        kept += 1;
-                    }
-                    let drawn_w = used + dots.width;
-                    let left = x + match ts.align {
-                        TextAlign::Left => 0.0,
-                        TextAlign::Center => ((avail_w - drawn_w) / 2.0).max(0.0),
-                        TextAlign::Right => (avail_w - drawn_w).max(0.0),
-                    };
-                    this.mark(id, &shaped, byte_off, (l.start, kept as u32), left, row_y, height, clip);
-                    this.glyphs(&shaped.glyphs[l.start as usize..kept], left, base, &ts, clip);
-                    this.glyphs(&dots.glyphs, left + used, base, &ts, clip);
-                    this.decorate(&ts, left, drawn_w, row_y + ascent, clip);
-                } else {
-                    let left = x + match ts.align {
-                        TextAlign::Left => 0.0,
-                        TextAlign::Center => ((w - l.width) / 2.0).max(0.0),
-                        TextAlign::Right => (w - l.width).max(0.0),
-                    };
-                    this.mark(id, &shaped, byte_off, (l.start, l.end), left, row_y, height, clip);
-                    this.glyphs(&shaped.glyphs[l.start as usize..l.end as usize], left, base, &ts, clip);
-                    this.decorate(&ts, left, l.width, row_y + ascent, clip);
-                }
+            let (mut end, mut width, mut wide) = (l.end, l.width, w);
+            let mut dots = None;
+            if let Some(room) = room.filter(|r| l.width > r + 0.01) {
+                let d = self.ui.fonts.shape("…", &ts);
+                let used;
+                (end, used) = fitting(&shaped, l.start, l.end, room - d.width);
+                (width, wide) = (used + d.width, room);
+                dots = Some((d, used));
             }
-        };
-        let mut row = 0;
-        if ts.white_space.preserves_newlines() && shown.contains('\n') {
-            let mut off = lead;
-            for part in shown.split('\n') {
-                draw_paragraph(self, part, off, &mut row);
-                off += part.len() + 1;
+            let left = x + match ts.align {
+                TextAlign::Left => 0.0,
+                TextAlign::Center => ((wide - width) / 2.0).max(0.0),
+                TextAlign::Right => (wide - width).max(0.0),
+            };
+            self.mark(id, &shaped, lead, (l.start, end), left, row, height, clip);
+            self.glyphs(&shaped.glyphs[l.start as usize..end as usize], left, base, &ts, clip);
+            if let Some((d, used)) = dots {
+                self.glyphs(&d.glyphs, left + used, base, &ts, clip);
             }
-        } else {
-            draw_paragraph(self, &shown, lead, &mut row);
+            self.decorate(&ts, left, width, row + ascent, clip);
         }
     }
+}
+
+/// How many letters from `from` on fit in a space, and how wide they are.
+fn fitting(s: &crate::text::Shaped, from: u32, to: u32, room: f32) -> (u32, f32) {
+    let (mut g, mut used) = (from, 0.0);
+    while g < to {
+        let next = s.next_letter(g, to);
+        let w = s.advance(g, next);
+        if used + w > room + 0.01 {
+            break;
+        }
+        (g, used) = (next, used + w);
+    }
+    (g, used)
 }
 
 /// Which scroll thumb is under a point, if any.

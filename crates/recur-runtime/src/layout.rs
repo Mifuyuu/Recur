@@ -253,19 +253,10 @@ impl Ui {
                 AvailableSpace::Definite(w) if ts.cut != Cut::Never => natural.min(w),
                 AvailableSpace::Definite(w) => natural.min(w).max(min),
             });
-            let text = self.node(id).text.clone();
-            let lines = if ts.white_space.preserves_newlines() && text.contains('\n') {
-                let shown = crate::text::display_text(&text, &ts);
-                shown.split('\n').map(|p| {
-                    if nowrap || p.is_empty() {
-                        1
-                    } else {
-                        self.fonts.shape(p, &ts).lines(width, false, ts.cut).len().max(1)
-                    }
-                }).sum::<usize>().max(1)
-            } else if nowrap || natural <= width + 0.01 {
+            let lines = if nowrap || natural <= width + 0.01 {
                 1
             } else {
+                let text = self.node(id).text.clone();
                 let shown = crate::text::display_text(&text, &ts);
                 self.fonts.shape(&shown, &ts).lines(width, false, ts.cut).len().max(1)
             };

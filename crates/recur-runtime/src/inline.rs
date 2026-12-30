@@ -93,6 +93,11 @@ impl Ui {
         let n = self.node(id);
         n.tag == Tag::Text && n.text.bytes().all(|b| b == b' ')
     }
+    /// Text with line breaks of its own, which `white-space` keeps.
+    fn has_lines(&self, id: u32) -> bool {
+        let n = self.node(id);
+        n.tag == Tag::Text && n.text.contains('\n') && self.style_of(id).text.white_space.preserves_newlines()
+    }
     /// Whether a child of a block belongs in a line of text.
     pub(crate) fn in_line(&self, id: u32) -> bool {
         match self.node(id).tag {
@@ -113,7 +118,7 @@ impl Ui {
         // Most boxes hold only blocks, or a single text. Those need no list.
         let plain = |&c: &u32| {
             let n = self.node(c);
-            if n.tag == Tag::Text { (flex || kids.len() == 1) && !self.is_blank(c) } else { n.tag != Tag::Br && (flex || self.style_of(c).outer == Outer::Block) }
+            if n.tag == Tag::Text { !self.has_lines(c) && (flex || kids.len() == 1) && !self.is_blank(c) } else { n.tag != Tag::Br && (flex || self.style_of(c).outer == Outer::Block) }
         };
         if kids.iter().all(plain) {
             if let Some(m) = self.more_mut(id) {
@@ -127,6 +132,12 @@ impl Ui {
         let mut i = 0;
         while i < kids.len() {
             let c = kids[i];
+            if flex && self.has_lines(c) {
+                flow.push(c | RUN);
+                firsts.push(c);
+                i += 1;
+                continue;
+            }
             if flex || !self.in_line(c) {
                 if self.node(c).tag != Tag::Br && !self.is_blank(c) {
                     flow.push(c);
@@ -141,7 +152,7 @@ impl Ui {
             let mut rest = kids[start..i].iter().filter(|&&c| !self.is_hidden(c) && !self.is_blank(c) && !self.is_loose(c));
             match (rest.next(), rest.next()) {
                 (None, _) => {}
-                (Some(&one), None) if self.node(one).tag == Tag::Text => flow.push(one),
+                (Some(&one), None) if self.node(one).tag == Tag::Text && !self.has_lines(one) => flow.push(one),
                 _ => {
                     flow.push(c | RUN);
                     firsts.push(c);
@@ -191,7 +202,9 @@ impl Ui {
         // Percentages inside refer to the block that holds the run.
         let around = Size { width: i.known_dimensions.width.or(i.available_space.width.into_option()), height: i.parent_size.height };
         let mut parts = Vec::new();
-        {
+        if matches!(self.box_style(block).display, Display::Flex | Display::Grid) {
+            parts.push(Part::Text(id));
+        } else {
             let kids = &self.node(block).children;
             let start = kids.iter().position(|&c| c == id).unwrap_or(0);
             for &c in &kids[start..] {
@@ -413,7 +426,7 @@ impl Ui {
                     // Two spaces meeting across a tag count once, and none start a line.
                     let skip = (!ts.white_space.preserves_spaces() && after_space && t.starts_with(' ')) as usize;
                     if t.len() > skip {
-                        after_space = t.ends_with(' ');
+                        after_space = t.ends_with([' ', '\n']);
                     }
                     texts.push((id, skip, t.clone()));
                     all.push_str(&t[skip..]);
@@ -485,23 +498,34 @@ impl Ui {
                     let begin = at;
                     let end = at + t.len() - skip;
                     let mut from = s.glyph_at(skip);
-                    let mut push = |units: &mut Vec<Unit>, to: u32| {
-                        if to > from {
-                            units.last_mut().unwrap().bits.push(Bit::Glyphs { node, from, to, width: s.advance(from, to), spaces: s.spaces_before(&t, from, to) });
-                            from = to;
+                    let push = |units: &mut Vec<Unit>, from: &mut u32, to: u32| {
+                        if to > *from {
+                            units.last_mut().unwrap().bits.push(Bit::Glyphs { node, from: *from, to, width: s.advance(*from, to), spaces: s.spaces_before(&t, *from, to) });
+                            *from = to;
                         }
                     };
                     if end > begin && can_break(at) && ts.white_space.wraps() {
                         cut(&mut units);
                     }
-                    let first = breaks.partition_point(|&b| b <= begin);
-                    if ts.white_space.wraps() {
-                        for &b in breaks[first..].iter().take_while(|&&b| b < end) {
-                            push(&mut units, s.glyph_at(b - begin + skip));
-                            cut(&mut units);
+                    // New lines are only left in text that keeps them.
+                    let mut line = begin;
+                    for part in t[skip..].split('\n') {
+                        let stop = line + part.len();
+                        let first = breaks.partition_point(|&b| b <= line);
+                        if ts.white_space.wraps() {
+                            for &b in breaks[first..].iter().take_while(|&&b| b < stop) {
+                                push(&mut units, &mut from, s.glyph_at(b - begin + skip));
+                                cut(&mut units);
+                            }
                         }
+                        push(&mut units, &mut from, s.glyph_at(stop - begin + skip));
+                        if stop < end {
+                            units.last_mut().unwrap().ends_line = true;
+                            units.push(Unit { bits: Vec::new(), ends_line: false });
+                            from = s.glyph_at(stop + 1 - begin + skip);
+                        }
+                        line = stop + 1;
                     }
-                    push(&mut units, s.glyphs.len() as u32);
                     at = end;
                 }
             }

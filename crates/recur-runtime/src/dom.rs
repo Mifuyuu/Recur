@@ -572,18 +572,8 @@ impl Ui {
         let text = self.node(id).text.clone();
         let ts = self.style_of(id).text;
         let shown = crate::text::display_text(&text, &ts);
-        if ts.white_space.preserves_newlines() && shown.contains('\n') {
-            let (mut w, mut min) = (0.0f32, 0.0f32);
-            for p in shown.split('\n') {
-                let s = self.fonts.shape(p, &ts);
-                w = w.max(s.width);
-                min = min.max(s.min_width);
-            }
-            self.node_mut(id).text_width = [w, min];
-        } else {
-            let s = self.fonts.shape(&shown, &ts);
-            self.node_mut(id).text_width = [s.width, s.min_width];
-        }
+        let s = self.fonts.shape(&shown, &ts);
+        self.node_mut(id).text_width = [s.width, s.min_width];
     }
 
     pub(crate) fn set_state(&mut self, id: u32, bit: u8, on: bool) {

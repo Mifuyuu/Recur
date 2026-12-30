@@ -239,7 +239,7 @@ impl Fonts {
                     Some(f) => f,
                     None => own(self).unwrap_or(first),
                 },
-                _ if has(first) => first,
+                _ if c.is_control() || has(first) => first,
                 _ if has(fallback) => fallback,
                 _ => own(self).or_else(|| self.system_font(c, false)).unwrap_or(first),
             };
@@ -252,6 +252,24 @@ impl Fonts {
             run_face = Some(f);
         }
         self.shape_run(&text[run_start..], run_start, run_face.unwrap(), s, &mut out, &mut clusters);
+        if text.contains('\t') {
+            // Tabs reach to the next multiple of 8 spaces, as in browsers.
+            // shortcut: counted from the start of this text, not of the line it stands on; pass the place in when tabs after a tag must line up.
+            let f = self.face(first);
+            let space = f.glyph_index(' ').unwrap_or_default();
+            let stop = 8.0 * (f.glyph_hor_advance(space).unwrap_or(0) as f32 * s.size / f.units_per_em() as f32 + s.letter_spacing).max(1.0);
+            let mut pen = 0.0;
+            for (g, &c) in out.glyphs.iter_mut().zip(&clusters) {
+                match text.as_bytes()[c as usize] {
+                    b'\n' => pen = 0.0,
+                    b'\t' => {
+                        *g = Glyph { face: first, id: space.0, dx: 0.0, dy: 0.0, advance: stop - pen % stop };
+                        pen += g.advance;
+                    }
+                    _ => pen += g.advance,
+                }
+            }
+        }
 
         out.width = out.glyphs.iter().map(|g| g.advance).sum();
         self.find_breaks(text, &clusters, &mut out);
@@ -373,7 +391,7 @@ pub fn word_starts(text: &str) -> Vec<usize> {
 fn is_flag(c: char) -> bool {
     ('\u{1f1e6}'..='\u{1f1ff}').contains(&c)
 }
-fn is_mark(c: char) -> bool {
+pub(crate) fn is_mark(c: char) -> bool {
     matches!(c, '\u{0300}'..='\u{036f}' | '\u{0e31}' | '\u{0e34}'..='\u{0e3a}' | '\u{0e47}'..='\u{0e4e}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}')
 }
 

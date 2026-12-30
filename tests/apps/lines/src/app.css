@@ -1,0 +1,37 @@
+body {
+  margin: 0;
+}
+
+.pre {
+  white-space: pre;
+}
+
+.flex {
+  display: flex;
+}
+
+.wrap {
+  white-space: pre-wrap;
+  width: 60px;
+}
+
+.cap,
+.as-is {
+  display: inline-block;
+}
+
+.cap {
+  text-transform: capitalize;
+}
+
+.cut {
+  width: 120px;
+  height: 21px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clip {
+  text-overflow: clip;
+}

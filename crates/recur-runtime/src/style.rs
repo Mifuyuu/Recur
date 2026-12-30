@@ -81,7 +81,8 @@ pub fn apply_text_transform(text: &str, mode: TextTransform) -> std::borrow::Cow
                         out.push(ch);
                     }
                 } else {
-                    start = true;
+                    // These stand inside a word, as in don't.
+                    start |= !matches!(ch, '\'' | '\u{2019}' | '.' | '_') && !crate::text::is_mark(ch);
                     out.push(ch);
                 }
             }
