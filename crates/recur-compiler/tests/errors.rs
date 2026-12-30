@@ -962,6 +962,86 @@ fn utility_types_and_record_errors() {
 }
 
 #[test]
+fn discriminated_unions_errors() {
+    let wrap = |extra: &str, body: &str| {
+        format!(
+            "import {{ useState }} from \"recur\";\n{extra}\nexport default function App() {{\n{body}\n}}\n"
+        )
+    };
+    let action_ty = "type Action = { type: \"add\"; value: number } | { type: \"reset\" };";
+    for (extra, body, words) in [
+        // Missing required variant field
+        (action_ty, "const a: Action = { type: \"add\" }; return null;", "Missing value"),
+        // Unknown tag value
+        (action_ty, "const a: Action = { type: \"remove\" }; return null;", "is not a valid type"),
+        // Non-literal tag when constructing
+        (action_ty, "const t: string = \"add\"; const a: Action = { type: t, value: 1 }; return null;", "must be a literal value"),
+        // One of the tags it can have here needs more
+        (action_ty, "const on = 1 > 0; const a: Action = { type: on ? \"reset\" : \"add\" }; return null;", "Missing value, which Action needs when type is \"add\""),
+        // Another tag without what it needs
+        (action_ty, "const [a, setA] = useState<Action>({ type: \"reset\" }); return <button onClick={() => setA({ ...a, type: \"add\" })}>go</button>;", "Missing value"),
+        // A union that may be another variant than the one that is needed
+        (
+            "interface Circle { kind: \"circle\"; r: number }\ninterface Dot { kind: \"dot\" }\ntype Shape = Circle | Dot;\nconst area = (c: Circle): number => c.r;",
+            "const [s] = useState<Shape>({ kind: \"dot\" }); return <p>{area(s)}</p>;",
+            "Check first which one it is, such as if (value.kind === \"circle\")",
+        ),
+        // Props that belong to another variant, or are missing for this one
+        (&format!("{action_ty}\nfunction Row(p: Action) {{ return <p>{{p.type}}</p>; }}"), "return <Row type=\"add\" />;", "Missing value"),
+        (&format!("{action_ty}\nfunction Row(p: Action) {{ return <p>{{p.type}}</p>; }}"), "return <Row type=\"reset\" value={1} />;", "Field value does not exist"),
+        // A function that may have changed it in between
+        (
+            action_ty,
+            "const go = () => { let a: Action = { type: \"add\", value: 1 }; const swap = () => { a = { type: \"reset\" }; }; if (a.type === \"add\") { swap(); console.log(a.value + 1); } }; return <button onClick={go}>go</button>;",
+            "keep the value in a const before the check",
+        ),
+        (
+            action_ty,
+            "const go = () => { let a: Action = { type: \"add\", value: 1 }; const swap = (): boolean => { a = { type: \"reset\" }; return true; }; if (a.type === \"add\" && swap() && a.value > 0) console.log(1); }; return <button onClick={go}>go</button>;",
+            "keep the value in a const before the check",
+        ),
+        (
+            action_ty,
+            "const go = () => { let a: Action = { type: \"add\", value: 1 }; const swap = (n: number): void => { a = { type: \"reset\" }; }; if (a.type === \"add\") { [1].forEach(swap); console.log(a.value + 1); } }; return <button onClick={go}>go</button>;",
+            "keep the value in a const before the check",
+        ),
+        // What was an object while it was read, and then turned out to be one or null
+        ("type Item = { next: Item } | null;", "const [i] = useState<Item>(null); return <p>{i === null ? \"none\" : \"some\"}</p>;", "refers to itself in a circle"),
+        // Nothing checks what Rust gives back
+        (&format!("import {{ command }} from \"recur\";\n{action_ty}\nconst next = command<string, Action>(\"next\");"), "return null;", "is a union, which a Rust command cannot give back yet"),
+        // Field belonging to another variant
+        (action_ty, "const a: Action = { type: \"reset\", value: 1 }; return null;", "does not exist"),
+        // Accessing variant field without narrowing
+        (action_ty, "const [a, setA] = useState<Action>({ type: \"reset\" }); return <p>{a.value + 1}</p>;", "Check first which one it is, such as if (a.type === \"add\")"),
+        // Non-exhaustive switch in non-void function
+        (
+            action_ty,
+            "function f(a: Action): number { switch (a.type) { case \"add\": return a.value; } }\nreturn <p>{f({ type: \"reset\" })}</p>;",
+            "must return number on every path",
+        ),
+        // Conflicting field types across variants
+        (
+            "type Bad = { kind: \"a\"; v: number } | { kind: \"b\"; v: string };",
+            "const b: Bad = { kind: \"a\", v: 1 }; return null;",
+            "different types",
+        ),
+        // Non-discriminated object union (no literal tag)
+        (
+            "type Plain = { a: number } | { b: string };",
+            "const p: Plain = { a: 1 }; return null;",
+            "A union of different types",
+        ),
+    ] {
+        let r = run(&wrap(extra, body), "");
+        assert!(
+            r.errors.iter().any(|e| e.1.contains(words)),
+            "extra={extra}\nbody={body}\nwanted {words:?}, got {:#?}",
+            r.errors
+        );
+    }
+}
+
+#[test]
 fn context_and_custom_hooks_errors() {
     let cases = [
         (

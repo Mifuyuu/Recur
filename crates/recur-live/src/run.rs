@@ -993,7 +993,7 @@ fn made(names: &[&'static str], values: Vec<V>) -> V {
     thread_local!(static SHAPES: RefCell<Vec<&'static Shape>> = const { RefCell::new(Vec::new()) });
     let shape = SHAPES.with_borrow_mut(|s| {
         s.iter().find(|s| s.names == names).copied().unwrap_or_else(|| {
-            let n: &'static Shape = Box::leak(Box::new(Shape { fields: names.iter().map(|n| symbol(n)).collect(), names: names.to_vec(), types: Default::default() }));
+            let n: &'static Shape = Box::leak(Box::new(Shape { fields: names.iter().map(|n| symbol(n)).collect(), names: names.to_vec(), types: Default::default(), union: None }));
             s.push(n);
             n
         })

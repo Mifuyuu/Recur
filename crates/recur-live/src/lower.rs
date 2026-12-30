@@ -5,6 +5,7 @@ use crate::run::*;
 use crate::value::*;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
+use recur_compiler::UnionInfo;
 use recur_runtime::style::Tag;
 use recur_runtime::On;
 use std::collections::{HashMap, HashSet};
@@ -60,6 +61,7 @@ struct Shapes<'a> {
     /// Fields that JSON goes without when there is nothing in them.
     left_out: HashSet<(usize, String)>,
     json_names: HashMap<(usize, String), String>,
+    unions: &'a HashMap<usize, UnionInfo>,
     made: HashMap<usize, &'static Shape>,
 }
 impl Shapes<'_> {
@@ -102,7 +104,9 @@ impl Shapes<'_> {
             format!("{name}{mark}:{};", self.text(&f.ty, inside))
         }).collect();
         inside.pop();
-        format!("{{{f}}}")
+        // What is kept from before has a tag that the code still knows.
+        let kinds = self.unions.get(&n).map_or(String::new(), |u| format!("{u:?}"));
+        format!("{{{f}{kinds}}}")
     }
     fn shape(&mut self, n: usize) -> R<&'static Shape> {
         if let Some(s) = self.made.get(&n) {
@@ -117,6 +121,7 @@ impl Shapes<'_> {
                 fields: names.iter().map(|n| symbol(n)).collect(),
                 names: names.iter().map(|x| intern(self.json_names.get(&(n, x.clone())).map_or(x.trim_start_matches("f_"), |s| s))).collect(),
                 types: Default::default(),
+                union: self.unions.get(&n).cloned(),
             }))
         });
         self.made.insert(n, shape);
@@ -895,14 +900,14 @@ fn plain(names: &[&'static str]) -> &'static Shape {
     static ALL: std::sync::Mutex<Vec<&'static Shape>> = std::sync::Mutex::new(Vec::new());
     let mut all = ALL.lock().unwrap();
     all.iter().find(|s| s.names == names).copied().unwrap_or_else(|| {
-        let s: &'static Shape = Box::leak(Box::new(Shape { fields: names.iter().map(|n| symbol(n)).collect(), names: names.to_vec(), types: Default::default() }));
+        let s: &'static Shape = Box::leak(Box::new(Shape { fields: names.iter().map(|n| symbol(n)).collect(), names: names.to_vec(), types: Default::default(), union: None }));
         all.push(s);
         s
     })
 }
 
 /// Reads a whole generated file.
-pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], drawings: HashMap<String, u32>) -> R<Lowered> {
+pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], drawings: HashMap<String, u32>, unions: &HashMap<usize, UnionInfo>) -> R<Lowered> {
     let mut structs = HashMap::new();
     let (mut json_names, mut left_out) = (HashMap::new(), HashSet::new());
     let mut functions: Vec<&syn::ItemFn> = Vec::new();
@@ -935,7 +940,7 @@ pub fn lower(file: &syn::File, class_names: &'static [(&'static str, u16)], draw
     }
     let known: HashMap<String, u32> = functions.iter().enumerate().map(|(i, f)| (f.sig.ident.to_string(), i as u32)).collect();
     let mut r = Reader {
-        shapes: Shapes { structs, left_out, json_names, made: HashMap::new() }, known, drawings, class_names, scopes: Vec::new(), codes: Vec::new(), trace: Trace::default(), own: HashMap::new(), effect: 0, sites: 0, hooks: 0, outside: Vec::new(),
+        shapes: Shapes { structs, left_out, json_names, unions, made: HashMap::new() }, known, drawings, class_names, scopes: Vec::new(), codes: Vec::new(), trace: Trace::default(), own: HashMap::new(), effect: 0, sites: 0, hooks: 0, outside: Vec::new(),
     };
     for f in &functions {
         let (mut text, mut uses) = (String::new(), HashSet::new());

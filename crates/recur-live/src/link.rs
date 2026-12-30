@@ -194,7 +194,7 @@ impl Builder {
             drawn.push((<&'static str>::read(&t.elems[0], &Tables::default())?, drawings[*names.get(&n).ok_or("no drawing")? as usize]));
         }
 
-        let mut l = lower(&file, sheet.class_names, names)?;
+        let mut l = lower(&file, sheet.class_names, names, &output.unions)?;
         // Nothing can go wrong from here on, so what is remembered may change.
         self.sheet = Some((css, sheet));
         self.drawings = kept;

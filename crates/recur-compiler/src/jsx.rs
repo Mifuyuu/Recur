@@ -2,7 +2,7 @@
 use crate::css::TAGS;
 use crate::diag::closest;
 use crate::expr::{has_text_instead, join, literal, number, Part};
-use crate::types::{Ev, Ty};
+use crate::types::{Ev, TagLit, Ty};
 use crate::ui::{contains_return, Body, Compiler, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -276,7 +276,7 @@ impl<'a> Compiler<'a> {
     /// The value of an attribute, turned into the type it must have.
     fn typed(&mut self, a: &'a JSXAttribute<'a>, want: &Ty) -> R<String> {
         let (c, t) = self.attribute_value(a, Some(want))?;
-        self.coerce(c, &t, want, a.value.as_ref().map_or(a.span, |v| v.span()))
+        self.coerce(c, &t, want, value_span(a))
     }
     /// A number, also when it is written as `"200"`.
     fn number(&mut self, a: &'a JSXAttribute<'a>) -> R<String> {
@@ -742,12 +742,13 @@ impl<'a> Compiler<'a> {
             self.report(span, format!("Cannot find the component {name}"), near.or(Some("Import it first, or declare it outside of other components".into())));
             return Err(());
         };
-        let (rust, props) = match self.signature(g)? {
-            Sig::Component { rust, props } => (rust, props),
+        let (rust, props, union) = match self.signature(g)? {
+            Sig::Component { rust, props, union } => (rust, props, union),
             Sig::Context { id, ty, .. } => return self.render_provider(e, name, id, &ty, span),
             _ => return self.fail(span, format!("{name} is not a component")),
         };
         let mut values: Vec<Option<String>> = vec![None; props.len()];
+        let (mut given, mut tag) = (Vec::new(), None);
         for a in &e.opening_element.attributes {
             let JSXAttributeItem::Attribute(a) = a else { continue };
             let JSXAttributeName::Identifier(n) = &a.name else { continue };
@@ -768,9 +769,20 @@ impl<'a> Compiler<'a> {
                     self.note_blank(o, &n.name, &t, a.span);
                 }
             }
-            values[i] = Some(self.coerce(c, &t, &ty, a.value.as_ref().map_or(a.span, |v| v.span()))?);
+            values[i] = Some(self.coerce(c, &t, &ty, value_span(a))?);
+            given.push((props[i].name.clone(), n.span));
+            if union.is_some_and(|u| self.objects[u].union.as_ref().is_some_and(|u| u.tag_field == props[i].name)) {
+                let tags = match &a.value {
+                    None => Some(vec![TagLit::Bool(true)]),
+                    Some(JSXAttributeValue::StringLiteral(s)) => s.value.as_str().map(|s| vec![TagLit::Str(s.into())]),
+                    Some(JSXAttributeValue::ExpressionContainer(c)) => c.expression.as_expression().and_then(|e| self.tag_values(e)),
+                    Some(_) => None,
+                };
+                tag = Some((tags, value_span(a)));
+            }
         }
         if e.children.iter().any(|c| !blank(c)) {
+            given.push(("children".into(), span));
             match props.iter().position(|p| p.name == "children") {
                 Some(i) if matches!(&props[i].ty, Ty::Opt(t, _) if **t == Ty::Element) => values[i] = Some(format!("Some({})", self.element_closure(|c| c.children(&e.children))?.0)),
                 Some(i) if props[i].ty == Ty::Element => values[i] = Some(self.element_closure(|c| c.children(&e.children))?.0),
@@ -781,6 +793,9 @@ impl<'a> Compiler<'a> {
         let missing: Vec<&str> = props.iter().zip(&values).filter(|(p, v)| v.is_none() && !p.optional).map(|(p, _)| p.name.as_str()).collect();
         if !missing.is_empty() {
             return self.fail(span, format!("<{name}> is missing {}", missing.join(", ")));
+        }
+        if let Some(u) = union {
+            self.check_variant(u, tag, &given, &[], span)?;
         }
         let (mut lets, mut args) = (String::new(), String::new());
         for (i, (p, v)) in props.iter().zip(values).enumerate() {
@@ -814,8 +829,10 @@ impl<'a> Compiler<'a> {
                         self.child(e)
                     } else if let Some(l) = match e.without_parentheses() { Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => Some(l), _ => None } {
                         // {ok && "text"}: empty when false.
-                        let yes = self.proves(&l.left).0;
-                        let r = self.shown_condition(&l.left).and_then(|t| Ok((t, self.with(yes, |c| c.text_part(&l.right))?)));
+                        let r = self.shown_condition(&l.left).and_then(|t| {
+                            let yes = self.proves(&l.left).0;
+                            Ok((t, self.with(yes, |c| c.text_part(&l.right))?))
+                        });
                         match r {
                             Ok((_, Part::Bool(_))) => self.fail_hint(e.span(), "true/false shows nothing on the screen", "Use {condition && <div>...</div>} or {String(value)}"),
                             Ok((t, p)) => {
@@ -884,6 +901,15 @@ fn tidy(s: &str) -> String {
         }
     }
     out.join(" ")
+}
+
+/// Where the value of an attribute is written.
+fn value_span(a: &JSXAttribute) -> Span {
+    match &a.value {
+        Some(JSXAttributeValue::ExpressionContainer(c)) => c.expression.span(),
+        Some(v) => v.span(),
+        None => a.span,
+    }
 }
 
 fn tag_of<'b>(e: &'b JSXElement) -> Option<&'b str> {

@@ -142,6 +142,31 @@ const rest = Object.keys(scores)
 
 **เปลี่ยนบางช่อง** ด้วย `{ ...person, ...changes }` ได้เมื่อ `changes` เป็น `Partial<Person>`: เปลี่ยนเฉพาะช่องที่มีอยู่ในนั้น Recur แยกช่องที่ไม่ได้ใส่กับช่องที่เป็น `undefined` ไม่ออก ตัวแปลจึงแจ้งจุดที่เขียน `undefined` ลงในออบเจกต์แบบนี้ และช่องอย่าง `boss?: string | null` ให้เขียนช่องนั้นตรง ๆ แทน: `{ ...person, boss: newBoss }`
 
+### ชนิดแยกตามแท็ก (Discriminated unions)
+
+```tsx
+type LoadState =
+  | { status: "idle" }
+  | { status: "loading"; progress: number }
+  | { status: "ready"; items: string[] };
+
+function describe(s: LoadState): string {
+  switch (s.status) {
+    case "idle": return "รอเริ่ม";
+    case "loading": return `${s.progress}%`;
+    case "ready": return s.items.join(", ");
+  }
+}
+```
+
+- union ของ object ที่มีช่องแท็กเป็นค่าคงที่ค่าเดียวในแต่ละแบบ (ข้อความอย่าง `"idle"`, `true` / `false` หรือตัวเลข) ใช้ได้ใน state, props, `useReducer`, ฟังก์ชัน, ชนิดที่อ้างถึงตัวเอง และร่วมกับ `| null` / `| undefined`
+- ตัวแปลรู้ชนิดที่แคบลงเมื่อเช็กด้วย `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, `return` ก่อน และ `x?.tag === ...` หลังเช็กแล้วส่งค่านั้นให้ฟังก์ชันหรือคอมโพเนนต์ที่ต้องการแบบนั้นแบบเดียวได้ด้วย
+- `switch` ที่เขียนครบทุกแบบไม่ต้องมี `default:`
+- ช่องที่ชื่อซ้ำกันข้ามแบบต้องมีชนิดเดียวกัน
+- ตอนสร้างค่า ให้เขียนแท็กลงไปตรง ๆ หรือใช้ `const` ที่เก็บแท็กไว้ หรือ `? :` ระหว่างสองค่า แท็กที่รู้ตอนแอปทำงานเท่านั้นใช้ไม่ได้
+- ข้อความจากข้างนอก เช่นที่ให้ `parseJson<LoadState>(text)` จะเข้ากับชนิดก็ต่อเมื่อแท็กตรงกับแบบใดแบบหนึ่ง และมีช่องของแบบนั้นครบ
+- คำสั่ง native รับ union ได้ แต่ส่ง union กลับมาไม่ได้
+
 ## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
 
 - Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน

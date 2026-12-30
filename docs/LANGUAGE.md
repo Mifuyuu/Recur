@@ -142,6 +142,31 @@ const rest = Object.keys(scores)
 
 **Changing some fields** with `{ ...person, ...changes }` works when `changes` is a `Partial<Person>`: only the fields that it has are changed. Recur cannot tell a field that was left out from one that holds `undefined`, so the compiler reports the places that write `undefined` into such an object, and fields such as `boss?: string | null`. Write those out: `{ ...person, boss: newBoss }`.
 
+### Discriminated unions
+
+```tsx
+type LoadState =
+  | { status: "idle" }
+  | { status: "loading"; progress: number }
+  | { status: "ready"; items: string[] };
+
+function describe(s: LoadState): string {
+  switch (s.status) {
+    case "idle": return "Idle";
+    case "loading": return `${s.progress}%`;
+    case "ready": return s.items.join(", ");
+  }
+}
+```
+
+- Object unions that share a tag field, with one literal in each of them (strings like `"idle"`, booleans like `true` / `false`, or numbers), work in state, props, `useReducer`, functions, recursive types, and alongside `| null` / `| undefined`.
+- Narrowing works with `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, early `return`, and `x?.tag === ...`. After it, the value can also be given to a function or component that wants that one variant.
+- A `switch` that covers every variant does not need a `default:` branch.
+- Fields that share the same name across variants must have the same type.
+- To make one, write the tag out, or use a `const` that holds it or a `? :` between two: a tag that is only known while the app runs is refused.
+- Text from outside, such as for `parseJson<LoadState>(text)`, fits only if its tag is one of the variants and the fields of that variant are there.
+- A native command can take a union, but not give one back.
+
 ## The Tab key and screen readers
 
 - Tab and Shift+Tab move in the order of the code, skip disabled buttons, and show a line around where you are.

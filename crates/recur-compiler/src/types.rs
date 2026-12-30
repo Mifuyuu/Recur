@@ -1,5 +1,5 @@
 //! The types Recur knows, and reading them from TypeScript annotations.
-use crate::expr::literal;
+use crate::expr::{literal, number};
 use crate::ui::{Compiler, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -79,11 +79,77 @@ pub struct FnTy {
     pub ret: Ty,
 }
 
+/// Discriminant literal value for a discriminated union variant.
+#[derive(Clone, PartialEq, Debug)]
+pub enum TagLit {
+    Str(String),
+    Bool(bool),
+    Num(f64),
+}
+
+impl TagLit {
+    pub fn ty(&self) -> Ty {
+        match self {
+            TagLit::Str(_) => Ty::Str,
+            TagLit::Bool(_) => Ty::Bool,
+            TagLit::Num(_) => Ty::Num,
+        }
+    }
+    pub fn show(&self) -> String {
+        match self {
+            TagLit::Str(s) => format!("\"{s}\""),
+            TagLit::Bool(b) => b.to_string(),
+            TagLit::Num(n) => n.to_string(),
+        }
+    }
+    /// Its value in Rust.
+    pub fn code(&self) -> String {
+        match self {
+            TagLit::Str(s) => literal(s),
+            TagLit::Bool(b) => b.to_string(),
+            TagLit::Num(n) => number(*n),
+        }
+    }
+    pub fn truthy(&self) -> bool {
+        match self {
+            TagLit::Str(s) => !s.is_empty(),
+            TagLit::Bool(b) => *b,
+            TagLit::Num(n) => *n != 0.0,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct VariantInfo {
+    pub tag: TagLit,
+    /// Fields that are always there in this variant (excluding the tag field itself).
+    pub required: Vec<String>,
+    /// Fields of this variant that can be `undefined`.
+    pub optional: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct UnionInfo {
+    pub tag_field: String,
+    pub variants: Vec<VariantInfo>,
+    /// Fields that can be `null` in the variants that have them.
+    pub nulls: Vec<String>,
+}
+impl UnionInfo {
+    /// Code for whether the tag, which `tag` reads, is one of a variant that must have this field.
+    pub fn needs(&self, tag: &str, field: &str) -> String {
+        let t: Vec<String> = self.variants.iter().filter(|v| v.required.iter().any(|r| r == field)).map(|v| format!("({tag} == {})", v.tag.code())).collect();
+        t.join(" || ")
+    }
+}
+
 pub struct ObjTy {
     pub name: Option<String>,
     pub fields: Vec<(String, Ty)>,
     /// Fields that may be left out. Their types are `Opt`.
     pub optional: Vec<String>,
+    /// Present when this struct represents a TypeScript discriminated union.
+    pub union: Option<UnionInfo>,
 }
 
 impl Ty {
@@ -137,6 +203,40 @@ pub fn plain_word(s: &str) -> bool {
 /// A name that is safe in Rust. Thai names stay readable.
 pub fn ident(name: &str) -> String {
     name.replace('$', "_d_")
+}
+
+pub fn extract_tag_lit(t: &TSType) -> Option<TagLit> {
+    match t {
+        TSType::TSParenthesizedType(p) => extract_tag_lit(&p.type_annotation),
+        TSType::TSLiteralType(l) => match &l.literal {
+            TSLiteral::StringLiteral(s) => s.value.as_str().map(|x| TagLit::Str(x.to_string())),
+            TSLiteral::BooleanLiteral(b) => Some(TagLit::Bool(b.value)),
+            TSLiteral::NumericLiteral(n) => Some(TagLit::Num(n.value)),
+            TSLiteral::UnaryExpression(u) if u.operator == oxc_syntax::operator::UnaryOperator::UnaryNegation => {
+                match &u.argument {
+                    Expression::NumericLiteral(n) => Some(TagLit::Num(-n.value)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn expr_tag_lit(e: &Expression) -> Option<TagLit> {
+    match e.without_parentheses() {
+        Expression::StringLiteral(s) => s.value.as_str().map(|x| TagLit::Str(x.to_string())),
+        Expression::BooleanLiteral(b) => Some(TagLit::Bool(b.value)),
+        Expression::NumericLiteral(n) => Some(TagLit::Num(n.value)),
+        Expression::UnaryExpression(u) if u.operator == oxc_syntax::operator::UnaryOperator::UnaryNegation => {
+            match u.argument.without_parentheses() {
+                Expression::NumericLiteral(n) => Some(TagLit::Num(-n.value)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 impl<'a> Compiler<'a> {
@@ -218,7 +318,7 @@ impl<'a> Compiler<'a> {
     pub fn object_type(&mut self, name: Option<String>, fields: Vec<(String, Ty)>, optional: Vec<String>) -> Ty {
         // Two shapes with the same fields are one type, as in TypeScript.
         let same = self.objects.iter().position(|o| {
-            o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
+            o.union.is_none() && o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
         });
         if let Some(i) = same {
             if self.objects[i].name.is_none() {
@@ -226,7 +326,21 @@ impl<'a> Compiler<'a> {
             }
             return Ty::Object(i);
         }
-        self.objects.push(ObjTy { name, fields, optional });
+        self.objects.push(ObjTy { name, fields, optional, union: None });
+        Ty::Object(self.objects.len() - 1)
+    }
+
+    pub fn union_object_type(&mut self, name: Option<String>, fields: Vec<(String, Ty)>, optional: Vec<String>, union: UnionInfo) -> Ty {
+        let same = self.objects.iter().position(|o| {
+            o.union.as_ref() == Some(&union) && o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
+        });
+        if let Some(i) = same {
+            if self.objects[i].name.is_none() {
+                self.objects[i].name = name;
+            }
+            return Ty::Object(i);
+        }
+        self.objects.push(ObjTy { name, fields, optional, union: Some(union) });
         Ty::Object(self.objects.len() - 1)
     }
 
@@ -302,6 +416,9 @@ impl<'a> Compiler<'a> {
         if self.objects[id].fields.first().is_some_and(|f| f.0.starts_with('\0')) {
             return self.fail_hint(span, format!("{what} cannot be used on {} inside of {0} itself", self.show(&t)), "Write out the fields that are needed there");
         }
+        if self.objects[id].union.is_some() {
+            return self.fail_hint(span, format!("{what} cannot be used on {} yet, because it is a union", self.show(&t)), "Use it on the type of one of its variants");
+        }
         Ok(id)
     }
 
@@ -330,14 +447,21 @@ impl<'a> Compiler<'a> {
                 _ => self.fail(span, "This type is not supported yet"),
             },
             TSType::TSUnionType(u) => {
-                let mut found: Option<Ty> = None;
                 let mut nil: Option<Nil> = None;
+                let mut non_nil: Vec<&'a TSType<'a>> = Vec::new();
                 for x in &u.types {
                     let n = match x { TSType::TSNullKeyword(_) => Some(Nil::Null), TSType::TSUndefinedKeyword(_) => Some(Nil::Undefined), _ => None };
                     if let Some(n) = n {
                         nil = Some(nil.map_or(n, |m| m.and(n)));
-                        continue;
+                    } else {
+                        non_nil.push(x);
                     }
+                }
+                if let Some(union_ty) = self.try_discriminated_union(&non_nil, span)? {
+                    return Ok(match nil { Some(n) => union_ty.opt(n), None => union_ty });
+                }
+                let mut found: Option<Ty> = None;
+                for x in non_nil {
                     let mut t = self.ty(x)?;
                     // `Name | null` where the name says so already.
                     if let Ty::Opt(inside, n) = &t {
@@ -345,7 +469,11 @@ impl<'a> Compiler<'a> {
                         t = (**inside).clone();
                     }
                     if found.as_ref().map_or(false, |f| *f != t) {
-                        return self.fail_hint(span, "A union of different types is not supported yet", "It works when every part has the same type, such as \"all\" | \"done\"");
+                        return self.fail_hint(
+                            span,
+                            "A union of different types is not supported yet",
+                            "Use a union of literals (such as \"all\" | \"done\") or a discriminated union of objects with a shared tag that is one literal in each of them (such as { type: \"add\"; value: number } | { type: \"reset\" })",
+                        );
                     }
                     found = Some(t);
                 }
@@ -615,6 +743,170 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Checks whether a list of non-nullish union branches forms a discriminated union of objects.
+    /// Returns `Ok(Some(Ty::Object(idx)))` if so, `Ok(None)` if not an object union or no shared tag literal.
+    fn try_discriminated_union(&mut self, branches: &[&'a TSType<'a>], span: Span) -> R<Option<Ty>> {
+        if branches.len() < 2 {
+            return Ok(None);
+        }
+        let mut expanded: Vec<(usize, &'a [TSSignature<'a>])> = Vec::new();
+        for b in branches {
+            if !self.union_branch_members(b, self.module, 0, &mut expanded) {
+                return Ok(None);
+            }
+        }
+        if expanded.len() < 2 {
+            return Ok(None);
+        }
+        // Parse every branch's properties and tag literal candidates.
+        struct BranchField {
+            name: String,
+            ty: Ty,
+            null: bool,
+            optional: bool,
+            tag: Option<TagLit>,
+            span: Span,
+        }
+        let mut parsed: Vec<Vec<BranchField>> = Vec::with_capacity(expanded.len());
+        let saved_mod = self.module;
+        for (b_mod, members) in expanded {
+            self.module = b_mod;
+            let mut bfields: Vec<BranchField> = Vec::new();
+            for m in members {
+                let TSSignature::TSPropertySignature(p) = m else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let Some(key) = key_name(&p.key) else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let Some(a) = &p.type_annotation else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let tag = if p.optional { None } else { extract_tag_lit(&a.type_annotation) };
+                let t = match self.annotation(a) {
+                    Ok(t) => t,
+                    Err(()) => {
+                        self.module = saved_mod;
+                        return Err(());
+                    }
+                };
+                if t.is_event() || t == Ty::Void {
+                    self.module = saved_mod;
+                    return self.fail(a.span, format!("{} cannot be kept in a field", self.show(&t)));
+                }
+                if bfields.iter().any(|f| f.name == key) {
+                    self.module = saved_mod;
+                    return self.fail(p.span, format!("{key} is here twice"));
+                }
+                let nil = match &t { Ty::Opt(_, n) => Some(*n), _ => None };
+                let null = nil.is_some_and(|n| n != Nil::Undefined);
+                let ty = match t { Ty::Opt(t, _) => (*t).clone(), t => t };
+                bfields.push(BranchField { name: key, ty, null, optional: p.optional || nil.is_some_and(|n| n != Nil::Null), tag, span: p.span });
+            }
+            parsed.push(bfields);
+        }
+        self.module = saved_mod;
+
+        // Find the first field present as a distinct same-kind literal in every branch.
+        let mut chosen: Option<(String, Vec<TagLit>)> = None;
+        for cand in &parsed[0] {
+            let Some(first_tag) = &cand.tag else { continue };
+            let mut tags = Vec::with_capacity(parsed.len());
+            let mut ok = true;
+            for branch in &parsed {
+                let Some(f) = branch.iter().find(|f| f.name == cand.name) else { ok = false; break };
+                let Some(t) = &f.tag else { ok = false; break };
+                if t.ty() != first_tag.ty() || tags.contains(t) {
+                    ok = false;
+                    break;
+                }
+                tags.push(t.clone());
+            }
+            if ok {
+                chosen = Some((cand.name.clone(), tags));
+                break;
+            }
+        }
+        let Some((tag_field, tags)) = chosen else {
+            return Ok(None);
+        };
+
+        // Merge fields across all variants.
+        let mut field_order: Vec<String> = Vec::new();
+        for branch in &parsed {
+            for f in branch {
+                if !field_order.contains(&f.name) {
+                    field_order.push(f.name.clone());
+                }
+            }
+        }
+
+        let mut merged_fields: Vec<(String, Ty)> = Vec::with_capacity(field_order.len());
+        let mut merged_optional: Vec<String> = Vec::new();
+        let mut nulls: Vec<String> = Vec::new();
+        for fname in &field_order {
+            let mut base_ty: Option<Ty> = None;
+            let mut count = 0usize;
+            let mut any_opt = false;
+            for branch in &parsed {
+                if let Some(f) = branch.iter().find(|f| &f.name == fname) {
+                    count += 1;
+                    any_opt |= f.optional;
+                    let ft = if f.null { f.ty.clone().opt(Nil::Null) } else { f.ty.clone() };
+                    if let Some(prev) = &base_ty {
+                        if *prev != ft {
+                            return self.fail_hint(
+                                f.span,
+                                format!("Field {fname} has different types ({} and {}) in this discriminated union", self.show(prev), self.show(&ft)),
+                                "Give fields with different types different names across variants",
+                            );
+                        }
+                    } else {
+                        base_ty = Some(ft);
+                    }
+                }
+            }
+            let Some(bt) = base_ty else {
+                return self.fail(span, format!("Cannot determine type of field {fname}"));
+            };
+            if matches!(bt, Ty::Opt(..)) {
+                nulls.push(fname.clone());
+            }
+            if count == parsed.len() && !any_opt {
+                merged_fields.push((fname.clone(), bt));
+            } else {
+                merged_optional.push(fname.clone());
+                merged_fields.push((fname.clone(), bt.opt(Nil::Undefined)));
+            }
+        }
+
+        let variants: Vec<VariantInfo> = parsed
+            .iter()
+            .zip(tags)
+            .map(|(branch, tag)| {
+                let mut required = Vec::new();
+                let mut optional = Vec::new();
+                for f in branch {
+                    if f.name == tag_field {
+                        continue;
+                    }
+                    if f.optional {
+                        optional.push(f.name.clone());
+                    } else {
+                        required.push(f.name.clone());
+                    }
+                }
+                VariantInfo { tag, required, optional }
+            })
+            .collect();
+
+        let info = UnionInfo { tag_field, variants, nulls };
+        Ok(Some(self.union_object_type(None, merged_fields, merged_optional, info)))
+    }
+
     /// Makes a value of one type usable as another, or reports why it cannot be.
     pub fn coerce(&mut self, code: String, from: &Ty, to: &Ty, span: Span) -> R<String> {
         if from == to {
@@ -653,11 +945,38 @@ impl<'a> Compiler<'a> {
             (Ty::Object(a), Ty::Object(b)) => {
                 let want = self.objects[*b].fields.clone();
                 let have = self.objects[*a].fields.clone();
+                let left = self.kinds_left(*a, span);
+                if let Some(info) = self.objects[*b].union.clone() {
+                    if let Some(from_info) = self.objects[*a].union.clone() {
+                        let subset = from_info.tag_field == info.tag_field
+                            && left.iter().all(|fv| {
+                                info.variants.iter().any(|tv| {
+                                    tv.tag == fv.tag
+                                        && tv.required.iter().all(|req| fv.required.contains(req))
+                                        && fv.required.iter().all(|f| tv.required.contains(f) || tv.optional.contains(f))
+                                        && fv.optional.iter().all(|f| tv.required.contains(f) || tv.optional.contains(f))
+                                })
+                            });
+                        if !subset {
+                            return self.fail(span, format!("{} does not match {}", self.show(from), self.show(to)));
+                        }
+                    } else {
+                        let has_tag = have.iter().any(|(n, _)| n == &info.tag_field);
+                        let matches_variant = has_tag
+                            && info.variants.iter().any(|v| {
+                                v.required.iter().all(|req| have.iter().any(|(n, _)| n == req))
+                                    && have.iter().all(|(n, _)| n == &info.tag_field || v.required.contains(n) || v.optional.contains(n))
+                            });
+                        if !matches_variant {
+                            return self.fail(span, format!("This object does not match any variant of {}", self.show(to)));
+                        }
+                    }
+                }
                 self.note_order(*b, have.iter().map(|f| f.0.clone()), span);
                 self.turned.push((*a, *b));
                 let mut out = Vec::new();
                 for (n, t) in &want {
-                    let Some((_, h)) = have.iter().find(|h| h.0 == *n) else {
+                    let Some((read, h)) = self.field_of("o", *a, n, &left) else {
                         if let (Ty::Opt(t, _), true) = (t, self.objects[*b].optional.contains(n)) {
                             out.push(format!("f_{}: {}", ident(n), self.nothing(t)));
                             continue;
@@ -665,9 +984,14 @@ impl<'a> Compiler<'a> {
                         return self.fail(span, format!("This value is missing the field {n}, which {} needs", self.show(to)));
                     };
                     if !self.objects[*a].optional.contains(n) {
-                        self.note_blank(*b, n, h, span);
+                        self.note_blank(*b, n, &h, span);
                     }
-                    out.push(format!("f_{0}: {1}", ident(n), self.coerce(format!("o.f_{}.clone()", ident(n)), h, t, span)?));
+                    if let (false, false, Ty::Opt(_, Nil::Undefined | Nil::Both)) = (left.is_empty(), matches!(t, Ty::Opt(..)), &h) {
+                        let check = self.only_if("value", *a, n, &left);
+                        self.report(span, format!("This is {}, which may not have the {n} that {} needs", self.show(from), self.show(to)), check);
+                        return Err(());
+                    }
+                    out.push(format!("f_{}: {}", ident(n), self.coerce(read, &h, t, span)?));
                 }
                 return Ok(format!("{{ let o = {code}; {} }}", self.make(*b, &out.join(", "))));
             }
@@ -720,7 +1044,45 @@ impl<'a> Compiler<'a> {
         let Ty::Opt(_, n) = t else { unreachable!() };
         let test = match n { Nil::Null => "!== null", Nil::Undefined => "!== undefined", Nil::Both => "!= null" };
         let s = self.show(t);
-        self.fail_hint(span, format!("This is {s}, so it may have no value"), format!("Check it first with if (value {test}), give another value with value ?? ..., or use value?.name. If you already check it and still see this, keep the value in a const before the check"))
+        let hint = self.only_some.get(&self.at(span)).cloned().unwrap_or_else(|| format!("Check it first with if (value {test}), give another value with value ?? ..., or use value?.name. If you already check it and still see this, keep the value in a const before the check"));
+        self.fail_hint(span, format!("This is {s}, so it may have no value"), hint)
+    }
+
+    // ---- unions ----
+
+    /// A place in the app, to look up what is known of it.
+    pub fn at(&self, s: Span) -> (usize, u32, u32) {
+        (self.module, s.start, s.end)
+    }
+    /// The variants that a value of type `i`, read at `span`, can still be there. None for what is not a union.
+    pub fn kinds_left(&self, i: usize, span: Span) -> Vec<VariantInfo> {
+        let left = self.kinds.get(&self.at(span));
+        self.objects[i].union.iter().flat_map(|u| &u.variants).filter(|v| left.is_none_or(|l| l.contains(&v.tag))).cloned().collect()
+    }
+    /// Code and type of a field of `o`, a value of type `i` that is one of the variants in `left`.
+    pub fn field_of(&self, o: &str, i: usize, n: &str, left: &[VariantInfo]) -> Option<(String, Ty)> {
+        let t = self.objects[i].fields.iter().find(|f| f.0 == n)?.1.clone();
+        let code = format!("{o}.f_{}.clone()", ident(n));
+        let sure = !left.is_empty() && left.iter().all(|v| v.required.iter().any(|r| r == n));
+        Some(match (t, &self.objects[i].union) {
+            (Ty::Opt(t, _), Some(u)) if sure && u.nulls.iter().any(|x| x == n) => (code, Ty::Opt(t, Nil::Null)),
+            (Ty::Opt(t, _), Some(_)) if sure => (format!("known({code})"), (*t).clone()),
+            (t, _) => (code, t),
+        })
+    }
+    /// How to find out that the union `o` has this field, if only some of the variants in `left` do.
+    pub fn only_if(&self, o: &str, i: usize, n: &str, left: &[VariantInfo]) -> Option<String> {
+        let u = self.objects[i].union.as_ref()?;
+        let tags: Vec<String> = left.iter().filter(|v| v.required.iter().any(|r| r == n)).map(|v| format!("{o}.{} === {}", u.tag_field, v.tag.show())).collect();
+        (!tags.is_empty() && tags.len() < left.len()).then(|| format!("Check first which one it is, such as if ({}). If you already do, keep the value in a const before the check", tags.join(" || ")))
+    }
+    /// Code for whether the object `o` of type `i` has an optional field, as `Object.keys` sees it.
+    pub fn has_field(&self, i: usize, n: &str) -> String {
+        let there = format!("o.f_{}.is_some()", ident(n));
+        match &self.objects[i].union {
+            Some(u) if u.nulls.iter().any(|x| x == n) => format!("({there} || {})", u.needs(&format!("o.f_{}", ident(&u.tag_field)), n)),
+            _ => there,
+        }
     }
 
     /// Whether a type holds itself, so that it needs a place of its own.
