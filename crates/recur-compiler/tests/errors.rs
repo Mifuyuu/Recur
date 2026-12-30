@@ -173,6 +173,25 @@ fn components_and_files() {
     error("export default function App() {\n  const x = parseJson<number>(\"1\");\n  return null;\n}", "", 2, "parseJson is not imported");
     error("export default function App() {\n  const s = new Set();\n  return null;\n}", "", 2, "what the Set holds");
     error("export default function App() {\n  const s = new Set<{ a: number }>();\n  return null;\n}", "", 2, "Set values must be string, number or boolean");
+    for (line, words) in [
+        ("const x = new Date(\"31/12/2026\");", "This date cannot be read"),
+        ("const x = new Date(\"2026-1-5\");", "This date cannot be read"),
+        ("const x = new Date(...[1]);", "... is not supported here yet"),
+        ("const x = new Date(true);", "cannot be created from boolean"),
+        ("const x = `${new Date()}`;", "Date cannot be turned into text on its own"),
+        ("const x = new Date().toLocaleDateString();", "Put the text together"),
+        ("const x = new Date() === new Date();", "a.getTime() === b.getTime()"),
+        ("const x = new Date(2) - new Date(1);", "date.getTime()"),
+        ("const x = new Date().setHours();", "expects 1 to 4 values"),
+        ("const x = JSON.stringify({ at: new Date() });", "date.toISOString()"),
+        ("const x = Date.parse(\"2026\");", "There is no Date.parse yet"),
+        ("const x: Date = 5;", "new Date(...)"),
+    ] {
+        error(&format!("export default function App() {{\n  {line}\n  return null;\n}}"), "", 2, words);
+    }
+    for text in ["2026", "2026-12", "2026-12-31 18:30", "2026-12-31T18:30:05.123+07:00", "+012026-01-01"] {
+        assert!(run(&format!("export default function App() {{\n  const x = new Date(\"{text}\");\n  return <p>{{x.getTime()}}</p>;\n}}"), "").errors.is_empty(), "{text}");
+    }
     error("export default function App() {\n  const m = new Map<{ a: number }, number>();\n  return null;\n}", "", 2, "Map keys must be string, number or boolean");
 }
 

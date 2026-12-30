@@ -6,7 +6,7 @@ use recur_runtime::native::{self, Failure};
 use recur_runtime::outside::PickedImage;
 use recur_runtime::store::{Event, Handler, Store};
 use recur_runtime::vector::Drawing;
-use recur_runtime::{value, Dep, Gate, JobRef, Later, LogPart, MenuItem, NodeRef, On, PickedFile, Ref, Str, Task, Trouble, Turn, Wish};
+use recur_runtime::{date, value, Dep, Gate, JobRef, Later, LogPart, MenuItem, NodeRef, On, PickedFile, Ref, Str, Task, Trouble, Turn, Wish};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -1003,6 +1003,12 @@ pub fn one(name: &str) -> Option<One> {
         "log10" => |v| Ok(V::Num(num(v)?.log10())),
         "cbrt" => |v| Ok(V::Num(num(v)?.cbrt())),
         "parse_float" => |v| Ok(V::Num(value::parse_float(&text(v)?))),
+        "date_at" => |v| Ok(V::Date(date::date_at(num(v)?))),
+        "date_from" => |v| Ok(V::Date(date::date_from(&text(v)?))),
+        "date_copy" => |v| Ok(V::Date(date::date_copy(&day(v)?))),
+        "date_of" => |v| Ok(V::Date(date::date_of(numbers(v)?))),
+        "date_time" => |v| Ok(V::Num(date::date_time(&day(v)?))),
+        "date_text" => |v| Ok(V::Str(date::date_text(&day(v)?))),
         "chars" => |v| Ok(V::list(value::chars(&text(v)?).iter().cloned().map(V::Str).collect())),
         "reversed" => |v| Ok(V::List(value::reversed(&list(v)?))),
         "known" => |v| maybe(v)?.ok_or_else(|| Out::Stop("A value that was said to be there (with ! for example) is null or undefined".into())),
@@ -1025,6 +1031,9 @@ pub fn two(name: &str) -> Option<Pair> {
         "powf" => |a, b| Ok(V::Num(num(a)?.powf(num(b)?))),
         "atan2" => |a, b| Ok(V::Num(num(a)?.atan2(num(b)?))),
         "hypot" => |a, b| Ok(V::Num(num(a)?.hypot(num(b)?))),
+        "date_part" => |a, b| Ok(V::Num(date::date_part(&day(a)?, num(b)?))),
+        "date_part_utc" => |a, b| Ok(V::Num(date::date_part_utc(&day(a)?, num(b)?))),
+        "date_put" => |a, b| Ok(V::Num(date::date_put(&day(a)?, num(b)?))),
         "item_at" => |a, b| Ok(option(value::item_at(&list(a)?, num(b)?))),
         "item_from" => |a, b| Ok(option(value::item_from(&list(a)?, num(b)?))),
         "text_order" => |a, b| Ok(V::Num(value::text_order(&text(a)?, &text(b)?))),
@@ -1040,6 +1049,12 @@ pub fn two(name: &str) -> Option<Pair> {
         _ => return None,
     })
 }
+fn day(v: V) -> Result<recur_runtime::JsDate, Out> {
+    match v { V::Date(d) => Ok(d), v => wrong("a date", &v) }
+}
+fn numbers(v: V) -> Result<Vec<f64>, Out> {
+    list(v)?.iter().cloned().map(num).collect()
+}
 fn option(v: Option<V>) -> V {
     v.map_or(V::Maybe(None), V::some)
 }
@@ -1053,6 +1068,7 @@ pub fn many(name: &str) -> Option<Many> {
     }
     Some(match name {
         "random" => |_| Ok(V::Num(value::random())),
+        "date_set" => |a| { let [d, n, v] = args(a)?; Ok(V::Num(date::date_set(&day(d)?, num(n)?, numbers(v)?))) },
         "text_slice" => |a| { let [s, a, b] = args(a)?; Ok(V::Str(value::text_slice(&text(s)?, end(a)?, end(b)?))) },
         "substring" => |a| { let [s, a, b] = args(a)?; Ok(V::Str(value::substring(&text(s)?, end(a)?, end(b)?))) },
         "replace" => |a| { let [s, a, b, all] = args(a)?; Ok(V::Str(value::replace(&text(s)?, &text(a)?, &text(b)?, truth(all)?))) },

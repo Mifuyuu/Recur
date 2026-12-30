@@ -69,10 +69,10 @@
 - JSON: `JSON.stringify(value)` ซึ่งเขียนช่องตามลำดับในชนิด และ `parseJson<T>(text)` จาก `"recur"` ซึ่งได้ `null` ถ้าข้อความเขียนผิดหรือไม่ตรงกับ `T` ส่วน `JSON.parse` ใช้ไม่ได้ เพราะไม่มีอะไรดักข้อผิดพลาดของมันได้
 - ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
-- เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
+- เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()` และ `new Date()` พร้อมเมธอด `get...` กับ `set...` ดู [วันที่และเวลา](guide/dates.md)
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: วันที่แบบ `new Date()`, regular expression, `class`, `for...in`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
+ยังไม่มี: regular expression, `class`, `for...in`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 
@@ -122,6 +122,6 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **ภาษาที่เขียนจากขวาไปซ้าย** ยังไม่รองรับ
 - **รูป** ยังไม่มี gif, ภาพเคลื่อนไหวใน WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` และการส่งรูปขึ้นเซิร์ฟเวอร์ รูปที่ `import` ใช้ได้เฉพาะ PNG กับ JPEG
 - **ตัววาด GPU** ยังวาดรูป svg ไล่สี เงา และ `opacity` ไม่ได้ ถ้าแอปใช้ ตัวแปลจะไม่ยอม build แบบ `--painter gpu`
-- **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน, cookie และการอ่านเนื้อหาของคำตอบที่เป็น error
+- **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน และ cookie
 - **ไฟล์ของผู้ใช้** เปิดได้ทีละไฟล์ เฉพาะข้อความและรูป ยังเลือกหลายไฟล์ ทั้งโฟลเดอร์ หรือไฟล์ชนิดอื่นไม่ได้
 - **ช่องบรรทัดเดียว** เริ่มช้าเมื่อข้อความยาวเกินราว 10 KB ถ้าต้องการข้อความยาวให้ใช้ `textarea` ซึ่งลองถึง 1 MB แล้วยังเร็ว

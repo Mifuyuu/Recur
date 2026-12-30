@@ -159,6 +159,7 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(())
             }
+            Ty::Date => self.fail_hint(span, "Date cannot be used here", "Use a string with date.toISOString(), and read it back with new Date(text)"),
             _ => {
                 let s = self.show(t);
                 self.fail_hint(span, format!("{s} cannot be used here"), "Available: number, string, boolean, and lists and { ... } of these")

@@ -17,6 +17,7 @@ mod picks;
 pub mod pictures;
 #[cfg(feature = "update")]
 pub mod update;
+pub mod zone;
 
 pub use dialog::Ask;
 pub use engine::{Answer, Engine, FileOp, Fresh, Job, Left, Note, Parse, Plain, Setup, UrlOpener, EVENTS_WAITING, FILES_WAITING, WORK_RUNNING, WORK_WAITING};

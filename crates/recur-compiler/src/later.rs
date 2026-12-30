@@ -729,6 +729,9 @@ impl<'a> Compiler<'a> {
     pub fn new_(&mut self, n: &'a NewExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
         let Expression::Identifier(i) = &n.callee else { return self.fail(n.span, "This use of new is not supported yet") };
         let args: Vec<&'a Expression<'a>> = n.arguments.iter().filter_map(|a| a.as_expression()).collect();
+        if args.len() != n.arguments.len() {
+            return self.fail(n.span, "... is not supported here yet");
+        }
         match (i.name.as_str(), &args[..]) {
             ("Error", [m]) => {
                 let m = self.expr_as(m, &Ty::Str)?;
@@ -842,7 +845,29 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
-            ("Date", _) => self.fail_hint(n.span, "new Date is not supported yet", "Date.now() works"),
+            ("Date", []) => Ok(("date_at(date_now())".into(), Ty::Date)),
+            ("Date", [x]) => {
+                if let Expression::StringLiteral(s) = x.without_parentheses() {
+                    if !is_date(s.value.as_str().unwrap_or("")) {
+                        return self.fail_hint(x.span(), "This date cannot be read", "Write it like \"2026-12-31\" or \"2026-12-31T18:30\", or as numbers with new Date(2026, 11, 31), where January is 0");
+                    }
+                }
+                let (c, t) = self.expr(x, None)?;
+                match t {
+                    Ty::Num => Ok((format!("date_at({c})"), Ty::Date)),
+                    Ty::Str => Ok((format!("date_from(&{c})"), Ty::Date)),
+                    Ty::Date => Ok((format!("date_copy(&{c})"), Ty::Date)),
+                    Ty::Opt(..) => self.perhaps_nothing(x.span(), &t),
+                    t => self.fail(x.span(), format!("new Date cannot be created from {}", self.show(&t))),
+                }
+            }
+            ("Date", _) => {
+                if args.len() > 7 {
+                    return self.fail(n.span, "new Date takes at most 7 values");
+                }
+                let v = args.iter().map(|x| self.expr_as(x, &Ty::Num)).collect::<R<Vec<_>>>()?;
+                Ok((format!("date_of(vec![{}])", v.join(", ")), Ty::Date))
+            }
             (x, _) => self.fail(n.span, format!("new {x} is not supported yet")),
         }
     }
@@ -908,4 +933,15 @@ fn promise_all<'b, 'a>(x: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
     let Expression::CallExpression(c) = x else { return None };
     let Expression::StaticMemberExpression(m) = &c.callee else { return None };
     (matches!(&m.object, Expression::Identifier(i) if i.name == "Promise") && m.property.name == "all").then(|| c.arguments.first()?.as_expression()).flatten()
+}
+
+/// Whether a date that is written out has a form that the app reads. See `date.rs` of the runtime.
+fn is_date(s: &str) -> bool {
+    let shape: String = s.chars().map(|c| if c.is_ascii_digit() { '9' } else { c }).collect();
+    let (day, time) = shape.split_once(['T', ' ']).map_or((&*shape, None), |(d, t)| (d, Some(t)));
+    let day_ok = ["9999", "9999-99", "9999-99-99"].contains(&day.strip_prefix(['+', '-']).and_then(|d| d.strip_prefix("99")).unwrap_or(day));
+    day_ok && time.is_none_or(|t| {
+        let t = t.strip_suffix('Z').or(t.strip_suffix("+99:99")).or(t.strip_suffix("-99:99")).or(t.strip_suffix("+9999")).or(t.strip_suffix("-9999")).unwrap_or(t);
+        t == "99:99" || t == "99:99:99" || t.strip_prefix("99:99:99.").is_some_and(|f| !f.is_empty() && f.chars().all(|c| c == '9'))
+    })
 }

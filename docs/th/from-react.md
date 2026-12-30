@@ -36,6 +36,6 @@
 
 - แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript
 - `useContext`, hook ที่เขียนเอง และ class component
-- `new Date()` และ regular expression
+- regular expression และ `toLocaleDateString` ดู [วันที่และเวลา](guide/dates.md)
 
 รายการทั้งหมดอยู่ใน[ภาษาที่ใช้ได้](LANGUAGE.md) และ [CSS ที่ใช้ได้](reference/css.md)

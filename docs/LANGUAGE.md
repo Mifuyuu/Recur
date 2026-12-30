@@ -69,10 +69,10 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - JSON: `JSON.stringify(value)`, which writes fields in the order of the type, and `parseJson<T>(text)` from `"recur"`, which is `null` when the text is not valid or does not fit `T`. `JSON.parse` is refused, because nothing could catch the error it throws
 - Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
-- Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
+- Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`, and `new Date()` with its `get...` and `set...` methods. See [dates and times](guide/dates.md)
 - `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-Not available yet: dates with `new Date()`, regular expressions, `class`, `for...in`, mixed types such as `number | string`, and npm packages
+Not available yet: regular expressions, `class`, `for...in`, mixed types such as `number | string`, and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 
@@ -122,6 +122,6 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **Languages written from right to left** are not supported yet.
 - **Images:** not available yet are gif, animated WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` and uploading images to a server. Images you `import` have to be PNG or JPEG.
 - **The GPU painter** cannot draw svg, gradients, shadows or `opacity` yet. If your app uses them, the compiler refuses to build with `--painter gpu`.
-- **`localStorage` and `fetch`** do not exist. Use `saveData` and `fetchJson`. WebSocket, streaming, cookies and reading the contents of an error response are not available yet.
+- **`localStorage` and `fetch`** do not exist. Use `saveData` and `fetchJson`. WebSocket, streaming and cookies are not available yet.
 - **The user's files** can be opened one at a time, and only text and images. Picking several files, whole folders or other kinds of files does not work yet.
 - **Single-line fields** get slow when the text is longer than about 10 KB. For long text use `textarea`, which was still fast with 1 MB in a test.

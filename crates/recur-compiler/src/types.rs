@@ -45,6 +45,7 @@ pub enum Ty {
     EmptyArray,
     Set(Rc<Ty>),
     Map(Rc<Ty>, Rc<Ty>),
+    Date,
     /// Iterable returned by `set.values()`, `map.keys()`, `map.values()`.
     Iter(Rc<Ty>),
     /// `T | null` and the like.
@@ -144,6 +145,7 @@ impl<'a> Compiler<'a> {
             Ty::EmptyArray => "List<()>".into(),
             Ty::Set(t) => format!("JsSet<{}>", self.rust(t)),
             Ty::Map(k, v) => format!("JsMap<{}, {}>", self.rust(k), self.rust(v)),
+            Ty::Date => "JsDate".into(),
             Ty::Iter(t) => format!("List<{}>", self.rust(t)),
             Ty::Opt(t, _) => format!("Option<{}>", self.rust(t)),
             Ty::Nil(_) => "Option<()>".into(),
@@ -182,6 +184,7 @@ impl<'a> Compiler<'a> {
             Ty::EmptyArray => "[]".into(),
             Ty::Set(t) => format!("Set<{}>", self.show(t)),
             Ty::Map(k, v) => format!("Map<{}, {}>", self.show(k), self.show(v)),
+            Ty::Date => "Date".into(),
             Ty::Iter(t) => format!("Iterable<{}>", self.show(t)),
             Ty::Object(i) => match &self.objects[*i].name {
                 Some(n) => n.clone(),
@@ -332,6 +335,7 @@ impl<'a> Compiler<'a> {
                         }
                         match name.trim_start_matches("React.") {
                             "ReactNode" | "JSX.Element" | "ReactElement" => Ok(Ty::Element),
+                            "Date" => Ok(Ty::Date),
                             "Task" => Ok(Ty::Task),
                             "PickedFile" => Ok(Ty::File),
                             "CommandError" | "Error" => Ok(self.error_type()),
@@ -477,6 +481,8 @@ impl<'a> Compiler<'a> {
             (Ty::Nil(Nil::Null), _) => Some("If it can be empty, add | null to the type, such as string | null"),
             (Ty::Nil(_), _) => Some("If it can be empty, add | undefined to the type, or ? after the name of the field"),
             (Ty::Num, Ty::Str) => Some("Convert it with String(...)"),
+            (Ty::Date, Ty::Num) => Some("Use date.getTime(), which is a number of milliseconds"),
+            (Ty::Str | Ty::Num, Ty::Date) => Some("Make one with new Date(...)"),
             (Ty::Num | Ty::Str, Ty::Bool) => Some("Write the condition out, such as n > 0 or text !== \"\""),
             (Ty::Promise(t), x) if **t == *x => Some("Add await before this call, in an async function"),
             (x, Ty::Promise(t)) if **t == *x => Some("Add async before the function that returns this value"),
@@ -530,7 +536,7 @@ impl<'a> Compiler<'a> {
             Ty::File => format!("Dep::num({code}.number())"),
             // It is the same one for as long as the component is there.
             Ty::Ref(_) | Ty::NodeRef => "Dep::bool(true)".into(),
-            Ty::Set(_) | Ty::Map(..) => format!("{code}.dep()"),
+            Ty::Set(_) | Ty::Map(..) | Ty::Date => format!("{code}.dep()"),
             // One that can hold itself is the same as long as it is the same one, as in React.
             Ty::Object(i) if self.holds_itself(*i) => format!("Dep::held({code}.0)"),
             Ty::Object(i) => {

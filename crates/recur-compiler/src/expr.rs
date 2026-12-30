@@ -406,9 +406,10 @@ impl<'a> Compiler<'a> {
             "Infinity" => Ok(("f64::INFINITY".into(), Ty::Num)),
             "localStorage" | "sessionStorage" => self.fail_hint(span, format!("There is no {name}, because the app does not run in a browser"), "Keep data with saveData and read it with loadData from \"recur\""),
             "fetch" => self.fail_hint(span, "There is no fetch, because the app does not run in a browser", "Use fetchJson or fetchText from \"recur\", such as fetchJson<City[]>(\"https://...\", { onDone: (cities) => ..., onError: (e) => ... })"),
-            "window" | "document" | "requestAnimationFrame" | "alert" | "Date" | "JSON" => {
+            "window" | "document" | "requestAnimationFrame" | "alert" | "JSON" => {
                 self.fail(span, format!("There is no {name}, because the app does not run in a browser"))
             }
+            "Date" => self.fail_hint(span, "Date cannot be used like this", "Use new Date(...) or Date.now()"),
             _ if crate::native::FUNCTIONS.contains(&name) => {
                 let like = if name.ends_with("Window") { format!("Such as onClick={{() => {name}()}}") } else { format!("Such as () => {name}(...)") };
                 self.fail_hint(span, format!("{name} can only be called, not passed on as a value"), like)
@@ -484,7 +485,8 @@ impl<'a> Compiler<'a> {
                     return self.fail(b.span, format!("Cannot compare {x} with {y}, because they can never be equal"));
                 }
                 if !matches!(tl, Ty::Num | Ty::Str | Ty::Bool) {
-                    return self.fail_hint(b.span, format!("{} cannot be compared directly yet", self.show(&tl)), "Compare the fields, such as a.id === b.id");
+                    let hint = if tl == Ty::Date { "Two dates are never the same one. Compare a.getTime() === b.getTime()" } else { "Compare the fields, such as a.id === b.id" };
+                    return self.fail_hint(b.span, format!("{} cannot be compared directly yet", self.show(&tl)), hint);
                 }
                 let op = if b.operator == B::StrictEquality { "==" } else { "!=" };
                 return Ok((format!("({l} {op} {r})"), Ty::Bool));
@@ -509,6 +511,10 @@ impl<'a> Compiler<'a> {
         if tl == Ty::Str && op.contains(['<', '>']) {
             let r = self.expr_as(&b.right, &Ty::Str)?;
             return Ok((format!("(text_order(&{l}, &{r}) {op} 0f64)"), Ty::Bool));
+        }
+        if tl == Ty::Date && op.contains(['<', '>']) {
+            let r = self.expr_as(&b.right, &Ty::Date)?;
+            return Ok((format!("(date_time(&{l}) {op} date_time(&{r}))"), Ty::Bool));
         }
         let l = self.coerce(l, &tl, &Ty::Num, b.left.span())?;
         let r = self.expr_as(&b.right, &Ty::Num)?;
@@ -822,6 +828,7 @@ impl<'a> Compiler<'a> {
                     return Ok((format!("{f}({})", self.expr_as(x, &Ty::Num)?), Ty::Bool));
                 }
                 "Date" if free && name == "now" && args.is_empty() => return Ok(("date_now()".into(), Ty::Num)),
+                "Date" if free => return self.fail_hint(span, format!("There is no Date.{name} yet"), "Available: Date.now() and new Date(...), such as new Date(text).getTime()"),
                 "Promise" if free => return self.promise_static(name, args, span),
                 "Array" if free && name == "from" => return self.array_from(span, args),
                 "Object" if free => return self.object_static(span, name, args),
@@ -889,6 +896,36 @@ impl<'a> Compiler<'a> {
                         Ok((format!("{{ let a = {o}; let mut f = {f}; let mut at = -1f64; {} {{ f({st}, a.value_at(at), a.key_at(at)); }} }}", walk("each", "a")), Ty::Void))
                     }
                     _ => self.fail_hint(m.property.span, format!(".{name}() on a Map is not supported yet"), "Available: get, set, has, delete, clear, keys, values, forEach and size"),
+                }
+            }
+            (Ty::Date, _) => {
+                const PARTS: [&str; 8] = ["FullYear", "Month", "Date", "Hours", "Minutes", "Seconds", "Milliseconds", "Day"];
+                let part = |start: &str| name.strip_prefix(start).and_then(|n| PARTS.iter().position(|p| *p == n));
+                if let Some(n) = part("get") {
+                    count(self, 0)?;
+                    return Ok((format!("date_part(&{o}, {n}f64)"), Ty::Num));
+                }
+                if let Some(n) = part("getUTC") {
+                    count(self, 0)?;
+                    return Ok((format!("date_part_utc(&{o}, {n}f64)"), Ty::Num));
+                }
+                if let Some(n) = part("set").filter(|n| *n < 7) {
+                    let most = if n < 3 { 3 - n } else { 7 - n };
+                    if args.is_empty() || args.len() > most {
+                        return self.fail(span, format!("{name} expects 1 to {most} values, but got {}", args.len()));
+                    }
+                    let v = args.iter().map(|x| self.expr_as(x, &Ty::Num)).collect::<R<Vec<_>>>()?;
+                    return Ok((format!("date_set(&{o}, {n}f64, vec![{}])", v.join(", ")), Ty::Num));
+                }
+                match name {
+                    "getTime" | "valueOf" => { count(self, 0)?; Ok((format!("date_time(&{o})"), Ty::Num)) }
+                    "getTimezoneOffset" => { count(self, 0)?; Ok((format!("date_part(&{o}, 8f64)"), Ty::Num)) }
+                    "setTime" => { count(self, 1)?; let v = self.expr_as(args[0], &Ty::Num)?; Ok((format!("date_put(&{o}, {v})"), Ty::Num)) }
+                    "toISOString" => { count(self, 0)?; Ok((format!("date_text(&{o})"), Ty::Str)) }
+                    _ => {
+                        let hint = if name.starts_with("to") { "Put the text together, such as `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`, or use toISOString()" } else { "Available: getFullYear, getMonth, getDate, getDay, getHours, getMinutes, getSeconds, getMilliseconds, getTime, the same with set and with getUTC, getTimezoneOffset and toISOString" };
+                        self.fail_hint(m.property.span, format!(".{name}() on a Date is not supported yet"), hint)
+                    }
                 }
             }
             (Ty::Object(i), "header") if self.objects[*i].name.as_deref() == Some("Reply") => {
@@ -1508,6 +1545,7 @@ impl<'a> Compiler<'a> {
                 let s = self.show(&t);
                 self.fail_hint(span, format!("This is {s}, so it may have no value to turn into text"), "Give another value with ??, such as ${name ?? \"\"}")
             }
+            Ty::Date => self.fail_hint(span, "Date cannot be turned into text on its own", "Put the text together, such as ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}, or use d.toISOString()"),
             t => {
                 let s = self.show(&t);
                 self.fail(span, format!("{s} cannot be turned into text"))

@@ -5,6 +5,7 @@ pub mod access;
 pub mod app;
 pub mod bar;
 mod color;
+pub mod date;
 pub mod dom;
 mod edit;
 pub mod images;
@@ -40,6 +41,7 @@ pub use menu::MenuItem;
 pub use native::{FileInfo, JobRef, LogPart, PickedFile};
 pub use recur_native::Update;
 pub use store::{Dep, Dispatch, EffectFn, Event, Setter, Store, Task};
+pub use date::JsDate;
 pub use value::{JsMap, JsSet, Key, List, MapKey, Str};
 #[cfg(feature = "window")]
 pub use window::run;
