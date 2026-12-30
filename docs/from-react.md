@@ -18,9 +18,8 @@ If you already write React, you can use nearly everything you know. This page co
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md), with the server declared in `recur.json` |
 | `localStorage` | [`saveData` and `loadData`](guide/files.md) |
 | `style={{ color: "red" }}` | A class in a `.css` file |
-| `<ul>`, `<li>`, `<a>` | `<div>` and `<button>` |
+| `<a>` | `<button>` |
 | `<select>` | Several buttons, or [`showMenu`](guide/menus.md) |
-| `<label htmlFor>` | Put the field inside the `<label>` |
 | react-window | The built-in [`<VirtualList>`](guide/long-lists.md) |
 | Web Worker | A [Rust command](guide/native.md) |
 

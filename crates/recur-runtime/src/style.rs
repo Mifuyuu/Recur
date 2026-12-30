@@ -9,8 +9,13 @@ use taffy::style::{AlignContent, AlignItems, BoxSizing, Display, FlexDirection, 
 pub enum Tag {
     Body, Div, Span, P, H1, H2, H3, H4, H5, H6, Button, Section, Header, Footer, Main, Nav, Article, Aside, Label,
     Form, Strong, B, Em, I, Small, Code, Br, Img, Svg, Input, Textarea,
+    Ul, Ol, Li, Hr, Pre,
     /// `<input type="checkbox">`. Selectors see it as `input`.
     Checkbox,
+    /// `<input type="radio">`. Selectors see it as `input`.
+    Radio,
+    /// `<input type="range">`. Selectors see it as `input`.
+    Range,
     /// `<VirtualList>`. Selectors see it as `div`.
     List,
     /// A run of text. Never matched by a selector.
@@ -24,14 +29,14 @@ impl Tag {
     }
     /// Sits in a line of text as one piece by default, like a big letter.
     fn is_piece(self) -> bool {
-        matches!(self, Tag::Button | Tag::Img | Tag::Svg | Tag::Input | Tag::Textarea | Tag::Checkbox)
+        matches!(self, Tag::Button | Tag::Img | Tag::Svg | Tag::Input | Tag::Textarea | Tag::Checkbox | Tag::Radio | Tag::Range)
     }
     /// Has a text buffer that can be typed into.
     pub fn is_edit(self) -> bool {
         matches!(self, Tag::Input | Tag::Textarea)
     }
     pub fn selector(self) -> Tag {
-        match self { Tag::Checkbox => Tag::Input, Tag::List => Tag::Div, t => t }
+        match self { Tag::Checkbox | Tag::Radio | Tag::Range => Tag::Input, Tag::List => Tag::Div, t => t }
     }
 }
 
@@ -56,6 +61,10 @@ pub enum BorderPaint {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BorderStyle { None, Solid, Dashed, Dotted }
+
+/// `list-style`: what stands to the left of `<li>`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Marker { None, Disc, Decimal }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TextTransform { None, Uppercase, Lowercase, Capitalize }
@@ -294,7 +303,7 @@ pub enum Decl {
     OverflowX(Over), OverflowY(Over), BorderBox(bool), Cursor(Cursor),
     OutlineWidth(f32), OutlineStyle(BorderStyle), OutlineColor(BorderPaint), OutlineOffset(f32),
     ObjectFit(Fit), Italic(bool), Decoration(u8), BreakWord(Cut), Accent(Color),
-    AspectRatio(Option<f32>), Visible(bool),
+    AspectRatio(Option<f32>), Visible(bool), ListStyle(Marker),
     Position(Place), Inset(u8, Len), ZIndex(Option<i32>), Opacity(f32), Transform(&'static Shift), BoxShadow(&'static [Shadow]),
     GridColumns(&'static [Tracks]), GridRows(&'static [Tracks]), GridAutoColumns(&'static [Track]), GridAutoRows(&'static [Track]),
     /// Bit 0: columns first. Bit 1: dense.
@@ -413,6 +422,8 @@ pub struct Computed {
     pub accent: Color,
     /// `visibility`: inherited; hidden boxes keep their layout space but are not painted or hit.
     pub visible: bool,
+    /// `list-style`: inherited, so that `<ul>` decides for its `<li>`.
+    pub marker: Marker,
     /// `text-overflow: ellipsis`
     pub ellipsis: bool,
     pub place: Place,
@@ -443,7 +454,7 @@ impl Computed {
     }
     /// Whether children could look different under `o`.
     pub fn same_for_children(&self, o: &Computed) -> bool {
-        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.layout.display == o.layout.display
+        self.text == o.text && self.cursor == o.cursor && self.accent == o.accent && self.hits == o.hits && self.select == o.select && self.visible == o.visible && self.marker == o.marker && self.layout.display == o.layout.display
     }
     /// How far shadows and the ring around it reach out of the box.
     pub fn reach(&self) -> f32 {
@@ -690,6 +701,24 @@ const DEFAULTS: &[Rule] = &[
         FRAME[0], FRAME[1], FRAME[2], FRAME[3], FRAME[4], FRAME[5], FRAME[6], FRAME[7], FRAME[8], FRAME[9], FRAME[10], FRAME[11],
         Decl::Radius(0, 2.0), Decl::Radius(1, 2.0), Decl::Radius(2, 2.0), Decl::Radius(3, 2.0),
     ]),
+    ua!(Ul, &[Decl::ListStyle(Marker::Disc), Decl::MarginEm(0, 1.0), Decl::MarginEm(2, 1.0), Decl::Padding(3, Len::Px(28.0))]),
+    ua!(Ol, &[Decl::ListStyle(Marker::Decimal), Decl::MarginEm(0, 1.0), Decl::MarginEm(2, 1.0), Decl::Padding(3, Len::Px(28.0))]),
+    ua!(Hr, &[
+        Decl::Margin(0, Len::Px(8.0)), Decl::Margin(2, Len::Px(8.0)), Decl::Height(Len::Px(0.0)),
+        Decl::BorderWidth(0, 1.0), Decl::BorderStyle(0, BorderStyle::Solid), Decl::BorderColor(0, BorderPaint::Rgba(0xffcbd5e1)),
+    ]),
+    ua!(Pre, &[Decl::WhiteSpace(WhiteSpace::Pre), Decl::MarginEm(0, 1.0), Decl::MarginEm(2, 1.0)]),
+    ua!(Radio, &[
+        Decl::BorderBox(true), Decl::Width(Len::Px(13.0)), Decl::Height(Len::Px(13.0)), Decl::Cursor(Cursor::Default), Decl::Background(0xffffffff),
+        Decl::Padding(0, Len::Px(0.0)), Decl::Padding(1, Len::Px(0.0)), Decl::Padding(2, Len::Px(0.0)), Decl::Padding(3, Len::Px(0.0)),
+        Decl::Margin(0, Len::Px(3.0)), Decl::Margin(1, Len::Px(3.0)), Decl::Margin(2, Len::Px(3.0)), Decl::Margin(3, Len::Px(4.0)),
+        FRAME[0], FRAME[1], FRAME[2], FRAME[3], FRAME[4], FRAME[5], FRAME[6], FRAME[7], FRAME[8], FRAME[9], FRAME[10], FRAME[11],
+        Decl::Radius(0, 999.0), Decl::Radius(1, 999.0), Decl::Radius(2, 999.0), Decl::Radius(3, 999.0),
+    ]),
+    ua!(Range, &[
+        Decl::BorderBox(true), Decl::Width(Len::Px(129.0)), Decl::Height(Len::Px(16.0)), Decl::Cursor(Cursor::Pointer), Decl::UserSelect(Select::None),
+        Decl::Margin(0, Len::Px(2.0)), Decl::Margin(1, Len::Px(2.0)), Decl::Margin(2, Len::Px(2.0)), Decl::Margin(3, Len::Px(2.0)),
+    ]),
     ua!(List, &[Decl::OverflowX(Over::Auto), Decl::OverflowY(Over::Auto)]),
     state!(None, FOCUS_VISIBLE, &[
         Decl::OutlineWidth(2.0), Decl::OutlineStyle(BorderStyle::Solid), Decl::OutlineColor(BorderPaint::Rgba(0xff2563eb)), Decl::OutlineOffset(0.0),
@@ -698,6 +727,8 @@ const DEFAULTS: &[Rule] = &[
     state!(Some(Tag::Input), DISABLED, &[Decl::Color(0xff808080), Decl::Background(0xfff4f4f4), Decl::Cursor(Cursor::Default)]),
     state!(Some(Tag::Textarea), DISABLED, &[Decl::Color(0xff808080), Decl::Background(0xfff4f4f4), Decl::Cursor(Cursor::Default)]),
     state!(Some(Tag::Checkbox), DISABLED, &[Decl::Background(0xffe0e0e0)]),
+    state!(Some(Tag::Radio), DISABLED, &[Decl::Background(0xffe0e0e0)]),
+    state!(Some(Tag::Range), DISABLED, &[Decl::Cursor(Cursor::Default)]),
     state!(Some(Tag::Button), DISABLED, &[Decl::Color(0xffa0a0a0)]),
 ];
 
@@ -706,14 +737,17 @@ const DARK_FRAME: [Decl; 4] = [Decl::BorderColor(0, LIGHT_GRAY), Decl::BorderCol
 /// The same for pages with `color-scheme: dark`. These come after the ones above.
 const DARK: &[Rule] = &[
     ua!(Body, &[Decl::Color(0xffffffff)]),
+    ua!(Hr, &[Decl::BorderColor(0, BorderPaint::Rgba(0xff475569))]),
     ua!(Button, &[Decl::Color(0xffffffff), Decl::Background(0xff6b6b6b), DARK_FRAME[0], DARK_FRAME[1], DARK_FRAME[2], DARK_FRAME[3]]),
     ua!(Input, &[Decl::Color(0xffffffff), Decl::Background(0xff3b3b3b), DARK_FRAME[0], DARK_FRAME[1], DARK_FRAME[2], DARK_FRAME[3]]),
     ua!(Textarea, &[Decl::Color(0xffffffff), Decl::Background(0xff3b3b3b), DARK_FRAME[0], DARK_FRAME[1], DARK_FRAME[2], DARK_FRAME[3]]),
     ua!(Checkbox, &[Decl::Background(0xff3b3b3b), DARK_FRAME[0], DARK_FRAME[1], DARK_FRAME[2], DARK_FRAME[3]]),
+    ua!(Radio, &[Decl::Background(0xff3b3b3b), DARK_FRAME[0], DARK_FRAME[1], DARK_FRAME[2], DARK_FRAME[3]]),
     state!(None, FOCUS_VISIBLE, &[Decl::OutlineColor(BorderPaint::Rgba(0xff60a5fa))]),
     state!(Some(Tag::Input), DISABLED, &[Decl::Color(0xff9a9a9a), Decl::Background(0xff2a2a2a)]),
     state!(Some(Tag::Textarea), DISABLED, &[Decl::Color(0xff9a9a9a), Decl::Background(0xff2a2a2a)]),
     state!(Some(Tag::Checkbox), DISABLED, &[Decl::Background(0xff4a4a4a)]),
+    state!(Some(Tag::Radio), DISABLED, &[Decl::Background(0xff4a4a4a)]),
     state!(Some(Tag::Button), DISABLED, &[Decl::Color(0xffa8a8a8), Decl::Background(0xff4a4a4a)]),
 ];
 /// What lies behind the page when the app does not say.
@@ -899,6 +933,7 @@ impl Build {
             }
             Decl::AspectRatio(v) => self.c.layout.aspect_ratio = v,
             Decl::Visible(v) => self.c.visible = v,
+            Decl::ListStyle(v) => self.c.marker = v,
             Decl::Position(v) => self.c.place = v,
             Decl::Inset(i, v) => { let v = self.lpa(v); *side(&mut self.c.layout.inset, i) = v }
             Decl::ZIndex(v) => self.c.z = v,
@@ -998,6 +1033,7 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             fit: Fit::Fill,
             accent: parent.map_or(0xff2563eb, |p| p.accent),
             visible: parent.map_or(true, |p| p.visible),
+            marker: parent.map_or(Marker::None, |p| p.marker),
             ellipsis: false,
             place: Place::Static,
             z: None,

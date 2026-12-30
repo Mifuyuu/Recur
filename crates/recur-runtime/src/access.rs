@@ -110,7 +110,7 @@ fn only_words(ui: &Ui, id: u32) -> bool {
         || n.tag == Tag::Br
         || n.tag == Tag::Svg && ui.more_of(id).map_or(true, |m| m.label.is_none())
         || !ui.can_focus(id)
-            && !matches!(n.tag, Tag::Img | Tag::Svg | Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox)
+            && !matches!(n.tag, Tag::Img | Tag::Svg | Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox | Tag::Radio | Tag::Range | Tag::Hr)
             && n.extra.as_ref().map_or(true, |e| e.on_click.is_none())
             && ui.more_of(id).map_or(true, |m| m.label.is_none() && m.live == 0)
             && n.children.iter().all(|&c| (ui.is_hidden(c) || ui.in_line(c)) && only_words(ui, c))
@@ -275,6 +275,9 @@ impl Tree<'_> {
             }
             Tag::Button => Some(Role::Button),
             Tag::Checkbox => Some(Role::CheckBox),
+            Tag::Radio => Some(Role::RadioButton),
+            Tag::Range => Some(Role::Slider),
+            Tag::Hr => Some(Role::Splitter),
             Tag::Img | Tag::Svg => {
                 if label.as_ref().map_or(true, |l| l.trim().is_empty()) {
                     return;
@@ -305,6 +308,8 @@ impl Tree<'_> {
             Tag::Article => Role::Article,
             Tag::Aside => Role::Complementary,
             Tag::Form => Role::Form,
+            Tag::Ul | Tag::Ol => Role::List,
+            Tag::Li => Role::ListItem,
             Tag::Section if label.is_some() => Role::Region,
             _ if heading > 0 => Role::Heading,
             _ if !rows.list.is_empty() => Role::List,
@@ -343,10 +348,14 @@ impl Tree<'_> {
         }
         match role {
             Role::Label => out.set_value(words(ui, id)),
-            Role::TextInput | Role::PasswordInput | Role::MultilineTextInput | Role::CheckBox => {
-                // The name of a control is its aria-label or the <label> around it.
+            Role::TextInput | Role::PasswordInput | Role::MultilineTextInput | Role::CheckBox | Role::RadioButton | Role::Slider => {
+                // The name of a control is its aria-label, a `<label htmlFor="...">` targeting its `id`, or a wrapping `<label>`.
+                let for_me = || {
+                    let my_id = ui.more_of(id)?.id.as_deref().filter(|s| !s.is_empty())?;
+                    find_label_for(ui, ROOT, my_id).map(|l| words(ui, l))
+                };
                 let around = || ui.nearest(id, |i| ui.node(i).tag == Tag::Label).map(|l| words(ui, l));
-                if let Some(l) = label.map(|l| l.to_string()).or_else(around).filter(|l| !l.is_empty()) {
+                if let Some(l) = label.map(|l| l.to_string()).or_else(for_me).or_else(around).filter(|l| !l.is_empty()) {
                     out.set_label(l);
                 }
             }
@@ -357,11 +366,24 @@ impl Tree<'_> {
                 }
             }
         }
-        if role == Role::CheckBox {
+        if matches!(role, Role::CheckBox | Role::RadioButton) {
             out.set_toggled(if state & CHECKED != 0 { Toggled::True } else { Toggled::False });
         }
-        if matches!(role, Role::Button | Role::CheckBox) && state & DISABLED == 0 {
+        if matches!(role, Role::Button | Role::CheckBox | Role::RadioButton) && state & DISABLED == 0 {
             out.add_action(Action::Click);
+        }
+        if role == Role::Slider {
+            if let Some(r) = ui.range(id) {
+                out.set_numeric_value(r.current());
+                out.set_min_numeric_value(r.min);
+                out.set_max_numeric_value(r.max);
+                out.set_numeric_value_step(r.step);
+            }
+            if state & DISABLED == 0 {
+                out.add_action(Action::Increment);
+                out.add_action(Action::Decrement);
+                out.add_action(Action::SetValue);
+            }
         }
         if tag.is_edit() {
             self.field(id, &mut out);
@@ -399,8 +421,14 @@ impl Tree<'_> {
         let scroll = self.ui.scroll_of(id)[1];
         let Some(e) = self.ui.more_mut(id).and_then(|m| m.edit.take()) else { return };
         let shown = e.shown().into_owned();
+        if e.read_only {
+            out.set_read_only();
+        }
         if self.ui.node(id).state & DISABLED == 0 {
-            [Action::SetValue, Action::ReplaceSelectedText, Action::SetTextSelection].into_iter().for_each(|a| out.add_action(a));
+            if !e.read_only {
+                [Action::SetValue, Action::ReplaceSelectedText].into_iter().for_each(|a| out.add_action(a));
+            }
+            out.add_action(Action::SetTextSelection);
         }
         if !e.placeholder.is_empty() {
             out.set_placeholder(e.placeholder.to_string());
@@ -446,6 +474,19 @@ impl Tree<'_> {
     }
 }
 
+fn find_label_for(ui: &Ui, at: u32, target: &str) -> Option<u32> {
+    let n = ui.node(at);
+    if n.tag == Tag::Label && ui.more_of(at).and_then(|m| m.html_for.as_deref()) == Some(target) {
+        return Some(at);
+    }
+    for &c in &n.children {
+        if let Some(hit) = find_label_for(ui, c, target) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
 /// Where each letter starts, and the end. The tree stores lengths in one byte, so a "letter" with
 /// very many marks is given out code point by code point.
 fn pieces(text: &str) -> Vec<usize> {
@@ -474,6 +515,9 @@ pub fn act(s: &mut Session, r: &ActionRequest) {
         (Action::Focus, _) => s.act_focus(id),
         (Action::Click, _) => s.act_click(id),
         (Action::ScrollIntoView, _) => s.act_reveal(id),
+        (Action::Increment, _) => s.act_range_step(id, 1.0),
+        (Action::Decrement, _) => s.act_range_step(id, -1.0),
+        (Action::SetValue, Some(ActionData::NumericValue(v))) => s.act_range_value(id, *v),
         (Action::SetValue, Some(ActionData::Value(v))) => s.act_value(id, v),
         (Action::ReplaceSelectedText, Some(ActionData::Value(v))) => s.act_insert(id, v),
         (Action::SetTextSelection, Some(ActionData::SetTextSelection(t))) => {

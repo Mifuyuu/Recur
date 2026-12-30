@@ -24,7 +24,7 @@ If you write something that is not supported, the compiler reports an error with
 | Color | `color`, `background`, `background-color`, `background-image` (one color or a gradient), `accent-color` |
 | Text | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | Images | `object-fit` |
-| Other | `overflow*`, `visibility`, `cursor`, `pointer-events`, `user-select`, `app-region` |
+| Other | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `app-region` |
 
 Not available yet: `conic-gradient`, `rotate()` on boxes other than `<svg>`, `transform-origin`, `background-size`, images in `background`, `filter`, `order`, `subgrid`, named grid lines, `vertical-align`, `::before`
 

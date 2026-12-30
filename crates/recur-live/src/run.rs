@@ -34,7 +34,7 @@ type B = Box<Op>;
 /// Attributes and the like: what is done with the element that is open.
 #[derive(Clone, Copy)]
 pub enum Say {
-    Text(u32), OpenNamed(Tag, u32), Click, On(On), Label, Value, DefaultValue, Placeholder, Password, MaxLength, Rows, AutoFocus, Checked, DefaultChecked, Disabled,
+    Text(u32), OpenNamed(Tag, u32), Click, On(On), Label, Value, DefaultValue, Placeholder, Password, ReadOnly, Id, HtmlFor, Name, RadioValue, Min, Max, Step, RangeValue, DefaultRangeValue, MaxLength, Rows, AutoFocus, Checked, DefaultChecked, Disabled,
     Live, TabIndex, Mark, WindowButton, PlainButton, Image, OnLoad, OnFail, Svg(u32), CheckKeys, ListRows,
 }
 /// What the app asks of the world outside its window.
@@ -596,6 +596,16 @@ impl Live {
             Say::DefaultValue => cx.default_value(text(next())?),
             Say::Placeholder => cx.placeholder(text(next())?),
             Say::Password => cx.password(),
+            Say::ReadOnly => cx.read_only(truth(next())?),
+            Say::Id => cx.id(text(next())?),
+            Say::HtmlFor => cx.html_for(text(next())?),
+            Say::Name => cx.name(text(next())?),
+            Say::RadioValue => cx.radio_value(text(next())?),
+            Say::Min => cx.min(num(next())?),
+            Say::Max => cx.max(num(next())?),
+            Say::Step => cx.step(num(next())?),
+            Say::RangeValue => cx.range_value(num(next())?),
+            Say::DefaultRangeValue => cx.default_range_value(num(next())?),
             Say::MaxLength => cx.max_length(num(next())?),
             Say::Rows => cx.rows(num(next())?),
             Say::AutoFocus => cx.auto_focus(),

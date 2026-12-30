@@ -18,9 +18,8 @@
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md) และประกาศเซิร์ฟเวอร์ใน `recur.json` |
 | `localStorage` | [`saveData` และ `loadData`](guide/files.md) |
 | `style={{ color: "red" }}` | class ในไฟล์ `.css` |
-| `<ul>`, `<li>`, `<a>` | `<div>` และ `<button>` |
+| `<a>` | `<button>` |
 | `<select>` | ปุ่มหลายปุ่ม หรือ [`showMenu`](guide/menus.md) |
-| `<label htmlFor>` | ครอบช่องไว้ใน `<label>` |
 | react-window | [`<VirtualList>`](guide/long-lists.md) ที่มีมาให้ |
 | Web Worker | [คำสั่ง Rust](guide/native.md) |
 

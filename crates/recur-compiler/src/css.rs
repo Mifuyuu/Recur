@@ -10,6 +10,7 @@ pub const TAGS: &[(&str, &str)] = &[
     ("main", "Main"), ("nav", "Nav"), ("article", "Article"), ("aside", "Aside"), ("label", "Label"),
     ("form", "Form"), ("strong", "Strong"), ("b", "B"), ("em", "Em"), ("i", "I"), ("small", "Small"), ("code", "Code"), ("br", "Br"), ("img", "Img"), ("svg", "Svg"),
     ("input", "Input"), ("textarea", "Textarea"),
+    ("ul", "Ul"), ("ol", "Ol"), ("li", "Li"), ("hr", "Hr"), ("pre", "Pre"),
 ];
 
 const PROPERTIES: &[&str] = &[
@@ -23,7 +24,7 @@ const PROPERTIES: &[&str] = &[
     "border-bottom-left-radius", "background", "background-color", "background-image", "color", "font-size", "font-weight", "font-family", "line-height",
     "letter-spacing", "text-align", "text-transform", "text-overflow", "text-shadow", "white-space", "overflow", "overflow-x", "overflow-y", "box-sizing", "cursor",
     "outline", "outline-width", "outline-style", "outline-color", "outline-offset", "object-fit", "accent-color", "font-style", "text-decoration", "text-decoration-line",
-    "overflow-wrap", "word-wrap", "resize", "aspect-ratio", "visibility",
+    "overflow-wrap", "word-wrap", "resize", "aspect-ratio", "visibility", "list-style", "list-style-type",
     "position", "top", "right", "bottom", "left", "inset", "z-index", "opacity", "transform", "box-shadow",
     "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-columns", "grid-auto-rows", "grid-auto-flow",
     "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start", "grid-row-end", "grid-area",
@@ -39,7 +40,7 @@ const LATER: &[&str] = &[
     "transform-origin", "rotate", "scale", "translate", "transition-behavior",
     "grid", "grid-template", "order", "float", "clear", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
     "animation-timeline", "animation-composition", "fill", "stroke", "stroke-width",
-    "font", "text-indent", "word-break", "vertical-align", "list-style",
+    "font", "text-indent", "word-break", "vertical-align",
     "content", "filter", "backdrop-filter", "margin-inline", "margin-block",
     "padding-inline", "padding-block", "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
 ];
@@ -2046,6 +2047,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             }
         }
         "visibility" => single(format!("Decl::Visible({})", keyword(one(v, at)?, &[("visible", "true"), ("hidden", "false")])?)),
+        "list-style" | "list-style-type" => single(format!("Decl::ListStyle({})", keyword(one(v, at)?, &[("none", "Marker::None"), ("disc", "Marker::Disc"), ("decimal", "Marker::Decimal")])?)),
         "font-style" => single(format!("Decl::Italic({})", keyword(one(v, at)?, &[("normal", "false"), ("italic", "true"), ("oblique", "true")])?)),
         "text-decoration" | "text-decoration-line" => {
             let mut bits = 0;

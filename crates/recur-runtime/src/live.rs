@@ -52,6 +52,7 @@ impl Ui {
                 if let Some(m) = &mut e.more {
                     m.handlers = Default::default();
                     (m.label, m.live, m.tab_index, m.plain_button, m.window_button, m.mark) = (None, 0, None, false, 0, None);
+                    (m.id, m.html_for, m.name, m.radio_value) = (None, None, None, None);
                     #[cfg(feature = "pictures")]
                     {
                         m.heard = Default::default();
@@ -61,6 +62,9 @@ impl Ui {
                     }
                     if let Some(e) = &mut m.edit {
                         e.forget_attributes();
+                    }
+                    if let Some(r) = &mut m.range {
+                        r.forget_attributes();
                     }
                 }
             }

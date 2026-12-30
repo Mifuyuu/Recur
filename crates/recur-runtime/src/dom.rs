@@ -51,15 +51,78 @@ pub(crate) struct Extra {
     pub more: Option<Box<More>>,
 }
 
+/// State of `<input type="range">`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Range {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub value: f64,
+    pub controlled: bool,
+    pub has_value: bool,
+    pub touched: bool,
+}
+impl Range {
+    pub fn new() -> Range {
+        Range { min: 0.0, max: 100.0, step: 1.0, value: 50.0, controlled: false, has_value: false, touched: false }
+    }
+    #[cfg(feature = "live")]
+    pub fn forget_attributes(&mut self) {
+        // What it stands at stays: `defaultValue` is only read when it is new.
+        (self.min, self.max, self.step, self.controlled) = (0.0, 100.0, 1.0, false);
+    }
+    pub fn snap(&self, v: f64) -> f64 {
+        if !v.is_finite() {
+            return self.min;
+        }
+        if self.max <= self.min {
+            return self.min;
+        }
+        let clamped = v.clamp(self.min, self.max);
+        let s = if self.step > 0.0 && self.step.is_finite() {
+            // The last step may end before `max`.
+            let last = ((self.max - self.min) / self.step + 1e-9).floor();
+            self.min + ((clamped - self.min) / self.step).round().min(last) * self.step
+        } else {
+            clamped
+        };
+        // Avoid floating point noise like 0.30000000000000004.
+        (s * 1e9).round() / 1e9
+    }
+    pub fn current(&self) -> f64 {
+        if !self.has_value && !self.touched {
+            self.snap((self.min + self.max) / 2.0)
+        } else {
+            self.snap(self.value)
+        }
+    }
+    pub fn fraction(&self) -> f32 {
+        if self.max <= self.min {
+            0.0
+        } else {
+            ((self.current() - self.min) / (self.max - self.min)).clamp(0.0, 1.0) as f32
+        }
+    }
+}
+
 /// Things few nodes have, kept apart so that lists with thousands of buttons stay small.
 #[derive(Default)]
 pub(crate) struct More {
     /// In the order of `On`.
     pub handlers: [Option<Handler>; 6],
     pub edit: Option<Box<Edit>>,
+    pub range: Option<Range>,
     pub image: Option<Picture>,
     /// `aria-label` or `alt`.
     pub label: Option<Str>,
+    /// `id` attribute (for `<label htmlFor="...">`).
+    pub id: Option<Str>,
+    /// `htmlFor` attribute on `<label>`.
+    pub html_for: Option<Str>,
+    /// `name` attribute (for `<input type="radio">` grouping).
+    pub name: Option<Str>,
+    /// `value` attribute on `<input type="radio">`.
+    pub radio_value: Option<Str>,
     /// `aria-live`: 1 polite, 2 assertive.
     pub live: u8,
     /// `tabIndex`: 0 joins the Tab order, below 0 leaves it.
@@ -349,6 +412,52 @@ impl Ui {
     pub(crate) fn edit_mut(&mut self, id: u32) -> Option<&mut Edit> {
         self.more_mut(id)?.edit.as_deref_mut()
     }
+    pub(crate) fn range(&self, id: u32) -> Option<&Range> {
+        self.more_of(id)?.range.as_ref()
+    }
+    pub(crate) fn range_mut(&mut self, id: u32) -> Option<&mut Range> {
+        self.more_mut(id)?.range.as_mut()
+    }
+    /// First node in tree order whose `id` attribute matches `target`.
+    pub(crate) fn find_by_id(&self, target: &str) -> Option<u32> {
+        fn go(ui: &Ui, id: u32, target: &str) -> Option<u32> {
+            if ui.more_of(id).and_then(|m| m.id.as_deref()) == Some(target) {
+                return Some(id);
+            }
+            for &c in &ui.node(id).children {
+                if let Some(hit) = go(ui, c, target) {
+                    return Some(hit);
+                }
+            }
+            None
+        }
+        if target.is_empty() { None } else { go(self, ROOT, target) }
+    }
+    /// All `<input type="radio">` nodes in the same group (same non-empty `name` inside the same `<form>` or document).
+    pub(crate) fn radio_group(&self, id: u32) -> Vec<u32> {
+        let Some(name) = self.more_of(id).and_then(|m| m.name.as_deref()).filter(|n| !n.is_empty()) else {
+            return vec![id];
+        };
+        let scope = self.nearest(id, |i| self.node(i).tag == Tag::Form).unwrap_or(ROOT);
+        let mut out = Vec::new();
+        fn go(ui: &Ui, at: u32, scope: u32, name: &str, out: &mut Vec<u32>) {
+            let n = ui.node(at);
+            if at != scope && n.tag == Tag::Form {
+                return;
+            }
+            if ui.style_of(at).layout.display == taffy::Display::None {
+                return;
+            }
+            if n.tag == Tag::Radio && ui.more_of(at).and_then(|m| m.name.as_deref()) == Some(name) {
+                out.push(at);
+            }
+            for &c in &n.children {
+                go(ui, c, scope, name, out);
+            }
+        }
+        go(self, scope, scope, name, &mut out);
+        out
+    }
     /// Children as the layout sees them: blocks, texts on their own, and runs.
     pub(crate) fn flow(&self, id: u32) -> &[u32] {
         self.more_of(id).and_then(|m| m.flow.as_deref()).unwrap_or(&self.node(id).children)
@@ -359,10 +468,14 @@ impl Ui {
 
     fn create(&mut self, parent: u32, tag: Tag, site: u32, key: u64, classes: u32) -> u32 {
         self.serial += 1;
-        let extra = tag.is_edit().then(|| {
+        let extra = if tag.is_edit() {
             let edit = Edit::new(tag == Tag::Textarea);
-            Box::new(Extra { more: Some(Box::new(More { edit: Some(Box::new(edit)), ..Default::default() })), ..Default::default() })
-        });
+            Some(Box::new(Extra { more: Some(Box::new(More { edit: Some(Box::new(edit)), ..Default::default() })), ..Default::default() }))
+        } else if tag == Tag::Range {
+            Some(Box::new(Extra { more: Some(Box::new(More { range: Some(Range::new()), ..Default::default() })), ..Default::default() }))
+        } else {
+            None
+        };
         let n = Node {
             parent, tag, state: 0, site, key, serial: self.serial, classes, style: 0,
             children: Vec::new(), text: Str::EMPTY, text_width: [0.0; 2], extra,
@@ -698,7 +811,7 @@ impl Ui {
 
     pub(crate) fn can_focus(&self, id: u32) -> bool {
         let n = self.node(id);
-        self.style_of(id).visible && n.state & DISABLED == 0 && (matches!(n.tag, Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox) || self.more_of(id).map_or(false, |m| m.tab_index.is_some()))
+        self.style_of(id).visible && n.state & DISABLED == 0 && (matches!(n.tag, Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox | Tag::Radio | Tag::Range) || self.more_of(id).map_or(false, |m| m.tab_index.is_some()))
     }
 
     /// Moves the focus without telling the app. `visible` asks for the ring around it.
@@ -1160,6 +1273,66 @@ impl<'a> Cx<'a> {
     }
     pub fn password(&mut self) {
         self.edit().password = true;
+    }
+    pub fn read_only(&mut self, on: bool) {
+        self.edit().read_only = on;
+    }
+    pub fn id(&mut self, s: Str) {
+        let id = self.here();
+        self.ui.more(id).id = Some(s);
+    }
+    pub fn html_for(&mut self, s: Str) {
+        let id = self.here();
+        self.ui.more(id).html_for = Some(s);
+    }
+    pub fn name(&mut self, s: Str) {
+        let id = self.here();
+        self.ui.more(id).name = Some(s);
+    }
+    pub fn radio_value(&mut self, v: Str) {
+        let id = self.here();
+        self.ui.more(id).radio_value = Some(v);
+    }
+    fn range(&mut self) -> &mut Range {
+        let id = self.here();
+        self.ui.more(id).range.get_or_insert_with(Range::new)
+    }
+    pub fn min(&mut self, v: f64) {
+        let r = self.range();
+        if r.min != v {
+            r.min = v;
+            self.ui.needs_paint = true;
+        }
+    }
+    pub fn max(&mut self, v: f64) {
+        let r = self.range();
+        if r.max != v {
+            r.max = v;
+            self.ui.needs_paint = true;
+        }
+    }
+    pub fn step(&mut self, v: f64) {
+        let r = self.range();
+        if r.step != v {
+            r.step = v;
+            self.ui.needs_paint = true;
+        }
+    }
+    pub fn range_value(&mut self, v: f64) {
+        let r = self.range();
+        r.controlled = true;
+        r.has_value = true;
+        if r.value != v {
+            r.value = v;
+            self.ui.needs_paint = true;
+        }
+    }
+    pub fn default_range_value(&mut self, v: f64) {
+        if self.frames.last().unwrap().fresh {
+            let r = self.range();
+            r.has_value = true;
+            r.value = v;
+        }
     }
     pub fn max_length(&mut self, n: f64) {
         self.edit().max = (n >= 0.0).then_some(n as usize);

@@ -316,3 +316,10 @@ export default function App() {
     t.shows(&["val 48 runs 4"]);
 }
 
+#[test]
+fn a_slider_nobody_touched_stays_where_it_is() {
+    let mut t = Try::new("export default function App() { return <div><input type=\"range\" defaultValue={20} /><p>one</p></div>; }");
+    let before = Try::picture(&mut t.s);
+    t.change("<p>one", "<p className=\"\">one");
+    assert!(before == Try::picture(&mut t.s));
+}

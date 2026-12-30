@@ -24,7 +24,7 @@
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
 | ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | รูป | `object-fit` |
-| อื่น ๆ | `overflow*`, `visibility`, `cursor`, `pointer-events`, `user-select`, `app-region` |
+| อื่น ๆ | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `app-region` |
 
 ยังไม่มี: `conic-gradient`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `order`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
 

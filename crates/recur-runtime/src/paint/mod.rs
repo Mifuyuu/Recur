@@ -4,7 +4,7 @@ use crate::images::Pixmap;
 use crate::inline::RUN;
 use crate::layers::Item;
 use crate::select::At;
-use crate::style::{BorderPaint, BorderStyle, Color, Fit, Outer, Tag, TextAlign, TextStyle, WhiteSpace, CHECKED, LINE_THROUGH, UNDERLINE};
+use crate::style::{BorderPaint, BorderStyle, Color, Fit, Marker, Outer, Tag, TextAlign, TextStyle, WhiteSpace, CHECKED, DISABLED, LINE_THROUGH, UNDERLINE};
 use crate::color::Colored;
 use crate::text::{rasterize, Fonts, Mask, LEAN};
 use crate::vector::{Drawing, Filler, Ink, Map};
@@ -423,6 +423,12 @@ impl Walk<'_> {
                 self.field(id, x, y, clip);
             } else if tag == Tag::Checkbox && self.ui.node(id).state & CHECKED != 0 {
                 self.tick(id, x, y, w, h, clip);
+            } else if tag == Tag::Radio && self.ui.node(id).state & CHECKED != 0 {
+                self.radio_dot(id, x, y, w, h, &rect, &border, clip);
+            } else if tag == Tag::Range {
+                self.slider(id, x, y, w, h, clip);
+            } else if tag == Tag::Li {
+                self.list_marker(id, x, y, clip);
             }
         }
         let st = self.ui.style_of(id);
@@ -957,6 +963,89 @@ impl Walk<'_> {
         let s = self.ui.fonts.shape("✓", &TextStyle { letter_spacing: 0.0, ..ts });
         let base = self.px(y + h / 2.0 + side * 0.33);
         self.glyphs(&s.glyphs, x + (w - s.width) / 2.0, base, &ts, clip);
+    }
+
+    /// Checked state of `<input type="radio">`: accent ring and centered dot.
+    fn radio_dot(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rect: &Pixels, border: &[f32; 4], clip: &Clip) {
+        if self.looking {
+            return;
+        }
+        let st = self.ui.style_of(id);
+        let disabled = self.ui.node(id).state & DISABLED != 0;
+        let accent = if disabled { 0xff9ca3af } else { st.accent };
+        if border.iter().any(|&b| b > 0.0) {
+            let q = Quad { rect: *rect, radius: fit_corners(rect, [999.0 * self.k; 4]), border: *border, border_style: SOLID_BORDERS, fill: 0, border_color: [accent; 4] };
+            self.p.quad(&q, clip);
+        }
+        let side = w.min(h);
+        let d = (side * 0.52).max(4.0);
+        let rx = x + (w - d) / 2.0;
+        let ry = y + (h - d) / 2.0;
+        let dot = [self.px(rx), self.px(ry), self.px(rx + d), self.px(ry + d)];
+        if !empty(&both(&dot, &clip.rect)) {
+            let q = Quad { rect: dot, radius: fit_corners(&dot, [999.0 * self.k; 4]), border: [0.0; 4], border_style: SOLID_BORDERS, fill: accent, border_color: [0; 4] };
+            self.p.quad(&q, clip);
+        }
+    }
+
+    /// Track, active fill, and thumb of `<input type="range">`.
+    fn slider(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, clip: &Clip) {
+        if self.looking {
+            return;
+        }
+        let frac = self.ui.range(id).map_or(0.5, |r| r.fraction());
+        let st = self.ui.style_of(id);
+        let disabled = self.ui.node(id).state & DISABLED != 0;
+        let accent = if disabled { 0xff9ca3af } else { st.accent };
+        let track_bg = if self.ui.is_dark() { 0xff4b5563 } else { 0xffd1d5db };
+        let thumb_d = h.min(14.0).max(8.0);
+        let thumb_r = thumb_d / 2.0;
+        let track_h = 4.0f32.min(h);
+        let track_y = y + (h - track_h) / 2.0;
+        let track_l = x + thumb_r;
+        let track_w = (w - thumb_d).max(1.0);
+        let track = [self.px(track_l), self.px(track_y), self.px(track_l + track_w), self.px(track_y + track_h)];
+        if !empty(&both(&track, &clip.rect)) {
+            let q = Quad { rect: track, radius: fit_corners(&track, [2.0 * self.k; 4]), border: [0.0; 4], border_style: SOLID_BORDERS, fill: track_bg, border_color: [0; 4] };
+            self.p.quad(&q, clip);
+        }
+        let fill_w = track_w * frac;
+        if fill_w > 0.5 {
+            let active = [self.px(track_l), self.px(track_y), self.px(track_l + fill_w), self.px(track_y + track_h)];
+            if !empty(&both(&active, &clip.rect)) {
+                let q = Quad { rect: active, radius: fit_corners(&active, [2.0 * self.k; 4]), border: [0.0; 4], border_style: SOLID_BORDERS, fill: accent, border_color: [0; 4] };
+                self.p.quad(&q, clip);
+            }
+        }
+        let cx = track_l + fill_w;
+        let cy = y + h / 2.0;
+        let thumb = [self.px(cx - thumb_r), self.px(cy - thumb_r), self.px(cx + thumb_r), self.px(cy + thumb_r)];
+        if !empty(&both(&thumb, &clip.rect)) {
+            let bw = (1.5 * self.k).round().max(1.0);
+            let q = Quad { rect: thumb, radius: fit_corners(&thumb, [999.0 * self.k; 4]), border: [bw; 4], border_style: SOLID_BORDERS, fill: accent, border_color: [0xffffffff; 4] };
+            self.p.quad(&q, clip);
+        }
+    }
+
+    /// Bullet or number to the left of `<li>`.
+    fn list_marker(&mut self, id: u32, x: f32, y: f32, clip: &Clip) {
+        if self.looking {
+            return;
+        }
+        let text = match self.ui.style_of(id).marker {
+            Marker::None => return,
+            Marker::Disc => "•".to_string(),
+            Marker::Decimal => {
+                let all = &self.ui.node(self.ui.node(id).parent).children;
+                format!("{}.", 1 + all.iter().take_while(|&&c| c != id).filter(|&&c| self.ui.node(c).tag == Tag::Li && !self.ui.is_hidden(c)).count())
+            }
+        };
+        let ts = self.ui.style_of(id).text;
+        let (ascent, _) = self.ui.fonts.line_metrics(&ts);
+        let s = self.ui.fonts.shape(&text, &ts);
+        let mx = x - 8.0 - s.width;
+        let base = self.px(y + ascent);
+        self.glyphs(&s.glyphs, mx, base, &ts, clip);
     }
 
     /// What is inside a text field: selection, letters, caret.

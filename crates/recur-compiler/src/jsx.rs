@@ -291,7 +291,6 @@ impl<'a> Compiler<'a> {
         let long = tag == "VirtualList";
         let Some((_, variant)) = [("VirtualList", "List")].iter().filter(|_| long).chain(TAGS.iter()).find(|t| t.0 == tag && tag != "body") else {
             let hint = match tag {
-                "ul" | "ol" | "li" => "Use div instead".to_string(),
                 "a" => "Use button instead (links cannot be opened yet)".to_string(),
                 "u" | "s" | "mark" | "kbd" | "sub" | "sup" => "Use span and style it with CSS".to_string(),
                 "select" | "option" => "Use several buttons instead".to_string(),
@@ -316,13 +315,14 @@ impl<'a> Compiler<'a> {
                 ("input", "text" | "search" | "email" | "url" | "tel") | ("button", "submit") => {}
                 ("input", "password") => rest += "cx.password();\n",
                 ("input", "checkbox") => variant = "Checkbox",
+                ("input", "radio") => variant = "Radio",
+                ("input", "range") => variant = "Range",
                 ("button", "button") => rest += "cx.plain_button();\n",
                 ("input", t) => {
                     let hint = match t {
                         "number" => "Use type=\"text\" and convert it with Number(...)",
                         "submit" | "button" | "reset" => "Use <button>",
-                        "radio" => "Use checkboxes or several buttons",
-                        _ => "Available: text, search, email, url, tel, password and checkbox",
+                        _ => "Available: text, search, email, url, tel, password, checkbox, radio and range",
                     };
                     return self.fail_hint(a.span, format!("type=\"{t}\" is not supported yet"), hint);
                 }
@@ -330,19 +330,26 @@ impl<'a> Compiler<'a> {
             }
         }
         let check = variant == "Checkbox";
-        let field = matches!(tag, "input" | "textarea") && !check;
+        let radio = variant == "Radio";
+        let range = variant == "Range";
+        let toggle = check || radio;
+        let field = matches!(tag, "input" | "textarea") && !toggle && !range;
 
-        if matches!(tag, "img" | "input" | "textarea" | "br") && e.children.iter().any(|c| !blank(c)) {
+        if matches!(tag, "img" | "input" | "textarea" | "br" | "hr") && e.children.iter().any(|c| !blank(c)) {
             let hint = if tag == "textarea" { "Set the first text with value or defaultValue" } else { "Write it closed, such as <img ... />" };
             return self.fail_hint(span, format!("<{tag}> cannot have anything in it"), hint);
         }
-        for (a, b) in [("value", "defaultValue"), ("checked", "defaultChecked")] {
-            if (field || check) && given(a) && given(b) {
-                return self.fail_hint(span, format!("{a} and {b} cannot be used together"), format!("Use {a} if the value is kept in state, or {b} if the field keeps it"));
-            }
-            if (field || check) && given(a) && !given("onChange") {
-                self.warn(span, format!("There is {a} but no onChange, so people cannot change this value"), Some(if check { "Add onChange={(e) => setOk(e.target.checked)}" } else { "Add onChange={(e) => setText(e.target.value)}" }));
-            }
+        if (field || range) && given("value") && given("defaultValue") {
+            return self.fail_hint(span, "value and defaultValue cannot be used together", "Use value if the value is kept in state, or defaultValue if the field keeps it");
+        }
+        if (field || range) && given("value") && !given("onChange") && !given("readOnly") {
+            self.warn(span, "There is value but no onChange, so people cannot change this value", Some("Add onChange={(e) => setText(e.target.value)}"));
+        }
+        if toggle && given("checked") && given("defaultChecked") {
+            return self.fail_hint(span, "checked and defaultChecked cannot be used together", "Use checked if the value is kept in state, or defaultChecked if the field keeps it");
+        }
+        if toggle && given("checked") && !given("onChange") {
+            self.warn(span, "There is checked but no onChange, so people cannot change this value", Some("Add onChange={(e) => setOk(e.target.checked)}"));
         }
 
         let site = self.next();
@@ -357,6 +364,15 @@ impl<'a> Compiler<'a> {
                 "key" => {}
                 "items" if long => {}
                 "type" if matches!(tag, "input" | "button") => {}
+                "id" => {
+                    let c = self.typed(a, &Ty::Str)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.id(v); }}\n");
+                }
+                "htmlFor" if tag == "label" => {
+                    let c = self.typed(a, &Ty::Str)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.html_for(v); }}\n");
+                }
+                "htmlFor" => return self.fail_hint(n.span, format!("htmlFor cannot be used on <{tag}>"), "It only works on <label>"),
                 "className" => {
                     let c = self.typed(a, &Ty::Str)?;
                     match &a.value {
@@ -382,7 +398,7 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &event(Ev::Mouse))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on_click(h); }}\n");
                 }
-                "onChange" if field || check => {
+                "onChange" if field || toggle || range => {
                     let c = self.typed(a, &event(Ev::Change))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::Change, h); }}\n");
                 }
@@ -391,7 +407,7 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &event(Ev::Form))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::Submit, h); }}\n");
                 }
-"onContextMenu" => {
+                "onContextMenu" => {
                     let c = self.typed(a, &event(Ev::Mouse))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::ContextMenu, h); }}\n");
                 }
@@ -399,21 +415,48 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &event(if x == "onKeyDown" { Ev::Key } else { Ev::Focus }))?;
                     let _ = write!(rest, "{{ let h = {c}; cx.on(On::{}, h); }}\n", &x[2..]);
                 }
-                "disabled" if field || check || tag == "button" => {
+                "disabled" if field || toggle || range || tag == "button" => {
                     let c = self.typed(a, &Ty::Bool)?;
                     let _ = write!(rest, "{{ let d = {c}; cx.disabled(d); }}\n");
+                }
+                "readOnly" if field => {
+                    let c = self.typed(a, &Ty::Bool)?;
+                    let _ = write!(rest, "{{ let r = {c}; cx.read_only(r); }}\n");
+                }
+                "name" if radio => {
+                    let c = self.typed(a, &Ty::Str)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.name(v); }}\n");
+                }
+                "value" if radio => {
+                    let c = self.typed(a, &Ty::Str)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.radio_value(v); }}\n");
+                }
+                x @ ("min" | "max" | "step") if range => {
+                    let c = self.number(a)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.{x}(v); }}\n");
+                }
+                x @ ("value" | "defaultValue") if range => {
+                    let (c, t) = self.attribute_value(a, Some(&Ty::Num))?;
+                    let num_code = match t {
+                        Ty::Num => c,
+                        Ty::Str => format!("value::to_number(&{c})"),
+                        _ => self.coerce(c, &t, &Ty::Num, a.value.as_ref().map_or(a.span, |v| v.span()))?,
+                    };
+                    let f = if x == "value" { "range_value" } else { "default_range_value" };
+                    let _ = write!(rest, "{{ let v = {num_code}; cx.{f}(v); }}\n");
                 }
                 x @ ("value" | "defaultValue" | "placeholder") if field => {
                     let c = self.typed(a, &Ty::Str)?;
                     let f = match x { "value" => "value", "defaultValue" => "default_value", _ => "placeholder" };
                     let _ = write!(rest, "{{ let v = {c}; cx.{f}(v); }}\n");
                 }
-                x @ ("checked" | "defaultChecked") if check => {
+                x @ ("checked" | "defaultChecked") if toggle => {
                     let c = self.typed(a, &Ty::Bool)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.{}(v); }}\n", if x == "checked" { "checked" } else { "default_checked" });
                 }
-                "checked" | "defaultChecked" if field => return self.fail_hint(n.span, format!("A text field has no {}", n.name), "Add type=\"checkbox\" to make it a checkbox"),
+                "checked" | "defaultChecked" if field || range => return self.fail_hint(n.span, format!("A text field has no {}", n.name), "Add type=\"checkbox\" or type=\"radio\" to make it checkable"),
                 "value" | "defaultValue" if check => return self.fail_hint(n.span, format!("A checkbox has no {}", n.name), "Use checked or defaultChecked"),
+                "defaultValue" if radio => return self.fail_hint(n.span, "A radio button has no defaultValue", "Use checked or defaultChecked"),
                 "maxLength" if field => {
                     let c = self.number(a)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.max_length(v); }}\n");
@@ -422,7 +465,7 @@ impl<'a> Compiler<'a> {
                     let c = self.number(a)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.rows(v); }}\n");
                 }
-                "autoFocus" if field || check || tag == "button" => {
+                "autoFocus" if field || toggle || range || tag == "button" => {
                     let c = self.typed(a, &Ty::Bool)?;
                     let _ = write!(rest, "if {c} {{ cx.auto_focus(); }}\n");
                 }
@@ -503,19 +546,21 @@ impl<'a> Compiler<'a> {
                 "height" if matches!(tag, "img" | "svg") => size[1] = Some(self.number(a)?),
                 "class" => return self.fail(n.span, "Use className instead of class"),
                 "style" => return self.fail_hint(n.span, "style={{...}} is not supported yet", "Write a class in a .css file and choose it with className"),
-                "htmlFor" => return self.fail_hint(n.span, "htmlFor is not supported yet", "Put the field inside the <label> instead, such as <label>Name <input /></label>"),
                 "autoComplete" | "spellCheck" | "name" => return self.fail_hint(n.span, format!("{} has no effect in Recur", n.name), "You can remove it"),
                 x if x.starts_with("on") => return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), "Every tag has: onClick, onContextMenu, onKeyDown, onFocus and onBlur. Fields also have onChange, and form has onSubmit"),
                 x => {
                     let has = match tag {
                         "img" => "<img> has src, alt, width, height, onLoad and onError",
                         "svg" => "<svg> has viewBox, width, height, fill, stroke, strokeWidth, className and aria-label",
+                        "label" => "<label> has htmlFor, className, key, id, tabIndex, aria-label and aria-live",
                         "input" if check => "A checkbox has checked, defaultChecked, onChange, disabled and autoFocus",
-                        "input" => "<input> has type, value, defaultValue, onChange, placeholder, maxLength, disabled and autoFocus",
-                        "textarea" => "<textarea> has value, defaultValue, onChange, placeholder, rows, maxLength, disabled and autoFocus",
+                        "input" if radio => "A radio button has name, value, checked, defaultChecked, onChange, disabled and autoFocus",
+                        "input" if range => "A range slider has min, max, step, value, defaultValue, onChange, disabled and autoFocus",
+                        "input" => "<input> has type, value, defaultValue, onChange, placeholder, maxLength, readOnly, disabled and autoFocus",
+                        "textarea" => "<textarea> has value, defaultValue, onChange, placeholder, rows, maxLength, readOnly, disabled and autoFocus",
                         "VirtualList" => "<VirtualList> has items, className, tabIndex, aria-label and the same events as div",
                         "button" => "<button> has type, disabled and autoFocus",
-                        _ => "Every tag has: className, key, tabIndex, aria-label and aria-live",
+                        _ => "Every tag has: id, className, key, tabIndex, aria-label and aria-live",
                     };
                     return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), has);
                 }
