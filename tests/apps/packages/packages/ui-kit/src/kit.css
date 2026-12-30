@@ -8,3 +8,8 @@
 .kit-badge {
   color: #111111;
 }
+.ui-badge,
+.turn,
+.mine {
+  color: #111111;
+}

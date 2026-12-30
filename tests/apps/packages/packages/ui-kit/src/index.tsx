@@ -1,5 +1,8 @@
 import { useState } from "recur";
 import { formatTag } from "./format";
+import picture from "./mark.svg";
+
+export const mark = picture;
 
 export function Badge({ label }: { label: string }) {
   return <span className="kit-badge">{formatTag(label)}</span>;

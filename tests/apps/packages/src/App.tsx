@@ -1,8 +1,14 @@
-import { startTask, useState } from "recur";
-import { Badge, CounterCard } from "ui-kit";
+import { command, startTask, useState } from "recur";
+import "./app.css";
+import { Badge, CounterCard, mark } from "ui-kit";
 import { formatTag } from "ui-kit/format";
 import { greetCommand, GreetBanner } from "@demo/greeter";
-import "./app.css";
+import "recur/ui.css";
+
+interface Person { age: number }
+interface Line { text: string }
+
+export const older = command<{ who: Person; lines: Line[] }, { reply: string }>("app.older");
 
 export default function App() {
   const [reply, setReply] = useState("none");
@@ -12,8 +18,13 @@ export default function App() {
       <p>fmt={formatTag("y")}</p>
       <CounterCard title="t" />
       <GreetBanner who="me" />
-      <button onClick={() => startTask(greetCommand, { name: "Ann" }, { onDone: (r) => setReply(r.reply) })}>greet</button>
+      <button onClick={() => startTask(greetCommand, { who: { name: "Ann" }, words: [{ text: "Hi" }] }, { onDone: (r) => setReply(r.reply) })}>greet</button>
+      <button onClick={() => startTask(older, { who: { age: 7 }, lines: [{ text: "Now" }] }, { onDone: (r) => setReply(r.reply) })}>older</button>
       <p>reply={reply}</p>
+      <p>mark={mark}</p>
+      <p className="ui-badge">over ui.css</p>
+      <p className="turn">later package</p>
+      <p className="mine">app last</p>
     </div>
   );
 }

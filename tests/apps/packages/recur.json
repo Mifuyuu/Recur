@@ -2,7 +2,7 @@
   "title": "Packages",
   "width": 500,
   "height": 400,
-  "permissions": ["command:greeter.hello"],
+  "permissions": ["command:greeter.hello", "command:app.older"],
   "packages": {
     "ui-kit": "./packages/ui-kit",
     "@demo/greeter": {

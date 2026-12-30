@@ -47,8 +47,8 @@ pub struct Native {
     promised: Option<(String, Ty)>,
     /// Object types that go to and from files.
     json: BTreeSet<usize>,
-    /// Object types that native commands see.
-    plain: BTreeSet<usize>,
+    /// Object types that native commands see, for the app (`None`) and for each package apart.
+    plain: BTreeSet<(Option<usize>, usize)>,
 }
 
 impl Native {
@@ -150,8 +150,20 @@ impl<'a> Compiler<'a> {
         FUNCTIONS.into_iter().find(|f| self.is_hook(name, f))
     }
 
+    /// Reports a permission that the code of a package uses without listing it. What the app may do does not count for it.
+    fn unlisted(&mut self, permission: &str, what: &str, hint: Option<&str>, span: Span) -> bool {
+        let Some(p) = self.current_package().map(|i| &self.packages[i]).filter(|p| !p.permissions.iter().any(|x| x == permission)) else { return false };
+        let message = format!("{what} needs the permission {permission}, but the package {:?} does not list it", p.name);
+        let add = format!("dd \"{permission}\" to permissions in the recur-package.json of the package");
+        self.report(span, message, Some(hint.map_or(format!("A{add}"), |h| format!("{h}, or a{add}"))));
+        true
+    }
+
     fn need(&mut self, permission: &str, what: &str, span: Span) {
         self.native.used.insert(permission.into());
+        if self.unlisted(permission, what, None, span) {
+            return;
+        }
         if !self.native.permissions.iter().any(|p| p == permission) {
             self.report(span, format!("{what} needs the permission {permission}"), Some(format!("Add \"permissions\": [\"{permission}\"] to recur.json if the app should be able to do this")));
         } else if permission.starts_with("files:") && !self.native.has_id {
@@ -165,8 +177,8 @@ impl<'a> Compiler<'a> {
             Ty::Num | Ty::Str | Ty::Bool => Ok(()),
             Ty::Array(t) | Ty::Opt(t, _) => self.portable(t, json, span),
             Ty::Object(i) => {
-                let set = if json { &mut self.native.json } else { &mut self.native.plain };
-                if !set.insert(*i) {
+                let package = self.current_package();
+                if !(if json { self.native.json.insert(*i) } else { self.native.plain.insert((package, *i)) }) {
                     return Ok(());
                 }
                 if !json && self.holds_itself(*i) {
@@ -381,6 +393,11 @@ impl<'a> Compiler<'a> {
             return self.fail_hint(e.span(), "src must be an imported image or a full web address", "For a file in the app folder, write import photo from \"./photo.png\" and use src={photo}. An image from the web starts with https://");
         }
         self.native.unknown_picture = true;
+        if self.current_package().is_some() {
+            for p in self.native.permissions.clone().iter().filter(|p| p.starts_with("network:") || *p == "files:read") {
+                self.unlisted(p, name, Some("Where this image comes from is only known in the running app. Let the app hand over the whole <img> as children"), head);
+            }
+        }
         Ok(())
     }
 
@@ -552,6 +569,9 @@ impl<'a> Compiler<'a> {
         if places.is_empty() {
             let sample = if prefix == "open:" { "open:https://example.com" } else { "network:https://api.example.com" };
             self.report(head, format!("{name} needs the permission {prefix} followed by the address of the server"), Some(format!("Add \"permissions\": [\"{sample}\"] to recur.json")));
+        }
+        for p in &places {
+            self.unlisted(p, name, Some("This address is only known in the running app, so it could be any that the app may use. Start it with the server, such as `https://api.example.com/${path}`"), head);
         }
         self.native.used.extend(places);
         Ok(())
@@ -911,7 +931,9 @@ impl<'a> Compiler<'a> {
             t.push(ty);
         }
         if self.native.commands.iter().any(|x| rust_name(&x.name) == rust_name(&name)) {
-            return self.fail(n.span, format!("There is already a command {name}"));
+            let other = self.native.commands.iter().find(|x| rust_name(&x.name) == rust_name(&name)).and_then(|x| x.source);
+            let place = other.map_or("the app".to_string(), |p| format!("the package {:?}", self.packages[p].name));
+            return self.fail_hint(n.span, format!("There is already a command {name} in {place}"), "The app and its packages share the names of commands. Start it with a word of your own, such as \"kit.count\"");
         }
         self.need(&format!("command:{name}"), &format!("The command {name}"), n.span);
         // Say what the Rust side has to look like, before Rust itself does.
@@ -965,8 +987,9 @@ impl<'a> Compiler<'a> {
         let head = Span::new(c.span.start, c.callee.span().end);
         let f = self.callbacks("startTask", head, rest, &known)?;
         let (rti, rto, rte) = (self.rust(&ti), self.rust(&to), self.rust(&te));
-        let (ni, no, ne) = (self.plain_type(&ti), self.plain_type(&to), self.plain_type(&te));
-        let (given, made, seen) = (self.to_plain("v", &ti), self.from_plain("v", &to), self.from_plain("v", &te));
+        let own = place(source);
+        let [ni, no, ne] = ["Input", "Output", "Event"].map(|end| format!("{own}commands::{}{end}", type_name(&name)));
+        let (given, made, seen) = (self.to_plain(source, "v", &ti), self.from_plain(source, "v", &to), self.from_plain(source, "v", &te));
         let done_t = self.rust(&Ty::func(one(&to), Ty::Void));
         let event_t = self.rust(&Ty::func(one(&te), Ty::Void));
         let pass = |t: &Ty| if *t == Ty::Void { "f(st)" } else { "f(st, v)" };
@@ -976,14 +999,10 @@ impl<'a> Compiler<'a> {
         };
         let (st, fail) = (self.frame.st, self.fail_code("fail"));
         let run = rust_name(&name);
-        let mod_name = match source {
-            None => "app_native".to_string(),
-            Some(idx) => format!("pkg_native_{idx}"),
-        };
         Ok((
             format!(
                 "{{ let v: {rti} = {input}; let i: {ni} = {given}; let event = {event}; let done = {}; let fail = {}; \
-                 {st}.start_task::<{ni}, {ne}, {no}, {rte}, {rto}>({name:?}, i, {mod_name}::{run}, \
+                 {st}.start_task::<{ni}, {ne}, {no}, {rte}, {rto}>({name:?}, i, {own}app_native::{run}, \
                  |v: {ne}| {{ let v: {rte} = {seen}; unsafe {{ recur_runtime::native::fresh(v) }} }}, |v: {no}| {{ let v: {rto} = {made}; unsafe {{ recur_runtime::native::fresh(v) }} }}, \
                  event, done.map(|f| Box::new(move |st: &mut Store, v: {rto}| {}) as native::Done<{rto}>), {fail}) }}",
                 typed(&f[0], &done_t), typed_fail(self, &f[1]), pass(&to)
@@ -992,40 +1011,40 @@ impl<'a> Compiler<'a> {
         ))
     }
 
-    /// A type as the app's native code sees it.
-    fn plain_type(&self, t: &Ty) -> String {
+    /// A type as the native code of the app or of a package sees it.
+    fn plain_type(&self, source: Option<usize>, t: &Ty) -> String {
         match t {
             Ty::Str => "String".into(),
-            Ty::Array(t) => format!("Vec<{}>", self.plain_type(t)),
-            Ty::Opt(t, _) => format!("Option<{}>", self.plain_type(t)),
-            Ty::Object(i) => format!("commands::{}", self.plain_name(*i)),
+            Ty::Array(t) => format!("Vec<{}>", self.plain_type(source, t)),
+            Ty::Opt(t, _) => format!("Option<{}>", self.plain_type(source, t)),
+            Ty::Object(i) => self.plain_name(source, *i),
             t => self.rust(t),
         }
     }
-    fn plain_name(&self, i: usize) -> String {
-        let named = |j: usize| self.objects[j].name.as_ref().filter(|n| n.is_ascii() && !matches!(n.as_str(), "String" | "Vec" | "Option" | "Result" | "Job" | "Failure" | "Plain"));
+    fn plain_name(&self, source: Option<usize>, i: usize) -> String {
+        let named = |j: usize| self.name_in(source, j).filter(|n| n.is_ascii() && !matches!(n.as_str(), "String" | "Vec" | "Option" | "Result" | "Job" | "Failure" | "Plain"));
         match named(i) {
             // Two files may each have a type of this name.
-            Some(n) if self.native.plain.iter().take_while(|j| **j != i).any(|j| named(*j) == Some(n)) => format!("{n}{i}"),
+            Some(n) if self.native.plain.iter().take_while(|j| **j != (source, i)).any(|j| j.0 == source && named(j.1) == Some(n)) => format!("{n}{i}"),
             Some(n) => n.clone(),
             None => format!("Type{i}"),
         }
     }
-    fn to_plain(&self, v: &str, t: &Ty) -> String {
+    fn to_plain(&self, source: Option<usize>, v: &str, t: &Ty) -> String {
         match t {
             Ty::Str => format!("{v}.to_string()"),
-            Ty::Array(t) => format!("{v}.iter().cloned().map(|v| {}).collect()", self.to_plain("v", t)),
-            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.to_plain("v", t)),
-            Ty::Object(i) => format!("to_plain_{i}({v})"),
+            Ty::Array(t) => format!("{v}.iter().cloned().map(|v| {}).collect()", self.to_plain(source, "v", t)),
+            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.to_plain(source, "v", t)),
+            Ty::Object(i) => format!("to_plain_{i}{}({v})", mark(source)),
             _ => v.into(),
         }
     }
-    fn from_plain(&self, v: &str, t: &Ty) -> String {
+    fn from_plain(&self, source: Option<usize>, v: &str, t: &Ty) -> String {
         match t {
             Ty::Str => format!("Str::from({v})"),
-            Ty::Array(t) => format!("Rc::new({v}.into_iter().map(|v| {}).collect())", self.from_plain("v", t)),
-            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.from_plain("v", t)),
-            Ty::Object(i) => format!("from_plain_{i}({v})"),
+            Ty::Array(t) => format!("Rc::new({v}.into_iter().map(|v| {}).collect())", self.from_plain(source, "v", t)),
+            Ty::Opt(t, _) => format!("{v}.map(|v| {})", self.from_plain(source, "v", t)),
+            Ty::Object(i) => format!("from_plain_{i}{}({v})", mark(source)),
             _ => v.into(),
         }
     }
@@ -1046,8 +1065,13 @@ impl<'a> Compiler<'a> {
         }
         for p in self.native.permissions.clone() {
             if !self.native.used.contains(&p) {
+                // Without it in recur.json, a package that lists it cannot be used at all.
+                let hint = match self.packages.iter().find(|x| x.permissions.contains(&p)) {
+                    Some(x) => format!("The package {:?} lists it. Remove it from the recur-package.json of the package and from recur.json, or remove the package from recur.json if nothing imports it", x.name),
+                    None => "Remove it from recur.json, so that the app can do only what it needs to".into(),
+                };
                 let file = self.native.config.clone();
-                self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: format!("The app asks for the permission {p} but does not use it"), hint: Some("Remove it from recur.json, so that the app can do only what it needs to".into()) });
+                self.diags.push(Diag { level: Level::Warning, file, span: (0, 0), message: format!("The app asks for the permission {p} but does not use it"), hint: Some(hint) });
             }
         }
         let mut out = String::new();
@@ -1072,46 +1096,45 @@ impl<'a> Compiler<'a> {
         if self.native.commands.is_empty() {
             return Ok(out);
         }
-        let mut types = String::new();
-        for &i in &self.native.plain {
-            let (o, n) = (&self.objects[i], self.plain_name(i));
-            let inside = |t: &Ty| self.plain_type(t).replace("commands::", "");
-            let fields: String = o.fields.iter().map(|(f, t)| format!("pub {}: {}, ", field(f), inside(t))).collect();
-            let weight: String = o.fields.iter().map(|(f, _)| format!(" + self.{}.weight()", field(f))).collect();
-            types += &format!("    #[derive(Clone, Debug, PartialEq)]\n    pub struct {n} {{ {fields}}}\n    impl Plain for {n} {{ fn weight(&self) -> usize {{ 0{weight} }} }}\n");
-            let to: String = o.fields.iter().map(|(f, t)| format!("{}: {}, ", field(f), self.to_plain(&format!("v.f_{}", ident(f)), t))).collect();
-            let from: String = o.fields.iter().map(|(f, t)| format!("f_{}: {}, ", ident(f), self.from_plain(&format!("v.{}", field(f)), t))).collect();
-            out += &format!("fn to_plain_{i}(v: T{i}) -> commands::{n} {{ commands::{n} {{ {to}}} }}\nfn from_plain_{i}(v: commands::{n}) -> T{i} {{ T{i} {{ {from}}} }}\n");
-        }
-        for c in &self.native.commands {
-            let p = type_name(&c.name);
-            for (end, t) in [("Input", &c.input), ("Output", &c.output), ("Event", &c.event)] {
-                let (n, t) = (format!("{p}{end}"), self.plain_type(t).replace("commands::", ""));
-                if n != t {
-                    types += &format!("    pub type {n} = {t};\n");
+        let sources: BTreeSet<Option<usize>> = self.native.commands.iter().map(|c| c.source).collect();
+        for source in sources {
+            let (own, mark) = (place(source), mark(source));
+            let mut types = String::new();
+            for &(_, i) in self.native.plain.iter().filter(|p| p.0 == source) {
+                let (o, n) = (&self.objects[i], self.plain_name(source, i));
+                let fields: String = o.fields.iter().map(|(f, t)| format!("pub {}: {}, ", field(f), self.plain_type(source, t))).collect();
+                let weight: String = o.fields.iter().map(|(f, _)| format!(" + self.{}.weight()", field(f))).collect();
+                types += &format!("    #[derive(Clone, Debug, PartialEq)]\n    pub struct {n} {{ {fields}}}\n    impl Plain for {n} {{ fn weight(&self) -> usize {{ 0{weight} }} }}\n");
+                let to: String = o.fields.iter().map(|(f, t)| format!("{}: {}, ", field(f), self.to_plain(source, &format!("v.f_{}", ident(f)), t))).collect();
+                let from: String = o.fields.iter().map(|(f, t)| format!("f_{}: {}, ", ident(f), self.from_plain(source, &format!("v.{}", field(f)), t))).collect();
+                out += &format!("fn to_plain_{i}{mark}(v: T{i}) -> {own}commands::{n} {{ {own}commands::{n} {{ {to}}} }}\nfn from_plain_{i}{mark}(v: {own}commands::{n}) -> T{i} {{ T{i} {{ {from}}} }}\n");
+            }
+            for c in self.native.commands.iter().filter(|c| c.source == source) {
+                let p = type_name(&c.name);
+                for (end, t) in [("Input", &c.input), ("Output", &c.output), ("Event", &c.event)] {
+                    let (n, t) = (format!("{p}{end}"), self.plain_type(source, t));
+                    if n != t {
+                        types += &format!("    pub type {n} = {t};\n");
+                    }
                 }
             }
-        }
-        out += &format!("/// Types of the app's native commands, from their declarations in TypeScript.\npub mod commands {{\n    pub use recur_runtime::native::{{Failure, Job, Plain}};\n{types}}}\n");
-        if self.native.commands.iter().any(|c| c.source.is_none()) {
-            let Some(code) = crate::full_path(&self.native.code) else { return self.fail(at, "There is no native/mod.rs in the app") };
-            out += &format!("#[path = {:?}]\nmod app_native;\n", code.display().to_string());
-        }
-        let mut emitted_pkgs: Vec<usize> = Vec::new();
-        for c in &self.native.commands {
-            if let Some(idx) = c.source {
-                if !emitted_pkgs.contains(&idx) {
-                    emitted_pkgs.push(idx);
-                    let (pkg_name, pkg_path) = &self.native.pkg_codes[idx];
-                    let Some(code) = pkg_path.as_deref().and_then(crate::full_path) else {
-                        return self.fail(at, format!("There is no native/mod.rs in package {pkg_name:?}"));
-                    };
-                    out += &format!("#[path = {:?}]\nmod pkg_native_{idx};\n", code.display().to_string());
-                }
-            }
+            let code = source.map_or(Some(&self.native.code), |p| self.native.pkg_codes[p].1.as_ref()).and_then(|p| crate::full_path(p));
+            let Some(code) = code else { return self.fail(at, "There is no native/mod.rs") };
+            let module = format!("/// Types of the native commands, from their declarations in TypeScript.\npub mod commands {{\n    pub use recur_runtime::native::{{Failure, Job, Plain}};\n{types}}}\n#[path = {:?}]\npub mod app_native;\n", code.display().to_string());
+            // Each package has its own names, so that nothing in the app or in another package can change what its Rust code sees.
+            out += &source.map_or(module.clone(), |p| format!("mod pkg_{p} {{\n{module}}}\n"));
         }
         Ok(out)
     }
+}
+
+/// Where the Rust code of a command and its types are: at the front for the app, in a module of its own for a package.
+fn place(source: Option<usize>) -> String {
+    source.map_or(String::new(), |p| format!("pkg_{p}::"))
+}
+/// What sets the conversions for a package apart from those for the app.
+fn mark(source: Option<usize>) -> String {
+    source.map_or(String::new(), |p| format!("_{p}"))
 }
 
 fn typed(code: &str, rust: &str) -> String {
