@@ -161,7 +161,9 @@ choices! {
     Place { Static Relative Absolute Fixed Sticky }
     Select { Auto None Text All }
     Prop { Color Background BorderColor BorderWidth Radius Outline Opacity Transform Shadow Accent Width Height MinWidth MinHeight MaxWidth MaxHeight Margin Padding Inset Gap Flex FontSize LetterSpacing LineHeight All }
-    Len { Auto; Px(0) Pct(0) Vw(0) Vh(0) }
+    Len { Auto; Px(0) Pct(0) Vw(0) Vh(0) Calc(0 1 2 3) }
+    Comb { Desc Child Next Later }
+    Check { First Last Only Empty; Nth(0 1) NthLast(0 1) Not(0) }
     BorderPaint { Current; Rgba(0) }
     LineHeight { Normal; Times(0) Px(0) }
     Size { Auto MinContent MaxContent; Len(0) Fr(0) FitContent(0) }
@@ -223,10 +225,15 @@ structs! {
     Gradient { shape stops repeat }
     Frame { at decls props ease }
     Keyframes { frames props }
-    Compound { tag classes states }
-    Rule { parts child decls media }
+    Compound { tag classes states checks }
+    Rule { parts comb decls media }
     Drawing { view size shapes }
     Stroke { ink width cap join miter dash dash_at }
+}
+impl Read for &'static Compound {
+    fn read(e: &Expr, t: &Tables) -> R<&'static Compound> {
+        match e { Expr::Reference(r) => Ok(Box::leak(Box::new(Compound::read(&r.expr, t)?))), _ => unknown("reference", e) }
+    }
 }
 impl Read for &'static Shift {
     fn read(e: &Expr, t: &Tables) -> R<&'static Shift> {
@@ -263,5 +270,5 @@ impl Read for Letters {
 }
 
 pub fn sheet(e: &Expr, t: &Tables) -> R<Sheet> {
-    Ok(Sheet { rules: t.rules, class_names: part(e, "class_names", t)?, outer_states: part(e, "outer_states", t)?, media: part(e, "media", t)?, scheme: part(e, "scheme", t)? })
+    Ok(Sheet { rules: t.rules, class_names: part(e, "class_names", t)?, outer_states: part(e, "outer_states", t)?, has_structural: part(e, "has_structural", t)?, media: part(e, "media", t)?, scheme: part(e, "scheme", t)? })
 }

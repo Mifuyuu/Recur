@@ -1,0 +1,138 @@
+:root {
+  --gap: 20px;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+}
+
+.wrap {
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+}
+
+.calc-sub {
+  width: calc(100% - 40px);
+  height: calc(10px + 1rem);
+  padding-left: calc(4px + 6px);
+  font-size: calc(12px + 4px);
+}
+
+.calc-var {
+  width: calc((100% - var(--gap)) / 2);
+  height: 20px;
+}
+
+.calc-vp {
+  width: calc(50vw - 50px);
+  height: 20px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.item {
+  color: #111111;
+}
+
+.item:first-child {
+  color: #ff0000;
+}
+
+.item:last-child {
+  color: #0000ff;
+}
+
+.item:only-child {
+  color: #00aa00;
+}
+
+.nth-list .row {
+  color: #222222;
+}
+
+.nth-list .row:nth-child(odd) {
+  color: #aa0000;
+}
+
+.nth-list .row:nth-child(even) {
+  color: #0055aa;
+}
+
+.nth-list .row:nth-child(3n+1) {
+  font-size: 20px;
+}
+
+.nth-list .row:nth-last-child(2) {
+  color: #aa00aa;
+}
+
+.not-list .pill {
+  color: #333333;
+}
+
+.not-list .pill:not(.active) {
+  color: #888888;
+}
+
+.sib-list .lead + .step {
+  color: #cc4400;
+}
+
+.sib-list .lead ~ .tail {
+  color: #006688;
+}
+
+.sib-list .lead.on + .step {
+  color: #009944;
+}
+
+.empty-box {
+  width: 40px;
+  height: 20px;
+  background: #222222;
+}
+
+.empty-box:empty {
+  width: 80px;
+  background: #ff00ff;
+}
+
+.empty-box:empty + .empty-label {
+  color: #ff00ff;
+}
+
+.empty-label {
+  color: #111111;
+}
+
+/* Of a list in :not() only the heaviest counts, so the second rule wins. */
+.heavy:not(.x, .y) {
+  color: #ff0000;
+}
+
+.heavy.both {
+  color: #00ff00;
+}
+
+.striped {
+  height: 100px;
+}
+
+.stripe {
+  height: 20px;
+  margin: 0;
+  color: #0000ff;
+}
+
+.stripe:nth-child(odd) {
+  color: #ff0000;
+}
+
+.stripe:nth-last-child(2) {
+  color: #00ff00;
+}

@@ -48,6 +48,8 @@ pub enum Len {
     Pct(f32),
     Vw(f32),
     Vh(f32),
+    /// Linear combination `px + pct * basis + vw * viewport_w + vh * viewport_h`.
+    Calc(f32, f32, f32, f32),
 }
 
 /// 0xAARRGGBB, not premultiplied.
@@ -340,19 +342,38 @@ pub const FOCUS_VISIBLE: u8 = 16;
 pub const FOCUS_WITHIN: u8 = 32;
 pub const CHECKED: u8 = 64;
 
+/// How two parts of a selector relate (`a b`, `a > b`, `a + b`, `a ~ b`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Comb { Desc, Child, Next, Later }
+
+/// Structural and negation pseudo-classes on one part of a selector.
+#[derive(Clone, Copy, Debug)]
+pub enum Check {
+    First,
+    Last,
+    Only,
+    Empty,
+    /// `An + B` counted from the first element child (1-based).
+    Nth(i16, i16),
+    /// `An + B` counted from the last element child (1-based).
+    NthLast(i16, i16),
+    Not(&'static Compound),
+}
+
 /// `button.primary:hover` and the like. All parts must match.
 #[derive(Clone, Copy, Debug)]
 pub struct Compound {
     pub tag: Option<Tag>,
     pub classes: &'static [u16],
     pub states: u8,
+    pub checks: &'static [Check],
 }
 
-/// `parts` is in source order; `child[i]` says whether parts[i + 1] must be a direct child of parts[i].
+/// `parts` is in source order; `comb[i]` says how `parts[i + 1]` relates to `parts[i]`.
 #[derive(Clone, Copy, Debug)]
 pub struct Rule {
     pub parts: &'static [Compound],
-    pub child: &'static [bool],
+    pub comb: &'static [Comb],
     pub decls: &'static [Decl],
     /// Which `@media` it is in, counted from 1. 0 for none.
     pub media: u8,
@@ -365,6 +386,8 @@ pub struct Sheet {
     pub class_names: &'static [(&'static str, u16)],
     /// States used left of a combinator (`.card:hover .title`): a change there restyles descendants.
     pub outer_states: u8,
+    /// Whether any rule uses structural pseudo-classes (`:first-child`, `:nth-child`, `:empty`, ...) or sibling combinators (`+`, `~`).
+    pub has_structural: bool,
     /// Each `@media`: one of its lists has to hold, and in it everything.
     pub media: &'static [&'static [&'static [Cond]]],
     /// `color-scheme`: 0 light, 1 whichever the system has, 2 dark. For what no rule of the app says.
@@ -622,11 +645,11 @@ pub fn mix(p: Prop, a: &Computed, b: &Computed, t: f32, out: &mut Computed) {
 }
 
 const fn compound(tag: Tag) -> [Compound; 1] {
-    [Compound { tag: Some(tag), classes: &[], states: 0 }]
+    [Compound { tag: Some(tag), classes: &[], states: 0, checks: &[] }]
 }
 macro_rules! ua {
     ($tag:ident, $decls:expr) => {
-        Rule { parts: { const P: [Compound; 1] = compound(Tag::$tag); &P }, child: &[], decls: $decls, media: 0 }
+        Rule { parts: { const P: [Compound; 1] = compound(Tag::$tag); &P }, comb: &[], decls: $decls, media: 0 }
     };
 }
 macro_rules! heading {
@@ -639,7 +662,7 @@ macro_rules! heading {
 
 macro_rules! state {
     ($tag:expr, $states:expr, $decls:expr) => {
-        Rule { parts: &[Compound { tag: $tag, classes: &[], states: $states }], child: &[], decls: $decls, media: 0 }
+        Rule { parts: &[Compound { tag: $tag, classes: &[], states: $states, checks: &[] }], comb: &[], decls: $decls, media: 0 }
     };
 }
 
@@ -767,7 +790,7 @@ pub const ROOT_TEXT: TextStyle = TextStyle {
     transform: TextTransform::None, text_shadows: &[],
 };
 
-struct Build {
+struct Build<'a> {
     c: Computed,
     ticked: bool,
     width: [f32; 4],
@@ -775,6 +798,7 @@ struct Build {
     paint: [BorderPaint; 4],
     outline: (f32, BorderStyle, BorderPaint),
     vp: (f32, f32),
+    calcs: &'a std::cell::RefCell<Vec<(f32, f32)>>,
     em: [Option<f32>; 4],
     trans: (&'static [Prop], &'static [f32], &'static [f32], &'static [Ease]),
     anim: Anims,
@@ -794,11 +818,32 @@ struct Anims {
 
 type Name = String;
 
-impl Build {
+impl Build<'_> {
+    fn calc_handle(&self, px: f32, pct: f32) -> taffy::CalcHandle {
+        let mut list = self.calcs.borrow_mut();
+        let idx = list.iter().position(|&(a, b)| a.to_bits() == px.to_bits() && b.to_bits() == pct.to_bits()).unwrap_or_else(|| {
+            list.push((px, pct));
+            list.len() - 1
+        });
+        taffy::CalcHandle::from_bits(((idx + 1) as u64) << 3)
+    }
     fn px(&mut self, l: Len) -> Len {
         match l {
             Len::Vw(v) => { self.c.uses_viewport = true; Len::Px(v * self.vp.0) }
             Len::Vh(v) => { self.c.uses_viewport = true; Len::Px(v * self.vp.1) }
+            Len::Calc(px, pct, vw, vh) => {
+                if vw != 0.0 || vh != 0.0 {
+                    self.c.uses_viewport = true;
+                }
+                let p = px + vw * self.vp.0 + vh * self.vp.1;
+                if pct == 0.0 {
+                    Len::Px(p)
+                } else if p == 0.0 {
+                    Len::Pct(pct)
+                } else {
+                    Len::Calc(p, pct, 0.0, 0.0)
+                }
+            }
             l => l,
         }
     }
@@ -806,6 +851,7 @@ impl Build {
         match self.px(l) {
             Len::Px(v) => Dimension::length(v),
             Len::Pct(v) => Dimension::percent(v),
+            Len::Calc(p, pct, ..) => Dimension::calc(self.calc_handle(p, pct)),
             _ => Dimension::auto(),
         }
     }
@@ -813,6 +859,7 @@ impl Build {
         match self.px(l) {
             Len::Px(v) => LengthPercentageAuto::length(v),
             Len::Pct(v) => LengthPercentageAuto::percent(v),
+            Len::Calc(p, pct, ..) => LengthPercentageAuto::calc(self.calc_handle(p, pct)),
             _ => LengthPercentageAuto::auto(),
         }
     }
@@ -820,18 +867,29 @@ impl Build {
         match self.px(l) {
             Len::Pct(v) => LengthPercentage::percent(v),
             Len::Px(v) => LengthPercentage::length(v),
+            Len::Calc(p, pct, ..) => LengthPercentage::calc(self.calc_handle(p, pct)),
             _ => LengthPercentage::length(0.0),
         }
     }
     fn track(&mut self, t: Track) -> TrackSizingFunction {
         let min = match t.0 {
-            Size::Len(l) => match self.px(l) { Len::Pct(p) => MinTrackSizingFunction::from_percent(p), Len::Px(v) => MinTrackSizingFunction::from_length(v), _ => MinTrackSizingFunction::AUTO },
+            Size::Len(l) => match self.px(l) {
+                Len::Pct(p) => MinTrackSizingFunction::from_percent(p),
+                Len::Px(v) => MinTrackSizingFunction::from_length(v),
+                Len::Calc(p, pct, ..) => MinTrackSizingFunction::calc(self.calc_handle(p, pct)),
+                _ => MinTrackSizingFunction::AUTO,
+            },
             Size::MinContent => MinTrackSizingFunction::MIN_CONTENT,
             Size::MaxContent => MinTrackSizingFunction::MAX_CONTENT,
             Size::Auto | Size::Fr(_) | Size::FitContent(_) => MinTrackSizingFunction::AUTO,
         };
         let max = match t.1 {
-            Size::Len(l) => match self.px(l) { Len::Pct(p) => MaxTrackSizingFunction::from_percent(p), Len::Px(v) => MaxTrackSizingFunction::from_length(v), _ => MaxTrackSizingFunction::AUTO },
+            Size::Len(l) => match self.px(l) {
+                Len::Pct(p) => MaxTrackSizingFunction::from_percent(p),
+                Len::Px(v) => MaxTrackSizingFunction::from_length(v),
+                Len::Calc(p, pct, ..) => MaxTrackSizingFunction::calc(self.calc_handle(p, pct)),
+                _ => MaxTrackSizingFunction::AUTO,
+            },
             Size::Fr(f) => MaxTrackSizingFunction::from_fr(f),
             Size::MinContent => MaxTrackSizingFunction::MIN_CONTENT,
             Size::MaxContent => MaxTrackSizingFunction::MAX_CONTENT,
@@ -1009,7 +1067,7 @@ fn content(a: Align) -> AlignContent {
 }
 
 /// Builds the final style of an element from the rules that match it, weakest first.
-pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = &'static [Decl]>, vp: (f32, f32)) -> Computed {
+pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = &'static [Decl]>, vp: (f32, f32), calcs: &std::cell::RefCell<Vec<(f32, f32)>>) -> Computed {
     let mut b = Build {
         c: Computed {
             layout: taffy::Style { display: Display::Block, box_sizing: BoxSizing::ContentBox, ..taffy::Style::DEFAULT },
@@ -1056,6 +1114,7 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         paint: [BorderPaint::Current; 4],
         outline: (3.0, BorderStyle::None, BorderPaint::Current),
         vp,
+        calcs,
         em: [None; 4],
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
         anim: Anims { names: &[], time: &[0.0], delay: &[0.0], ease: &[Ease::EASE], times: &[1.0], turn: &[0], fill: &[0], paused: &[false] },

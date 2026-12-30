@@ -181,6 +181,8 @@ pub struct Ui {
     free: Vec<u32>,
     pub(crate) sheet: &'static Sheet,
     pub(crate) styles: Vec<Computed>,
+    /// Linear `calc(px + pct * basis)` entries referenced by Taffy `CalcHandle`s.
+    pub(crate) calcs: std::cell::RefCell<Vec<(f32, f32)>>,
     text_boxes: taffy::Style,
     pub(crate) class_sets: Vec<Box<[u16]>>,
     pub(crate) fonts: Fonts,
@@ -334,6 +336,7 @@ impl Ui {
             free: Vec::new(),
             sheet,
             styles: Vec::new(),
+            calcs: std::cell::RefCell::new(Vec::new()),
             text_boxes: style::text_style(),
             class_sets: vec![Box::new([])],
             fonts: Fonts::new(fonts),
@@ -538,34 +541,134 @@ impl Ui {
         }
     }
 
+    /// 1-based position among element siblings (skipping `Tag::Text`), and total element siblings.
+    fn element_position(&self, id: u32) -> (usize, usize) {
+        let parent = self.node(id).parent;
+        if parent == NONE {
+            return (1, 1);
+        }
+        let (mut pos, mut total) = (0usize, 0usize);
+        for &c in &self.node(parent).children {
+            if self.node(c).tag != Tag::Text {
+                total += 1;
+                if c == id {
+                    pos = total;
+                }
+            }
+        }
+        // Most rows of a long list do not exist, but they count.
+        self.rows_of(parent).and_then(|r| r.position(pos)).unwrap_or((pos, total))
+    }
+
+    /// Previous element sibling (skipping `Tag::Text`), if any.
+    fn prev_element_sibling(&self, id: u32) -> Option<u32> {
+        let parent = self.node(id).parent;
+        if parent == NONE {
+            return None;
+        }
+        let mut prev = None;
+        for &c in &self.node(parent).children {
+            if c == id {
+                return prev;
+            }
+            if self.node(c).tag != Tag::Text {
+                prev = Some(c);
+            }
+        }
+        None
+    }
+
+    fn matches_nth(a: i16, b: i16, index: usize) -> bool {
+        if index == 0 {
+            return false;
+        }
+        let (idx, a, b) = (index as i32, a as i32, b as i32);
+        if a == 0 {
+            idx == b
+        } else {
+            let diff = idx - b;
+            diff % a == 0 && diff / a >= 0
+        }
+    }
+
+    fn matches_check(&self, check: style::Check, id: u32) -> bool {
+        match check {
+            style::Check::First => {
+                let (pos, _) = self.element_position(id);
+                pos == 1
+            }
+            style::Check::Last => {
+                let (pos, total) = self.element_position(id);
+                pos > 0 && pos == total
+            }
+            style::Check::Only => {
+                let (pos, total) = self.element_position(id);
+                pos == 1 && total == 1
+            }
+            style::Check::Empty => self.node(id).children.iter().all(|&c| {
+                let cn = self.node(c);
+                cn.tag == Tag::Text && cn.text.is_empty()
+            }),
+            style::Check::Nth(a, b) => {
+                let (pos, _) = self.element_position(id);
+                Self::matches_nth(a, b, pos)
+            }
+            style::Check::NthLast(a, b) => {
+                let (pos, total) = self.element_position(id);
+                pos > 0 && Self::matches_nth(a, b, total + 1 - pos)
+            }
+            style::Check::Not(inner) => !self.matches(inner, id, false),
+        }
+    }
+
     fn matches(&self, c: &style::Compound, id: u32, own: bool) -> bool {
         let n = self.node(id);
         // The built-in rules tell text fields and check boxes apart; `input` in an app means both.
         c.tag.map_or(true, |t| t == if own { n.tag } else { n.tag.selector() })
             && n.state & c.states == c.states
             && c.classes.iter().all(|k| self.class_sets[n.classes as usize].contains(k))
+            && c.checks.iter().all(|&k| self.matches_check(k, id))
     }
 
     fn rule_applies(&self, r: &style::Rule, id: u32, own: bool) -> bool {
         let last = r.parts.len() - 1;
-        (r.media == 0 || self.media_on >> (r.media - 1) & 1 != 0) && self.matches(&r.parts[last], id, own) && self.ancestors_match(r, last, id)
+        (r.media == 0 || self.media_on >> (r.media - 1) & 1 != 0) && self.matches(&r.parts[last], id, own) && self.chain_match(r, last, id)
     }
 
-    fn ancestors_match(&self, r: &style::Rule, part: usize, id: u32) -> bool {
+    fn chain_match(&self, r: &style::Rule, part: usize, id: u32) -> bool {
         if part == 0 {
             return true;
         }
-        let mut p = self.node(id).parent;
-        while p != NONE {
-            if self.matches(&r.parts[part - 1], p, false) && self.ancestors_match(r, part - 1, p) {
-                return true;
+        match r.comb[part - 1] {
+            style::Comb::Desc => {
+                let mut p = self.node(id).parent;
+                while p != NONE {
+                    if self.matches(&r.parts[part - 1], p, false) && self.chain_match(r, part - 1, p) {
+                        return true;
+                    }
+                    p = self.node(p).parent;
+                }
+                false
             }
-            if r.child[part - 1] {
-                return false;
+            style::Comb::Child => {
+                let p = self.node(id).parent;
+                p != NONE && self.matches(&r.parts[part - 1], p, false) && self.chain_match(r, part - 1, p)
             }
-            p = self.node(p).parent;
+            style::Comb::Next => {
+                let Some(prev) = self.prev_element_sibling(id) else { return false };
+                self.matches(&r.parts[part - 1], prev, false) && self.chain_match(r, part - 1, prev)
+            }
+            style::Comb::Later => {
+                let mut prev = self.prev_element_sibling(id);
+                while let Some(s) = prev {
+                    if self.matches(&r.parts[part - 1], s, false) && self.chain_match(r, part - 1, s) {
+                        return true;
+                    }
+                    prev = self.prev_element_sibling(s);
+                }
+                false
+            }
         }
-        false
     }
 
     /// The style that the rules give a node, and `more` after them.
@@ -574,7 +677,7 @@ impl Ui {
         let dark: &[style::Rule] = if self.is_dark() { style::dark_defaults() } else { &[] };
         let decls = style::defaults().iter().chain(dark).filter(|r| self.rule_applies(r, id, true)).chain(self.sheet.rules.iter().filter(|r| self.rule_applies(r, id, false))).map(|r| r.decls);
         let p = if n.parent == NONE { None } else { Some(self.style_of(n.parent)) };
-        let mut c = style::compute(n.tag, p, decls.chain(more), self.viewport);
+        let mut c = style::compute(n.tag, p, decls.chain(more), self.viewport, &self.calcs);
         if matches!(n.tag, Tag::Img | Tag::Svg) {
             self.picture_style(id, &mut c);
         }
@@ -694,7 +797,20 @@ impl Ui {
         let new = if on { n.state | bit } else { n.state & !bit };
         if new != n.state && n.tag != Tag::Text {
             n.state = new;
-            self.restyle_tree(id, self.sheet.outer_states & bit != 0);
+            let outer = self.sheet.outer_states & bit != 0;
+            self.restyle_tree(id, outer);
+            if outer && self.sheet.has_structural {
+                let parent = self.node(id).parent;
+                if parent != NONE {
+                    let mut seen = false;
+                    let siblings: Vec<u32> = self.node(parent).children.iter().copied().filter(|&c| {
+                        if c == id { seen = true; false } else { seen && self.node(c).tag != Tag::Text }
+                    }).collect();
+                    for s in siblings {
+                        self.restyle_tree(s, true);
+                    }
+                }
+            }
         }
     }
 
@@ -992,6 +1108,7 @@ struct Frame {
     cursor: usize,
     used: usize,
     moved: bool,
+    sibling_changed: bool,
     index: Option<HashMap<(u32, u64), u32>>,
     new: Vec<u32>,
     /// The node was made in this render.
@@ -1056,6 +1173,10 @@ impl<'a> Cx<'a> {
     pub(crate) fn path_now(&self) -> u64 {
         *self.path.last().unwrap()
     }
+    /// Rules such as `:nth-child()` are looked at again for what is inside the open element.
+    pub(crate) fn siblings_changed(&mut self) {
+        self.frames.last_mut().unwrap().sibling_changed = true;
+    }
     /// What the element had inside before this render and has not been used again yet.
     pub(crate) fn waiting_children(&self) -> &[u32] {
         &self.frames.last().unwrap().old
@@ -1071,7 +1192,7 @@ impl<'a> Cx<'a> {
     fn push(&mut self, node: u32) {
         let old = std::mem::take(&mut self.ui.node_mut(node).children);
         let new = Vec::with_capacity(old.len());
-        self.frames.push(Frame { node, old, cursor: 0, used: 0, moved: false, index: None, new, fresh: self.fresh });
+        self.frames.push(Frame { node, old, cursor: 0, used: 0, moved: false, sibling_changed: false, index: None, new, fresh: self.fresh });
     }
 
     fn take(&mut self, site: u32, key: u64) -> Option<u32> {
@@ -1136,6 +1257,9 @@ impl<'a> Cx<'a> {
     fn open_with(&mut self, id: u32, set: u32) {
         if self.ui.node(id).classes != set {
             self.ui.node_mut(id).classes = set;
+            if let Some(parent) = self.frames.last_mut() {
+                parent.sibling_changed = true;
+            }
             // Children may match `.a .b` rules, so look at all of them.
             self.ui.restyle_tree(id, true);
         }
@@ -1152,6 +1276,10 @@ impl<'a> Cx<'a> {
         let before = self.ui.node(id).state;
         self.ui.set_state(id, DISABLED, on);
         if self.ui.node(id).state != before {
+            let n = self.frames.len();
+            if n >= 2 {
+                self.frames[n - 2].sibling_changed = true;
+            }
             // While an element is being updated its children wait in the frame, not in the tree.
             for i in 0..self.frames.last().unwrap().old.len() {
                 let c = self.frames.last().unwrap().old[i];
@@ -1165,6 +1293,7 @@ impl<'a> Cx<'a> {
     pub fn close(&mut self) {
         let f = self.frames.pop().unwrap();
         let removed = f.used < f.old.len();
+        let empty_changed = f.old.is_empty() != f.new.is_empty();
         // Same nodes in the same order leave the layout alone.
         let added_or_moved = removed || f.moved || f.new.len() != f.old.len();
         for id in f.old {
@@ -1177,6 +1306,16 @@ impl<'a> Cx<'a> {
         self.ui.node_mut(f.node).children = new;
         if added_or_moved {
             self.ui.invalidate(f.node);
+        }
+        if self.ui.sheet.has_structural {
+            if added_or_moved || f.sibling_changed {
+                self.ui.restyle_tree(f.node, true);
+            }
+            if empty_changed {
+                if let Some(parent) = self.frames.last_mut() {
+                    parent.sibling_changed = true;
+                }
+            }
         }
     }
 
@@ -1362,12 +1501,22 @@ impl<'a> Cx<'a> {
     pub fn checked(&mut self, on: bool) {
         self.edit().controlled = true;
         let id = self.here();
+        let before = self.ui.node(id).state;
         self.ui.set_state(id, CHECKED, on);
+        if self.ui.node(id).state != before && self.frames.len() >= 2 {
+            let n = self.frames.len();
+            self.frames[n - 2].sibling_changed = true;
+        }
     }
     pub fn default_checked(&mut self, on: bool) {
         if self.frames.last().unwrap().fresh {
             let id = self.here();
+            let before = self.ui.node(id).state;
             self.ui.set_state(id, CHECKED, on);
+            if self.ui.node(id).state != before && self.frames.len() >= 2 {
+                let n = self.frames.len();
+                self.frames[n - 2].sibling_changed = true;
+            }
         }
     }
     pub fn label(&mut self, s: Str) {

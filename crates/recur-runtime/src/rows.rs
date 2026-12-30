@@ -76,6 +76,18 @@ impl Rows {
     fn top(&self, i: usize) -> f32 {
         self.tops(std::iter::once(i))[0]
     }
+    /// The place of the `nth` element that exists among those of all rows, and how many that would be.
+    // shortcut: takes every row to be as many elements as this one, count them per row if rows ever differ
+    pub fn position(&self, nth: usize) -> Option<(usize, usize)> {
+        let mut left = nth.checked_sub(1)?;
+        for m in &self.made {
+            if left < m.nodes {
+                return Some((m.index * m.nodes + left + 1, self.n * m.nodes));
+            }
+            left -= m.nodes;
+        }
+        None
+    }
     pub fn height(&self) -> f32 {
         self.top(self.n)
     }
@@ -166,6 +178,8 @@ impl Cx<'_> {
             }
         };
         if r.data != data || r.n != n {
+            // The rows that exist may stay the same ones and still stand somewhere else.
+            self.ui.invalidate(id);
             let keep = self.kept_rows(id, &r);
             r.follow(self.store, n, &key, &keep);
             let missing = self.store.parked(path);
@@ -188,6 +202,8 @@ impl Cx<'_> {
         self.store.saw_list(path);
         self.make_rows(&mut r);
         self.ui.more(id).rows = Some(r);
+        // The same rows may have another place now.
+        self.siblings_changed();
     }
 
     /// Keys of rows that have to go on existing, given what the frame of the list still holds.
@@ -229,10 +245,11 @@ impl Cx<'_> {
         let path = r.path;
         let mut cx = Cx::start(ui, store, path, id);
         cx.make_rows(&mut r);
+        cx.ui.more(id).rows = Some(r);
+        cx.siblings_changed();
         cx.close();
         // The number of children may be the same although the rows are others.
         ui.invalidate(id);
-        ui.more(id).rows = Some(r);
         store.end_rows(path)
     }
 }

@@ -2,11 +2,11 @@
 
 ถ้าเขียนสิ่งที่ยังไม่รองรับ ตัวแปลแจ้ง error พร้อมบรรทัด ไม่ข้ามไปเงียบ ๆ
 
-- selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), จุลภาค
-- สถานะ: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`
+- selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), `+` (พี่น้องถัดไปทันที), `~` (พี่น้องที่ตามมา), จุลภาค
+- สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
 - ตัวแปรใน `:root` กับ `var(--x)`
 - `@font-face` กับไฟล์ `.ttf` หรือ `.otf`
-- หน่วย: `px`, `%`, `rem`, `vw`, `vh`
+- หน่วยและการคำนวณ: `px`, `%`, `rem`, `vw`, `vh` และ `calc()` ด้วย `+`, `-`, `*`, `/` และวงเล็บ
 - `@media` และ `@keyframes` ดูข้างล่าง
 
 | กลุ่ม | property |

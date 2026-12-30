@@ -71,20 +71,87 @@ enum V {
 }
 type Vals = Vec<(V, Pos)>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Comb {
+    Desc,
+    Child,
+    Next,
+    Later,
+}
+impl Comb {
+    fn emit(self) -> &'static str {
+        match self {
+            Comb::Desc => "Comb::Desc",
+            Comb::Child => "Comb::Child",
+            Comb::Next => "Comb::Next",
+            Comb::Later => "Comb::Later",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Check {
+    First,
+    Last,
+    Only,
+    Empty,
+    Nth(i16, i16),
+    NthLast(i16, i16),
+    Not(Vec<Compound>),
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Compound {
     pub tag: Option<String>,
     pub classes: Vec<String>,
     pub states: u8,
+    pub checks: Vec<Check>,
 }
+impl Compound {
+    fn weight(&self) -> u32 {
+        let mut w = ((self.classes.len() as u32 + self.states.count_ones()) << 8) + self.tag.is_some() as u32;
+        for c in &self.checks {
+            w += match c {
+                // Only the heaviest of the list counts.
+                Check::Not(list) => list.iter().map(Compound::weight).max().unwrap_or(0),
+                _ => 1 << 8,
+            };
+        }
+        w
+    }
+    fn collect_classes(&self, out: &mut Vec<String>) {
+        out.extend(self.classes.iter().cloned());
+        for c in &self.checks {
+            if let Check::Not(list) = c {
+                list.iter().for_each(|x| x.collect_classes(out));
+            }
+        }
+    }
+    fn all_states(&self) -> u8 {
+        let mut s = self.states;
+        for c in &self.checks {
+            if let Check::Not(list) = c {
+                s |= list.iter().fold(0, |a, x| a | x.all_states());
+            }
+        }
+        s
+    }
+    fn is_structural(&self) -> bool {
+        self.checks.iter().any(|c| match c {
+            Check::Not(list) => list.iter().any(Compound::is_structural),
+            _ => true,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Selector {
     parts: Vec<Compound>,
-    child: Vec<bool>,
+    comb: Vec<Comb>,
 }
 impl Selector {
     fn weight(&self) -> u32 {
-        self.parts.iter().map(|p| ((p.classes.len() as u32 + p.states.count_ones()) << 8) + p.tag.is_some() as u32).sum()
+        self.parts.iter().map(Compound::weight).sum()
     }
 }
 
@@ -121,7 +188,7 @@ pub struct Font {
 /// A rule ready to be written out.
 pub struct OutRule {
     parts: Vec<Compound>,
-    child: Vec<bool>,
+    comb: Vec<Comb>,
     decls: Vec<String>,
     media: u8,
 }
@@ -574,7 +641,7 @@ impl Css {
                     decls.extend(self.finish_decl(&r, d, &known, &turning, &mut used, set == 0));
                 }
                 for s in &r.selectors {
-                    out.push((s.weight(), OutRule { parts: s.parts.clone(), child: s.child.clone(), decls: decls.clone(), media }));
+                    out.push((s.weight(), OutRule { parts: s.parts.clone(), comb: s.comb.clone(), decls: decls.clone(), media }));
                 }
             }
         }
@@ -637,32 +704,50 @@ impl Css {
     }
 
     pub fn class_names(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.rules.iter().flat_map(|r| r.parts.iter().flat_map(|p| p.classes.clone())).collect();
+        let mut v = Vec::new();
+        for r in &self.rules {
+            for p in &r.parts {
+                p.collect_classes(&mut v);
+            }
+        }
         v.sort();
         v.dedup();
         v
     }
 
     pub fn emit(&self, names: &[String]) -> String {
-        let id = |c: &String| names.binary_search(c).unwrap();
+        fn emit_compound(p: &Compound, names: &[String]) -> String {
+            let tag = p.tag.as_ref().map_or("None".to_string(), |t| format!("Some(Tag::{})", TAGS.iter().find(|x| x.0 == t).unwrap().1));
+            let classes: Vec<String> = p.classes.iter().map(|c| names.binary_search(c).unwrap().to_string()).collect();
+            let checks: Vec<String> = p.checks.iter().map(|c| match c {
+                Check::First => "Check::First".to_string(),
+                Check::Last => "Check::Last".to_string(),
+                Check::Only => "Check::Only".to_string(),
+                Check::Empty => "Check::Empty".to_string(),
+                Check::Nth(a, b) => format!("Check::Nth({a}, {b})"),
+                Check::NthLast(a, b) => format!("Check::NthLast({a}, {b})"),
+                Check::Not(list) => list.iter().map(|x| format!("Check::Not(&{})", emit_compound(x, names))).collect::<Vec<_>>().join(", "),
+            }).collect();
+            format!("Compound {{ tag: {tag}, classes: &[{}], states: {}, checks: &[{}] }}", classes.join(", "), p.states, checks.join(", "))
+        }
         let mut s = String::new();
         for (i, k) in self.keys.iter().enumerate() {
             s += &format!("static KF{i}: Keyframes = {k};\n");
         }
         s += "static RULES: &[Rule] = &[\n";
         for r in &self.rules {
-            let parts: Vec<String> = r.parts.iter().map(|p| {
-                let tag = p.tag.as_ref().map_or("None".to_string(), |t| format!("Some(Tag::{})", TAGS.iter().find(|x| x.0 == t).unwrap().1));
-                let classes: Vec<String> = p.classes.iter().map(|c| id(c).to_string()).collect();
-                format!("Compound {{ tag: {tag}, classes: &[{}], states: {} }}", classes.join(", "), p.states)
-            }).collect();
-            s += &format!("    Rule {{ parts: &[{}], child: &{:?}, decls: &[{}], media: {} }},\n", parts.join(", "), r.child, r.decls.join(", "), r.media);
+            let parts: Vec<String> = r.parts.iter().map(|p| emit_compound(p, names)).collect();
+            let comb: Vec<&str> = r.comb.iter().map(|c| c.emit()).collect();
+            s += &format!("    Rule {{ parts: &[{}], comb: &[{}], decls: &[{}], media: {} }},\n", parts.join(", "), comb.join(", "), r.decls.join(", "), r.media);
         }
         s += "];\n";
-        let outer = self.rules.iter().flat_map(|r| r.parts[..r.parts.len() - 1].iter()).fold(0, |a, p| a | p.states);
+        let outer = self.rules.iter().flat_map(|r| r.parts[..r.parts.len() - 1].iter()).fold(0, |a, p| a | p.all_states());
+        let has_structural = self.rules.iter().any(|r| {
+            r.comb.iter().any(|c| matches!(c, Comb::Next | Comb::Later)) || r.parts.iter().any(Compound::is_structural)
+        });
         let table: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("({n:?}, {i})")).collect();
         let media: Vec<String> = self.media.iter().map(|m| format!("&[{}]", m.split(" | ").map(|a| format!("&[{}]", a.replace(" & ", ", "))).collect::<Vec<_>>().join(", "))).collect();
-        s += &format!("static SHEET: Sheet = Sheet {{ rules: RULES, class_names: &[{}], outer_states: {outer}, media: &[{}], scheme: {} }};\n", table.join(", "), media.join(", "), self.scheme);
+        s += &format!("static SHEET: Sheet = Sheet {{ rules: RULES, class_names: &[{}], outer_states: {outer}, has_structural: {has_structural}, media: &[{}], scheme: {} }};\n", table.join(", "), media.join(", "), self.scheme);
         s
     }
 
@@ -711,6 +796,14 @@ fn read_values(p: &mut Parser, out: &mut Vals) {
             Token::Comma => V::Comma,
             Token::Delim('/') => V::Slash,
             Token::Colon => V::Other(":".into()),
+            Token::ParenthesisBlock => {
+                let mut inner = Vec::new();
+                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                    read_values(p, &mut inner);
+                    Ok(())
+                });
+                V::Func(String::new(), inner)
+            }
             Token::Function(name) => {
                 let mut inner = Vec::new();
                 let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
@@ -756,14 +849,92 @@ fn substitute(v: &[(V, Pos)], vars: &BTreeMap<String, Vals>, depth: usize) -> Re
     Ok(out)
 }
 
-fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
-    let mut p = Parser::new(text);
-    let mut all = Vec::new();
-    let mut parts: Vec<Compound> = Vec::new();
-    let mut child: Vec<bool> = Vec::new();
+fn parse_pseudo(p: &mut Parser, c: &mut Compound, base: usize, start: usize, in_not: bool) -> Res<()> {
+    let at = |p: &Parser| (base + start, base + p.position().byte_index());
+    match p.next_including_whitespace().cloned() {
+        Ok(Token::Ident(n)) => {
+            let name = n.to_ascii_lowercase();
+            match name.as_str() {
+                "hover" => c.states |= 1,
+                "active" => c.states |= 2,
+                "disabled" => c.states |= 4,
+                "focus" => c.states |= 8,
+                "focus-visible" => c.states |= 16,
+                "focus-within" => c.states |= 32,
+                "checked" => c.states |= 64,
+                "first-child" => c.checks.push(Check::First),
+                "last-child" => c.checks.push(Check::Last),
+                "only-child" => c.checks.push(Check::Only),
+                "empty" => c.checks.push(Check::Empty),
+                _ => {
+                    return err_hint(
+                        at(p),
+                        format!(":{name} is not supported yet"),
+                        "Available: :hover, :active, :disabled, :focus, :focus-visible, :focus-within, :checked, :first-child, :last-child, :only-child, :empty, :nth-child(), :nth-last-child() and :not()",
+                    )
+                }
+            }
+            Ok(())
+        }
+        Ok(Token::Function(n)) => {
+            let name = n.to_ascii_lowercase();
+            match name.as_str() {
+                "nth-child" | "nth-last-child" => {
+                    let mut parsed: Option<Res<(i16, i16)>> = None;
+                    let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                        let inner_start = p.position().byte_index();
+                        let res = match cssparser::parse_nth(p) {
+                            Ok((a, b)) => {
+                                p.skip_whitespace();
+                                if !p.is_exhausted() {
+                                    err_hint((base + inner_start, base + p.position().byte_index().max(inner_start + 1)), format!("Invalid expression in :{name}()"), "Use odd, even, a number such as 3, or An+B such as 2n+1")
+                                } else if let (Ok(a), Ok(b)) = (i16::try_from(a), i16::try_from(b)) {
+                                    Ok((a, b))
+                                } else {
+                                    err((base + inner_start, base + p.position().byte_index()), format!("The number in :{name}() is too large"))
+                                }
+                            }
+                            Err(_) => err_hint((base + start, base + p.position().byte_index().max(start + 1)), format!("Invalid expression in :{name}()"), "Use odd, even, a number such as 3, or An+B such as 2n+1"),
+                        };
+                        parsed = Some(res);
+                        Ok(())
+                    });
+                    let (a, b) = parsed.unwrap_or_else(|| err(at(p), format!("Invalid expression in :{name}()")))?;
+                    c.checks.push(if name == "nth-child" { Check::Nth(a, b) } else { Check::NthLast(a, b) });
+                    Ok(())
+                }
+                "not" => {
+                    if in_not {
+                        let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                        return err(at(p), "Nested :not() is not supported");
+                    }
+                    let mut parsed: Option<Res<Vec<Compound>>> = None;
+                    let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                        parsed = Some(parse_not_list(p, base));
+                        Ok(())
+                    });
+                    let list = parsed.unwrap_or_else(|| err(at(p), ":not() cannot be empty"))?;
+                    c.checks.push(Check::Not(list));
+                    Ok(())
+                }
+                _ => {
+                    let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                    err_hint(
+                        at(p),
+                        format!(":{name}() is not supported yet"),
+                        "Available: :nth-child(), :nth-last-child() and :not()",
+                    )
+                }
+            }
+        }
+        _ => err(at(p), "Pseudo-elements (::) are not supported yet"),
+    }
+}
+
+fn parse_not_list(p: &mut Parser, base: usize) -> Res<Vec<Compound>> {
+    let mut list = Vec::new();
     let mut cur: Option<Compound> = None;
-    // A combinator seen but not yet used.
-    let mut join: Option<bool> = None;
+    let mut saw_space = false;
     loop {
         let start = p.position().byte_index();
         let t = match p.next_including_whitespace() {
@@ -771,11 +942,86 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
             Err(_) => break,
         };
         let at = |p: &Parser| (base + start, base + p.position().byte_index());
-        let mut simple = |cur: &mut Option<Compound>, parts: &mut Vec<Compound>, child: &mut Vec<bool>| {
+        match t {
+            Token::WhiteSpace(_) | Token::Comment(_) => {
+                if cur.is_some() {
+                    saw_space = true;
+                }
+            }
+            Token::Comma => {
+                let Some(c) = cur.take() else { return err(at(p), "There is an extra comma in :not()") };
+                saw_space = false;
+                list.push(c);
+            }
+            Token::Delim('>' | '+' | '~') => return err_hint(at(p), "Combinators inside :not() are not supported yet", "Use a simple selector such as :not(.active) or :not(:first-child)"),
+            Token::Delim('*') => {
+                if saw_space {
+                    return err_hint(at(p), "Combinators inside :not() are not supported yet", "Use a simple selector such as :not(.active) or :not(:first-child)");
+                }
+                cur.get_or_insert_with(Compound::default);
+            }
+            Token::Ident(name) => {
+                if saw_space {
+                    return err_hint(at(p), "Combinators inside :not() are not supported yet", "Use a simple selector such as :not(.active) or :not(:first-child)");
+                }
+                let name = name.to_ascii_lowercase();
+                if !TAGS.iter().any(|t| t.0 == name) {
+                    let hint = if name == "html" { Some("Use body instead of html".to_string()) } else { closest(&name, TAGS.iter().map(|t| t.0)).map(|k| format!("Did you mean {k}? (The name of a class needs a dot in front)")) };
+                    return Err((at(p), format!("The tag {name} is not supported yet"), hint));
+                }
+                cur.get_or_insert_with(Compound::default).tag = Some(name);
+            }
+            Token::Delim('.') => {
+                if saw_space {
+                    return err_hint(at(p), "Combinators inside :not() are not supported yet", "Use a simple selector such as :not(.active) or :not(:first-child)");
+                }
+                let Ok(name) = p.expect_ident_cloned() else { return err(at(p), "The name of a class must follow the dot") };
+                let c = cur.get_or_insert_with(Compound::default);
+                if !c.classes.iter().any(|x| **x == *name) {
+                    c.classes.push(name.to_string());
+                }
+            }
+            Token::Colon => {
+                if saw_space {
+                    return err_hint(at(p), "Combinators inside :not() are not supported yet", "Use a simple selector such as :not(.active) or :not(:first-child)");
+                }
+                let c = cur.get_or_insert_with(Compound::default);
+                parse_pseudo(p, c, base, start, true)?;
+            }
+            Token::Hash(n) | Token::IDHash(n) => return err_hint(at(p), format!("#{n} is not supported yet"), "Use a class instead of an id"),
+            Token::SquareBracketBlock => return err(at(p), "[attribute] in a selector is not supported yet"),
+            _ => return err(at(p), "This selector in :not() cannot be read"),
+        }
+    }
+    if let Some(c) = cur {
+        list.push(c);
+    }
+    if list.is_empty() {
+        return err((base, base + 1), ":not() needs a selector inside");
+    }
+    Ok(list)
+}
+
+fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
+    let mut p = Parser::new(text);
+    let mut all = Vec::new();
+    let mut parts: Vec<Compound> = Vec::new();
+    let mut comb: Vec<Comb> = Vec::new();
+    let mut cur: Option<Compound> = None;
+    // A combinator seen but not yet used.
+    let mut join: Option<Comb> = None;
+    loop {
+        let start = p.position().byte_index();
+        let t = match p.next_including_whitespace() {
+            Ok(t) => t.clone(),
+            Err(_) => break,
+        };
+        let at = |p: &Parser| (base + start, base + p.position().byte_index());
+        let mut simple = |cur: &mut Option<Compound>, parts: &mut Vec<Compound>, comb: &mut Vec<Comb>| {
             if let Some(j) = join.take() {
                 if let Some(c) = cur.take() {
                     parts.push(c);
-                    child.push(j);
+                    comb.push(j);
                 }
             }
             cur.get_or_insert_with(Compound::default);
@@ -783,68 +1029,60 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
         match t {
             Token::WhiteSpace(_) | Token::Comment(_) => {
                 if cur.is_some() && join.is_none() {
-                    join = Some(false);
+                    join = Some(Comb::Desc);
                 }
             }
-            Token::Delim('>') => {
-                if cur.is_none() {
-                    return err(at(&p), "A selector is missing before >");
+            Token::Delim(c @ ('>' | '+' | '~')) => {
+                if cur.is_none() || matches!(join, Some(Comb::Child | Comb::Next | Comb::Later)) {
+                    return err(at(&p), format!("A selector is missing before {c}"));
                 }
-                join = Some(true);
+                join = Some(match c {
+                    '>' => Comb::Child,
+                    '+' => Comb::Next,
+                    _ => Comb::Later,
+                });
             }
-            Token::Delim('*') => simple(&mut cur, &mut parts, &mut child),
+            Token::Delim('*') => simple(&mut cur, &mut parts, &mut comb),
             Token::Ident(name) => {
                 let name = name.to_ascii_lowercase();
                 if !TAGS.iter().any(|t| t.0 == name) {
                     let hint = if name == "html" { Some("Use body instead of html".to_string()) } else { closest(&name, TAGS.iter().map(|t| t.0)).map(|k| format!("Did you mean {k}? (The name of a class needs a dot in front)")) };
                     return Err((at(&p), format!("The tag {name} is not supported yet"), hint));
                 }
-                simple(&mut cur, &mut parts, &mut child);
+                simple(&mut cur, &mut parts, &mut comb);
                 cur.as_mut().unwrap().tag = Some(name);
             }
             Token::Delim('.') => {
                 let Ok(name) = p.expect_ident_cloned() else { return err(at(&p), "The name of a class must follow the dot") };
-                simple(&mut cur, &mut parts, &mut child);
+                simple(&mut cur, &mut parts, &mut comb);
                 let c = cur.as_mut().unwrap();
                 if !c.classes.iter().any(|x| **x == *name) {
                     c.classes.push(name.to_string());
                 }
             }
             Token::Colon => {
-                let name = match p.next_including_whitespace() {
-                    Ok(Token::Ident(n)) => n.to_ascii_lowercase(),
-                    Ok(Token::Function(n)) => format!("{n}()"),
-                    _ => return err(at(&p), "Pseudo-elements (::) are not supported yet"),
-                };
-                let bit = match name.as_str() {
-                    "hover" => 1,
-                    "active" => 2,
-                    "disabled" => 4,
-                    "focus" => 8,
-                    "focus-visible" => 16,
-                    "focus-within" => 32,
-                    "checked" => 64,
-                    _ => return err_hint(at(&p), format!(":{name} is not supported yet"), "Available: :hover, :active, :disabled, :focus, :focus-visible, :focus-within and :checked"),
-                };
-                simple(&mut cur, &mut parts, &mut child);
-                cur.as_mut().unwrap().states |= bit;
+                simple(&mut cur, &mut parts, &mut comb);
+                parse_pseudo(&mut p, cur.as_mut().unwrap(), base, start, false)?;
             }
             Token::Comma => {
+                if matches!(join, Some(Comb::Child | Comb::Next | Comb::Later)) {
+                    return err(at(&p), "The selector is not complete");
+                }
                 let Some(c) = cur.take() else { return err(at(&p), "There is an extra comma in the selector") };
                 join = None;
                 parts.push(c);
-                all.push(Selector { parts: std::mem::take(&mut parts), child: std::mem::take(&mut child) });
+                all.push(Selector { parts: std::mem::take(&mut parts), comb: std::mem::take(&mut comb) });
             }
             Token::Hash(n) | Token::IDHash(n) => return err_hint(at(&p), format!("#{n} is not supported yet"), "Use a class instead of an id"),
             Token::SquareBracketBlock => return err(at(&p), "[attribute] in a selector is not supported yet"),
-            Token::Delim(c) => return err_hint(at(&p), format!("{c} in a selector is not supported yet"), "Available: classes, tags, a space (anywhere inside) and > (directly inside)"),
+            Token::Delim(c) => return err_hint(at(&p), format!("{c} in a selector is not supported yet"), "Available: classes, tags, space (descendant), > (child), + (next sibling) and ~ (following sibling)"),
             _ => return err(at(&p), "This selector cannot be read"),
         }
     }
     match cur {
-        Some(c) if join != Some(true) => {
+        Some(c) if !matches!(join, Some(Comb::Child | Comb::Next | Comb::Later)) => {
             parts.push(c);
-            all.push(Selector { parts, child });
+            all.push(Selector { parts, comb });
             Ok(all)
         }
         _ => err((base, base + text.len()), "The selector is not complete"),
@@ -856,7 +1094,153 @@ fn f(v: f32) -> String {
     format!("{v:?}")
 }
 
+#[derive(Clone, Copy, Debug)]
+enum CalcVal {
+    Num(f32),
+    Len { px: f32, pct: f32, vw: f32, vh: f32 },
+}
+impl CalcVal {
+    fn neg(self) -> CalcVal {
+        match self {
+            CalcVal::Num(n) => CalcVal::Num(-n),
+            CalcVal::Len { px, pct, vw, vh } => CalcVal::Len { px: -px, pct: -pct, vw: -vw, vh: -vh },
+        }
+    }
+    fn scale(self, k: f32) -> CalcVal {
+        match self {
+            CalcVal::Num(n) => CalcVal::Num(n * k),
+            CalcVal::Len { px, pct, vw, vh } => CalcVal::Len { px: px * k, pct: pct * k, vw: vw * k, vh: vh * k },
+        }
+    }
+}
+
+fn eval_calc(args: &[(V, Pos)], at: Pos) -> Res<CalcVal> {
+    if args.is_empty() {
+        return err(at, "calc() cannot be empty");
+    }
+    fn parse_expr(args: &[(V, Pos)], i: &mut usize, at: Pos) -> Res<CalcVal> {
+        let mut lhs = parse_term(args, i, at)?;
+        while *i < args.len() {
+            let op = match &args[*i].0 {
+                V::Other(s) if s == "+" => '+',
+                V::Other(s) if s == "-" => '-',
+                _ => break,
+            };
+            let op_pos = args[*i].1;
+            *i += 1;
+            let rhs = parse_term(args, i, op_pos)?;
+            let rhs = if op == '-' { rhs.neg() } else { rhs };
+            lhs = match (lhs, rhs) {
+                (CalcVal::Num(a), CalcVal::Num(b)) => CalcVal::Num(a + b),
+                (CalcVal::Len { px: a, pct: b, vw: c, vh: d }, CalcVal::Len { px: e, pct: f, vw: g, vh: h }) => {
+                    CalcVal::Len { px: a + e, pct: b + f, vw: c + g, vh: d + h }
+                }
+                _ => return err_hint(op_pos, "Cannot add or subtract a length and a plain number in calc()", "Give both sides a unit, such as calc(100% - 20px)"),
+            };
+        }
+        Ok(lhs)
+    }
+    fn parse_term(args: &[(V, Pos)], i: &mut usize, at: Pos) -> Res<CalcVal> {
+        let mut lhs = parse_factor(args, i, at)?;
+        while *i < args.len() {
+            let op = match &args[*i].0 {
+                V::Other(s) if s == "*" => '*',
+                V::Slash => '/',
+                _ => break,
+            };
+            let op_pos = args[*i].1;
+            *i += 1;
+            let rhs = parse_factor(args, i, op_pos)?;
+            lhs = if op == '*' {
+                match (lhs, rhs) {
+                    (CalcVal::Num(a), CalcVal::Num(b)) => CalcVal::Num(a * b),
+                    (l @ CalcVal::Len { .. }, CalcVal::Num(k)) | (CalcVal::Num(k), l @ CalcVal::Len { .. }) => l.scale(k),
+                    (CalcVal::Len { .. }, CalcVal::Len { .. }) => return err(op_pos, "Cannot multiply two lengths in calc()"),
+                }
+            } else {
+                match rhs {
+                    CalcVal::Num(k) if k == 0.0 => return err(op_pos, "Cannot divide by zero in calc()"),
+                    CalcVal::Num(k) => lhs.scale(1.0 / k),
+                    CalcVal::Len { .. } => return err(op_pos, "Cannot divide by a length in calc()"),
+                }
+            };
+        }
+        Ok(lhs)
+    }
+    fn parse_factor(args: &[(V, Pos)], i: &mut usize, at: Pos) -> Res<CalcVal> {
+        let Some((v, pos)) = args.get(*i) else {
+            return err(at, "Incomplete expression in calc()");
+        };
+        match v {
+            V::Other(s) if s == "+" => {
+                *i += 1;
+                parse_factor(args, i, *pos)
+            }
+            V::Other(s) if s == "-" => {
+                *i += 1;
+                Ok(parse_factor(args, i, *pos)?.neg())
+            }
+            V::Num(n) => {
+                *i += 1;
+                Ok(CalcVal::Num(*n))
+            }
+            V::Pct(n) => {
+                *i += 1;
+                Ok(CalcVal::Len { px: 0.0, pct: *n, vw: 0.0, vh: 0.0 })
+            }
+            V::Dim(n, u) => {
+                *i += 1;
+                match u.as_str() {
+                    "px" => Ok(CalcVal::Len { px: *n, pct: 0.0, vw: 0.0, vh: 0.0 }),
+                    "rem" => Ok(CalcVal::Len { px: n * 16.0, pct: 0.0, vw: 0.0, vh: 0.0 }),
+                    "vw" => Ok(CalcVal::Len { px: 0.0, pct: 0.0, vw: n / 100.0, vh: 0.0 }),
+                    "vh" => Ok(CalcVal::Len { px: 0.0, pct: 0.0, vw: 0.0, vh: n / 100.0 }),
+                    _ => err_hint(*pos, format!("The unit {u} is not supported in calc() yet"), "Use px, %, rem, vw or vh"),
+                }
+            }
+            V::Func(n, inner) if n.is_empty() || n == "calc" => {
+                *i += 1;
+                eval_calc(inner, *pos)
+            }
+            V::Func(n, _) => err_hint(*pos, format!("{n}() inside calc() is not supported yet"), "Use +, -, *, / and parentheses"),
+            other => err_hint(*pos, format!("Unexpected {} in calc()", show(other)), "Use lengths, numbers, +, -, *, / and parentheses"),
+        }
+    }
+    let mut i = 0;
+    let val = parse_expr(args, &mut i, at)?;
+    if i < args.len() {
+        return err_hint(args[i].1, format!("Unexpected {} in calc()", show(&args[i].0)), "Put spaces around + and - in calc(), such as calc(100% - 20px)");
+    }
+    Ok(val)
+}
+
 fn length(v: &(V, Pos), auto: bool, negative: bool) -> Res<String> {
+    if let V::Func(n, args) = &v.0 {
+        if n == "calc" {
+            let CalcVal::Len { px, pct, vw, vh } = eval_calc(args, v.1)? else {
+                return err_hint(v.1, "calc() must evaluate to a length", "Such as calc(100% - 20px)");
+            };
+            return match (px, pct, vw, vh) {
+                (p, 0.0, 0.0, 0.0) => {
+                    if p < 0.0 && !negative { return err(v.1, "This value cannot be negative"); }
+                    Ok(format!("Len::Px({})", f(p)))
+                }
+                (0.0, p, 0.0, 0.0) => {
+                    if p < 0.0 && !negative { return err(v.1, "This value cannot be negative"); }
+                    Ok(format!("Len::Pct({})", f(p)))
+                }
+                (0.0, 0.0, p, 0.0) => {
+                    if p < 0.0 && !negative { return err(v.1, "This value cannot be negative"); }
+                    Ok(format!("Len::Vw({})", f(p)))
+                }
+                (0.0, 0.0, 0.0, p) => {
+                    if p < 0.0 && !negative { return err(v.1, "This value cannot be negative"); }
+                    Ok(format!("Len::Vh({})", f(p)))
+                }
+                (px, pct, vw, vh) => Ok(format!("Len::Calc({}, {}, {}, {})", f(px), f(pct), f(vw), f(vh))),
+            };
+        }
+    }
     let (n, s) = match &v.0 {
         V::Num(n) if *n == 0.0 => (0.0, "Len::Px(0.0)".to_string()),
         V::Num(n) => return err_hint(v.1, format!("{n} needs a unit"), format!("Such as {n}px")),
@@ -869,7 +1253,7 @@ fn length(v: &(V, Pos), auto: bool, negative: bool) -> Res<String> {
             _ => return err_hint(v.1, format!("The unit {u} is not supported yet"), "Use px, %, rem, vw or vh"),
         },
         V::Ident(s) if auto && s == "auto" => (0.0, "Len::Auto".into()),
-        _ => return bad(v, if auto { "a length, such as 12px, 50% or auto" } else { "a length, such as 12px or 50%" }),
+        _ => return bad(v, if auto { "a length, such as 12px, 50%, calc(100% - 20px) or auto" } else { "a length, such as 12px, 50% or calc(100% - 20px)" }),
     };
     if n < 0.0 && !negative {
         return err(v.1, "This value cannot be negative");
@@ -879,6 +1263,17 @@ fn length(v: &(V, Pos), auto: bool, negative: bool) -> Res<String> {
 
 /// Lengths that cannot depend on the parent: px or rem.
 fn pixels(v: &(V, Pos), negative: bool) -> Res<f32> {
+    if let V::Func(n, args) = &v.0 {
+        if n == "calc" {
+            let CalcVal::Len { px, pct, vw, vh } = eval_calc(args, v.1)? else {
+                return err_hint(v.1, "calc() must evaluate to a length", "Such as calc(12px + 4px)");
+            };
+            if pct != 0.0 || vw != 0.0 || vh != 0.0 {
+                return err_hint(v.1, "% and viewport units in calc() are not supported here yet", "Use px or rem");
+            }
+            return if px < 0.0 && !negative { err(v.1, "This value cannot be negative") } else { Ok(px) };
+        }
+    }
     let n = match &v.0 {
         V::Num(n) if *n == 0.0 => 0.0,
         V::Dim(n, u) if u == "px" => *n,
@@ -898,6 +1293,7 @@ fn show(v: &V) -> String {
         V::Pct(n) => format!("{}%", n * 100.0),
         V::Dim(n, u) => format!("{n}{u}"),
         V::Hash(s) => format!("#{s}"),
+        V::Func(n, _) if n.is_empty() => "(...)".into(),
         V::Func(n, _) => format!("{n}()"),
         V::Str(s) => format!("{s:?}"),
         V::Url(_) => "url()".into(),
@@ -1063,6 +1459,7 @@ fn border_side(v: &[(V, Pos)], sides: &[usize]) -> Res<Vec<String>> {
                 return err_hint(x.1, format!("The border style {s} is not supported yet"), "Available: solid, dashed, dotted and none")
             }
             V::Num(_) | V::Dim(..) => width = pixels(x, false)?,
+            V::Func(n, _) if n == "calc" => width = pixels(x, false)?,
             _ => paint = border_paint(x)?,
         }
     }
@@ -1118,6 +1515,7 @@ fn grid_size(v: &(V, Pos), fr: bool) -> Res<String> {
         V::Ident(s) if s == "max-content" => "Size::MaxContent".into(),
         V::Ident(s) if s == "subgrid" || s == "masonry" => return err(v.1, format!("{s} is not supported yet")),
         V::Func(n, a) if n == "fit-content" && fr && a.len() == 1 => format!("Size::FitContent({})", length(&a[0], false, false)?),
+        V::Func(n, _) if n == "calc" => format!("Size::Len({})", length(v, false, false)?),
         V::Func(n, _) if n == "minmax" || n == "repeat" => return err(v.1, format!("{n}() cannot be nested here")),
         V::Other(s) if s == "?" => return err_hint(v.1, "Naming lines with [ ] is not supported yet", "Use line numbers, such as grid-column: 1 / 3, or name the areas with grid-template-areas"),
         V::Num(_) | V::Pct(_) | V::Dim(..) => format!("Size::Len({})", length(v, false, false)?),
@@ -1240,6 +1638,13 @@ fn shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
                     return err(x.1, "The blur of a shadow cannot be negative");
                 }
                 n.push(pixels(x, true)?);
+            }
+            V::Func(name, _) if name == "calc" => {
+                let px = pixels(x, true)?;
+                if n.len() == 2 && px < 0.0 {
+                    return err(x.1, "The blur of a shadow cannot be negative");
+                }
+                n.push(px);
             }
             _ => paint = border_paint(x)?,
         }
@@ -2020,6 +2425,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
                 match &x.0 {
                     V::Num(_) | V::Dim(..) => width = pixels(x, false)?,
                     V::Ident(s) if matches!(s.as_str(), "none" | "solid" | "auto" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset") => style = outline_style(x)?,
+                    V::Func(n, _) if n == "calc" => width = pixels(x, false)?,
                     _ => paint = border_paint(x)?,
                 }
             }
