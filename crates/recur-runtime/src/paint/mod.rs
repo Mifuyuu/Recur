@@ -4,7 +4,7 @@ use crate::images::Pixmap;
 use crate::inline::RUN;
 use crate::layers::Item;
 use crate::select::At;
-use crate::style::{BorderPaint, Color, Fit, Outer, Tag, TextAlign, TextStyle, CHECKED, LINE_THROUGH, UNDERLINE};
+use crate::style::{BorderPaint, BorderStyle, Color, Fit, Outer, Tag, TextAlign, TextStyle, WhiteSpace, CHECKED, LINE_THROUGH, UNDERLINE};
 use crate::color::Colored;
 use crate::text::{rasterize, Fonts, Mask, LEAN};
 use crate::vector::{Drawing, Filler, Ink, Map};
@@ -28,11 +28,14 @@ pub struct Clip {
     pub round: Option<(Pixels, [f32; 4])>,
 }
 
+pub const SOLID_BORDERS: [BorderStyle; 4] = [BorderStyle::Solid; 4];
+
 /// A box in device pixels. Sides and corners are ordered as in CSS.
 pub struct Quad {
     pub rect: Pixels,
     pub radius: [f32; 4],
     pub border: [f32; 4],
+    pub border_style: [BorderStyle; 4],
     pub fill: Color,
     pub border_color: [Color; 4],
 }
@@ -257,7 +260,7 @@ pub fn cover(ui: &Ui, scale: f32, part: &Pixels) -> Cover {
         let solid = |c: BorderPaint| match c { BorderPaint::Rgba(c) => c, BorderPaint::Current => st.text.color } >> 24 == 255;
         let shades = st.gradients.iter().any(|g| g.stops.iter().all(|s| solid(s.0)));
         // The plain colour of the page is what the window is cleared with.
-        if if id == ROOT { shades } else { !round && holds(&rect) && (shades || st.background >> 24 == 255) } {
+        if st.visible && if id == ROOT { shades } else { !round && holds(&rect) && (shades || st.background >> 24 == 255) } {
             return true;
         }
         path.pop();
@@ -390,34 +393,37 @@ impl Walk<'_> {
         if st.layout.display == taffy::Display::None {
             return;
         }
+        let visible = st.visible;
         let k = self.k;
         let rect = [self.px(x), self.px(y), self.px(x + w), self.px(y + h)];
         let border = st.border_width.map(|b| if b > 0.0 { (b * k).round().max(1.0) } else { 0.0 });
-        let fill = if id == ROOT { 0 } else { st.background };
-        let visible_border = (0..4).any(|i| border[i] > 0.0 && st.border_color[i] >> 24 > 0);
-        let shaded = !st.shadows.is_empty() && !self.looking && !below && id != ROOT;
-        if shaded {
-            self.shadows(id, &rect, &border, false, clip);
-        }
-        let st = self.ui.style_of(id);
-        if below {
-            // Something in it will hide this.
-        } else if !st.gradients.is_empty() && !self.looking {
-            self.gradients(id, &rect, border, clip);
-        } else if (fill >> 24 > 0 || visible_border) && !empty(&both(&rect, &clip.rect)) {
-            let q = Quad { rect, radius: fit_corners(&rect, st.radius.map(|r| r * k)), border, fill, border_color: st.border_color };
-            self.p.quad(&q, clip);
-        }
-        if shaded {
-            self.shadows(id, &rect, &border, true, clip);
-        }
-        let tag = self.ui.node(id).tag;
-        if matches!(tag, Tag::Img | Tag::Svg) {
-            self.picture(id, x, y, &rect, &border, clip);
-        } else if tag.is_edit() {
-            self.field(id, x, y, clip);
-        } else if tag == Tag::Checkbox && self.ui.node(id).state & CHECKED != 0 {
-            self.tick(id, x, y, w, h, clip);
+        if visible {
+            let fill = if id == ROOT { 0 } else { st.background };
+            let visible_border = (0..4).any(|i| border[i] > 0.0 && st.border_color[i] >> 24 > 0);
+            let shaded = !st.shadows.is_empty() && !self.looking && !below && id != ROOT;
+            if shaded {
+                self.shadows(id, &rect, &border, false, clip);
+            }
+            let st = self.ui.style_of(id);
+            if below {
+                // Something in it will hide this.
+            } else if !st.gradients.is_empty() && !self.looking {
+                self.gradients(id, &rect, border, clip);
+            } else if (fill >> 24 > 0 || visible_border) && !empty(&both(&rect, &clip.rect)) {
+                let q = Quad { rect, radius: fit_corners(&rect, st.radius.map(|r| r * k)), border, border_style: st.border_style, fill, border_color: st.border_color };
+                self.p.quad(&q, clip);
+            }
+            if shaded {
+                self.shadows(id, &rect, &border, true, clip);
+            }
+            let tag = self.ui.node(id).tag;
+            if matches!(tag, Tag::Img | Tag::Svg) {
+                self.picture(id, x, y, &rect, &border, clip);
+            } else if tag.is_edit() {
+                self.field(id, x, y, clip);
+            } else if tag == Tag::Checkbox && self.ui.node(id).state & CHECKED != 0 {
+                self.tick(id, x, y, w, h, clip);
+            }
         }
         let st = self.ui.style_of(id);
         let mut inner = *clip;
@@ -449,17 +455,19 @@ impl Walk<'_> {
         if own {
             self.stack(id, true);
         }
-        if !self.ui.layers.holds_bars(self.ctx, id) {
-            self.bars(id, x, y, clip);
+        if visible {
+            if !self.ui.layers.holds_bars(self.ctx, id) {
+                self.bars(id, x, y, clip);
+            }
+            self.outline(id, &rect, clip);
         }
-        self.outline(id, &rect, clip);
     }
 
     /// A background of colours that run into each other: the plain colour below, then the last one
     /// written, up to the first, then the border.
     fn gradients(&mut self, id: u32, rect: &Pixels, border: [f32; 4], clip: &Clip) {
         let st = self.ui.style_of(id);
-        let (list, ink, colors) = (st.gradients, st.text.color, st.border_color);
+        let (list, ink, colors, bstyle) = (st.gradients, st.text.color, st.border_color, st.border_style);
         let (mut rect, mut fill) = (*rect, st.background);
         let mut radius = fit_corners(&rect, st.radius.map(|r| r * self.k));
         if id == ROOT {
@@ -468,9 +476,9 @@ impl Walk<'_> {
             rect = [self.px(-s[0]), self.px(-s[1]), self.px(v.0 + o[0] - s[0]), self.px(v.1 + o[1] - s[1])];
             (fill, radius) = (0, [0.0; 4]);
         }
-        self.shades(rect, radius, if id == ROOT { [0.0; 4] } else { border }, fill, colors, list, ink, clip);
+        self.shades(rect, radius, if id == ROOT { [0.0; 4] } else { border }, bstyle, fill, colors, list, ink, clip);
     }
-    fn shades(&mut self, rect: Pixels, radius: [f32; 4], border: [f32; 4], fill: Color, border_color: [Color; 4], list: &[crate::style::Gradient], ink: Color, clip: &Clip) {
+    fn shades(&mut self, rect: Pixels, radius: [f32; 4], border: [f32; 4], border_style: [BorderStyle; 4], fill: Color, border_color: [Color; 4], list: &[crate::style::Gradient], ink: Color, clip: &Clip) {
         if empty(&both(&rect, &clip.rect)) {
             return;
         }
@@ -488,13 +496,13 @@ impl Walk<'_> {
         // Nothing shows through one that is solid.
         let from = all.iter().position(|b| b.opaque);
         if from.is_none() && fill >> 24 > 0 {
-            self.p.quad(&Quad { rect, radius, border: [0.0; 4], fill, border_color: [0; 4] }, clip);
+            self.p.quad(&Quad { rect, radius, border: [0.0; 4], border_style: SOLID_BORDERS, fill, border_color: [0; 4] }, clip);
         }
         for b in all[..from.map_or(all.len(), |i| i + 1)].iter().rev() {
             self.p.blend(b, clip);
         }
         if (0..4).any(|i| border[i] > 0.0 && border_color[i] >> 24 > 0) {
-            self.p.quad(&Quad { rect, radius, border, fill: 0, border_color }, clip);
+            self.p.quad(&Quad { rect, radius, border, border_style, fill: 0, border_color }, clip);
         }
     }
 
@@ -540,7 +548,7 @@ impl Walk<'_> {
         for axis in 0..2 {
             if let Some(t) = thumb(self.ui, id, axis) {
                 let r = [self.px(ox + t[0]), self.px(oy + t[1]), self.px(ox + t[0] + t[2]), self.px(oy + t[1] + t[3])];
-                let q = Quad { rect: r, radius: [3.5 * k; 4], border: [0.0; 4], fill: if self.ui.is_dark() { 0x70c8_c8c8 } else { 0x7078_7878 }, border_color: [0; 4] };
+                let q = Quad { rect: r, radius: [3.5 * k; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: if self.ui.is_dark() { 0x70c8_c8c8 } else { 0x7078_7878 }, border_color: [0; 4] };
                 self.p.quad(&q, clip);
             }
         }
@@ -562,7 +570,9 @@ impl Walk<'_> {
             let (was_k, was_ctx) = (self.k, self.ctx);
             self.k = self.base * k;
             if item == Item::Bars(c) {
-                self.bars(c, x / k, y / k, &clip);
+                if self.ui.style_of(c).visible {
+                    self.bars(c, x / k, y / k, &clip);
+                }
             } else {
                 let st = self.ui.style_of(c);
                 let alpha = st.opacity;
@@ -632,7 +642,7 @@ impl Walk<'_> {
         let rect = [r[0] - d, r[1] - d, r[2] + d, r[3] + d];
         let radius = fit_corners(r, st.radius.map(|r| r * self.k)).map(|r| if r > 0.0 { (r + w + gap).max(0.0) } else { 0.0 });
         if !empty(&both(&rect, &clip.rect)) {
-            self.p.quad(&Quad { rect, radius, border: [w; 4], fill: 0, border_color: [color; 4] }, clip);
+            self.p.quad(&Quad { rect, radius, border: [w; 4], border_style: [st.outline_style; 4], fill: 0, border_color: [color; 4] }, clip);
         }
     }
 
@@ -683,13 +693,18 @@ impl Walk<'_> {
             }
             let r = Rect { x: x + f.rect.x, y: y + f.rect.y, ..f.rect };
             if self.ui.node(f.node).tag == Tag::Text {
-                let ts = self.ui.style_of(f.node).text;
+                let st = self.ui.style_of(f.node);
+                if !st.visible {
+                    continue;
+                }
+                let ts = st.text;
                 let m = ts.size;
                 if empty(&both(&[self.px(r.x - m), self.px(r.y - m), self.px(r.x + r.w + m), self.px(r.y + r.h + m)], &clip.rect)) {
                     continue;
                 }
                 let text = self.ui.node(f.node).text.clone();
-                let shaped = self.ui.fonts.shape(&text, &ts);
+                let shown = crate::style::apply_text_transform(&text, ts.transform);
+                let shaped = self.ui.fonts.shape(&shown, &ts);
                 let asc = self.ui.fonts.letter_box(&ts).0;
                 let base = self.px(r.y + asc);
                 self.mark(f.node, &shaped, 0, (f.a, f.b), r.x, r.y, r.h, clip);
@@ -706,6 +721,9 @@ impl Walk<'_> {
                 continue;
             }
             let st = self.ui.style_of(f.node);
+            if !st.visible {
+                continue;
+            }
             // The box of a tag. Where it goes on to another line, that side has no border or corner.
             let (starts, ends) = (f.a & 1 != 0, f.a & 2 != 0);
             let rect = [self.px(r.x), self.px(r.y), self.px(r.x + r.w), self.px(r.y + r.h)];
@@ -717,10 +735,10 @@ impl Walk<'_> {
             if !ends {
                 (border[1], radius[1], radius[2]) = (0.0, 0.0, 0.0);
             }
-            let q = Quad { rect, radius, border, fill: st.background, border_color: st.border_color };
+            let q = Quad { rect, radius, border, border_style: st.border_style, fill: st.background, border_color: st.border_color };
             if !st.gradients.is_empty() && !self.looking {
-                let (fill, colors, list, ink) = (st.background, st.border_color, st.gradients, st.text.color);
-                self.shades(rect, radius, border, fill, colors, list, ink, clip);
+                let (fill, colors, bstyle, list, ink) = (st.background, st.border_color, st.border_style, st.gradients, st.text.color);
+                self.shades(rect, radius, border, bstyle, fill, colors, list, ink, clip);
             } else if (q.fill >> 24 > 0 || (0..4).any(|i| border[i] > 0.0 && q.border_color[i] >> 24 > 0)) && !empty(&both(&rect, &clip.rect)) {
                 self.p.quad(&q, clip);
             }
@@ -774,7 +792,7 @@ impl Walk<'_> {
         let rect = [px(r.x), px(r.y), px(r.x + r.w), px(r.y + r.h)];
         let radius = [8.0 * k; 4];
         self.p.shadow(&Shade { rect: [rect[0], rect[1] + px(4.0), rect[2], rect[3] + px(4.0)], radius, sigma: 7.0 * k, color: 0x3800_0000, inset: false, edge: (rect, radius) }, clip);
-        self.p.quad(&Quad { rect, radius, border: [k.round().max(1.0); 4], fill: paper, border_color: [frame; 4] }, clip);
+        self.p.quad(&Quad { rect, radius, border: [k.round().max(1.0); 4], border_style: SOLID_BORDERS, fill: paper, border_color: [frame; 4] }, clip);
         let (asc, line) = self.ui.fonts.line_metrics(&crate::menu::TEXT);
         for (i, y, h) in m.places() {
             let e = &m.entries[i];
@@ -784,7 +802,7 @@ impl Walk<'_> {
                 continue;
             }
             if m.hot == Some(i) && e.on {
-                let q = Quad { rect: [px(r.x + 5.0), px(y), px(r.x + r.w - 5.0), px(y + h)], radius: [5.0 * k; 4], border: [0.0; 4], fill: hot, border_color: [0; 4] };
+                let q = Quad { rect: [px(r.x + 5.0), px(y), px(r.x + r.w - 5.0), px(y + h)], radius: [5.0 * k; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: hot, border_color: [0; 4] };
                 self.p.quad(&q, clip);
             }
             let ts = TextStyle { color: if e.on { ink } else { pale }, ..crate::menu::TEXT };
@@ -800,10 +818,7 @@ impl Walk<'_> {
         self.ui.menu = Some(m);
     }
 
-    fn glyphs(&mut self, glyphs: &[crate::text::Glyph], x: f32, base: i32, ts: &TextStyle, clip: &Clip) {
-        if self.looking {
-            return;
-        }
+    fn draw_glyph_run(&mut self, glyphs: &[crate::text::Glyph], x: f32, base: i32, color: Color, ts: &TextStyle, clip: &Clip) {
         let size = (ts.size * self.k * 16.0).round().min(65535.0) as u16;
         let lean = if ts.italic { LEAN } else { 0 };
         let mut pen = x;
@@ -811,9 +826,37 @@ impl Walk<'_> {
             let gx = ((pen + g.dx) * self.k * 4.0).round() as i32;
             let gy = base - (g.dy * self.k).round() as i32;
             let key = GlyphKey { face: g.face, sub: gx.rem_euclid(4) as u8 | lean, id: g.id, size };
-            self.p.glyph(key, gx.div_euclid(4), gy, ts.color, clip, &self.ui.fonts);
+            self.p.glyph(key, gx.div_euclid(4), gy, color, clip, &self.ui.fonts);
             pen += g.advance;
         }
+    }
+
+    fn glyphs(&mut self, glyphs: &[crate::text::Glyph], x: f32, base: i32, ts: &TextStyle, clip: &Clip) {
+        if self.looking {
+            return;
+        }
+        if !ts.text_shadows.is_empty() {
+            for s in ts.text_shadows.iter().rev() {
+                let color = match s.color { BorderPaint::Rgba(c) => c, BorderPaint::Current => ts.color };
+                let alpha = color >> 24;
+                if alpha == 0 {
+                    continue;
+                }
+                let sy = base + (s.y * self.k).round() as i32;
+                if s.blur <= 0.5 {
+                    self.draw_glyph_run(glyphs, x + s.x, sy, color, ts, clip);
+                } else {
+                    let r = s.blur * 0.5;
+                    let d = (r * self.k).round() as i32;
+                    let taps = [(0.0, 0, 0.28), (-r, 0, 0.12), (r, 0, 0.12), (0.0, -d, 0.12), (0.0, d, 0.12), (-r * 0.7, -((d as f32 * 0.7).round() as i32), 0.06), (r * 0.7, -((d as f32 * 0.7).round() as i32), 0.06), (-r * 0.7, (d as f32 * 0.7).round() as i32, 0.06), (r * 0.7, (d as f32 * 0.7).round() as i32, 0.06)];
+                    for (ox, oy, w) in taps {
+                        let a = ((alpha as f32 * w).round() as u32).clamp(1, 255);
+                        self.draw_glyph_run(glyphs, x + s.x + ox, sy + oy, (color & 0xff_ffff) | (a << 24), ts, clip);
+                    }
+                }
+            }
+        }
+        self.draw_glyph_run(glyphs, x, base, ts.color, ts, clip);
     }
 
     /// Lines under or through text. `base` is where the letters stand.
@@ -829,7 +872,7 @@ impl Walk<'_> {
 
     fn fill(&mut self, rect: Pixels, fill: Color, clip: &Clip) {
         if !empty(&both(&rect, &clip.rect)) {
-            self.p.quad(&Quad { rect, radius: [0.0; 4], border: [0.0; 4], fill, border_color: [0; 4] }, clip);
+            self.p.quad(&Quad { rect, radius: [0.0; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill, border_color: [0; 4] }, clip);
         }
     }
 
@@ -925,7 +968,7 @@ impl Walk<'_> {
             TextAlign::Right => (i.w - r.width).max(0.0),
         };
         if empty_field && !e.placeholder.is_empty() {
-            let hint = TextStyle { color: if self.ui.is_dark() { 0xffa0_a0a0 } else { 0xff75_7575 }, nowrap: !e.multiline, ..ts };
+            let hint = TextStyle { color: if self.ui.is_dark() { 0xffa0_a0a0 } else { 0xff75_7575 }, white_space: if e.multiline { WhiteSpace::Normal } else { WhiteSpace::NoWrap }, ..ts };
             let s = self.ui.fonts.shape(&e.placeholder, &hint);
             for (k, l) in s.lines(i.w, !e.multiline, hint.cut).into_iter().enumerate() {
                 let row = crate::edit::Row { start: 0, end: 0, from: 0, to: 0, width: l.width };
@@ -971,6 +1014,9 @@ impl Walk<'_> {
     }
 
     fn text(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, clip: &Clip) {
+        if !self.ui.style_of(id).visible {
+            return;
+        }
         let ts = self.ui.style_of(id).text;
         // Letters may reach a little outside their line.
         let m = ts.size;
@@ -982,21 +1028,74 @@ impl Walk<'_> {
             return;
         }
         let text = self.ui.node(id).text.clone();
-        let shaped = self.ui.fonts.shape(text.trim_matches(' '), &ts);
+        let shown = crate::text::display_text(&text, &ts);
+        let lead = if ts.white_space.preserves_spaces() { 0 } else { text.len() - text.trim_start_matches(' ').len() };
         let (ascent, height) = self.ui.fonts.line_metrics(&ts);
-        for (i, l) in shaped.lines(w, ts.nowrap, ts.cut).into_iter().enumerate() {
-            let base = self.px(y + height * i as f32 + ascent);
-            if base + self.px(m) < clip.rect[1] || base - self.px(2.0 * m) > clip.rect[3] {
-                continue;
+        let parent = self.ui.node(id).parent;
+        let ellipsis = parent != NONE && {
+            let ps = self.ui.style_of(parent);
+            ps.ellipsis && ps.clip[0] && !ts.white_space.wraps()
+        };
+        let avail_w = if ellipsis { w.min(self.ui.field_inside(parent).w) } else { w };
+        let nowrap = !ts.white_space.wraps();
+        let draw_paragraph = |this: &mut Self, part: &str, byte_off: usize, row: &mut usize| {
+            let shaped = this.ui.fonts.shape(part, &ts);
+            let lines = shaped.lines(w, nowrap, ts.cut);
+            if lines.is_empty() {
+                *row += 1;
+                return;
             }
-            let left = x + match ts.align {
-                TextAlign::Left => 0.0,
-                TextAlign::Center => ((w - l.width) / 2.0).max(0.0),
-                TextAlign::Right => (w - l.width).max(0.0),
-            };
-            self.mark(id, &shaped, text.len() - text.trim_start_matches(' ').len(), (l.start, l.end), left, y + height * i as f32, height, clip);
-            self.glyphs(&shaped.glyphs[l.start as usize..l.end as usize], left, base, &ts, clip);
-            self.decorate(&ts, left, l.width, y + height * i as f32 + ascent, clip);
+            for l in lines {
+                let row_y = y + height * *row as f32;
+                *row += 1;
+                let base = this.px(row_y + ascent);
+                if base + this.px(m) < clip.rect[1] || base - this.px(2.0 * m) > clip.rect[3] {
+                    continue;
+                }
+                if ellipsis && l.width > avail_w + 0.01 && avail_w > 0.0 {
+                    let dots = this.ui.fonts.shape("…", &ts);
+                    let limit = (avail_w - dots.width).max(0.0);
+                    let mut kept = l.start as usize;
+                    let mut used = 0.0f32;
+                    while kept < l.end as usize {
+                        let adv = shaped.glyphs[kept].advance;
+                        if adv > 0.0 && used + adv > limit + 0.01 {
+                            break;
+                        }
+                        used += adv;
+                        kept += 1;
+                    }
+                    let drawn_w = used + dots.width;
+                    let left = x + match ts.align {
+                        TextAlign::Left => 0.0,
+                        TextAlign::Center => ((avail_w - drawn_w) / 2.0).max(0.0),
+                        TextAlign::Right => (avail_w - drawn_w).max(0.0),
+                    };
+                    this.mark(id, &shaped, byte_off, (l.start, kept as u32), left, row_y, height, clip);
+                    this.glyphs(&shaped.glyphs[l.start as usize..kept], left, base, &ts, clip);
+                    this.glyphs(&dots.glyphs, left + used, base, &ts, clip);
+                    this.decorate(&ts, left, drawn_w, row_y + ascent, clip);
+                } else {
+                    let left = x + match ts.align {
+                        TextAlign::Left => 0.0,
+                        TextAlign::Center => ((w - l.width) / 2.0).max(0.0),
+                        TextAlign::Right => (w - l.width).max(0.0),
+                    };
+                    this.mark(id, &shaped, byte_off, (l.start, l.end), left, row_y, height, clip);
+                    this.glyphs(&shaped.glyphs[l.start as usize..l.end as usize], left, base, &ts, clip);
+                    this.decorate(&ts, left, l.width, row_y + ascent, clip);
+                }
+            }
+        };
+        let mut row = 0;
+        if ts.white_space.preserves_newlines() && shown.contains('\n') {
+            let mut off = lead;
+            for part in shown.split('\n') {
+                draw_paragraph(self, part, off, &mut row);
+                off += part.len() + 1;
+            }
+        } else {
+            draw_paragraph(self, &shown, lead, &mut row);
         }
     }
 }

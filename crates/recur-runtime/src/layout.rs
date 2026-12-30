@@ -244,19 +244,30 @@ impl Ui {
         let min = if ts.cut == Cut::Anywhere { min.min(ts.size) } else { min };
         let (ascent, line) = self.fonts.line_metrics(&ts);
         let style = style_ref(self, id);
+        let nowrap = !ts.white_space.wraps();
         let mut out = compute_leaf_layout(i, &style, |_, _| 0.0, |known, avail| {
             let width = known.width.unwrap_or(match avail.width {
-                _ if ts.nowrap => natural,
+                _ if nowrap => natural,
                 AvailableSpace::MinContent => min,
                 AvailableSpace::MaxContent => natural,
                 AvailableSpace::Definite(w) if ts.cut != Cut::Never => natural.min(w),
                 AvailableSpace::Definite(w) => natural.min(w).max(min),
             });
-            let lines = if ts.nowrap || natural <= width + 0.01 {
+            let text = self.node(id).text.clone();
+            let lines = if ts.white_space.preserves_newlines() && text.contains('\n') {
+                let shown = crate::text::display_text(&text, &ts);
+                shown.split('\n').map(|p| {
+                    if nowrap || p.is_empty() {
+                        1
+                    } else {
+                        self.fonts.shape(p, &ts).lines(width, false, ts.cut).len().max(1)
+                    }
+                }).sum::<usize>().max(1)
+            } else if nowrap || natural <= width + 0.01 {
                 1
             } else {
-                let text = self.node(id).text.clone();
-                self.fonts.shape(text.trim_matches(' '), &ts).lines(width, false, ts.cut).len()
+                let shown = crate::text::display_text(&text, &ts);
+                self.fonts.shape(&shown, &ts).lines(width, false, ts.cut).len().max(1)
             };
             Size { width, height: known.height.unwrap_or(lines as f32 * line) }
         });

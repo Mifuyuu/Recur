@@ -312,7 +312,7 @@ impl Ui {
             .or_else(|| self.hit_layers(self.layers.below(id), wx, wy))
             .or_else(|| {
                 let r = self.node(id).rect;
-                (x >= 0.0 && y >= 0.0 && x < r.w && y < r.h && self.style_of(id).hits).then_some(id)
+                (x >= 0.0 && y >= 0.0 && x < r.w && y < r.h && self.style_of(id).hits && self.style_of(id).visible).then_some(id)
             })
     }
     fn hit_flow(&self, id: u32, lx: f32, ly: f32) -> Option<u32> {
@@ -338,7 +338,7 @@ impl Ui {
                 }
             }
         }
-        (inside && st.hits).then_some(id)
+        (inside && st.hits && st.visible).then_some(id)
     }
     pub(crate) fn is_layer(&self, id: u32) -> bool {
         self.layers.used && self.node(id).tag != Tag::Text && self.style_of(id).layer
@@ -351,7 +351,7 @@ impl Ui {
             if self.node(f.node).tag != Tag::Text && self.outer(f.node) == Outer::Piece {
                 return if self.is_layer(f.node) { None } else { self.hit_flow(f.node, x - f.rect.x, y - f.rect.y) };
             }
-            (f.rect.contains(x, y) && self.style_of(f.node).hits).then_some(f.node)
+            (f.rect.contains(x, y) && self.style_of(f.node).hits && self.style_of(f.node).visible).then_some(f.node)
         })
     }
 }

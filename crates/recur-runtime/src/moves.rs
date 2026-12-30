@@ -427,7 +427,7 @@ impl Ui {
         let st = self.style_of(id);
         if n.tag == Tag::Text {
             // Letters may reach a little outside their line.
-            return add(Rect { x: 0.0, y: 0.0, w: n.rect.w.max(n.text_width[!st.text.nowrap as usize]), h: n.rect.h }, st.text.size);
+            return add(Rect { x: 0.0, y: 0.0, w: n.rect.w.max(n.text_width[st.text.white_space.wraps() as usize]), h: n.rect.h }, st.text.size);
         }
         if st.layout.display == taffy::Display::None {
             return;

@@ -1,7 +1,7 @@
 //! The menu of the right mouse button. It is drawn by the app itself, inside its window.
 use crate::dom::Rect;
 use crate::store::Task;
-use crate::style::{Cut, LineHeight, TextAlign, TextStyle};
+use crate::style::{Cut, LineHeight, TextAlign, TextStyle, TextTransform, WhiteSpace};
 use crate::text::Fonts;
 use crate::Str;
 
@@ -43,7 +43,8 @@ pub(crate) struct Menu {
 }
 
 pub(crate) const TEXT: TextStyle = TextStyle {
-    size: 14.0, weight: 400, family: 0, nowrap: true, align: TextAlign::Left, line_height: LineHeight::Normal, letter_spacing: 0.0, color: 0xff1e293b, italic: false, decoration: 0, cut: Cut::Never,
+    size: 14.0, weight: 400, family: 0, white_space: WhiteSpace::NoWrap, align: TextAlign::Left, line_height: LineHeight::Normal, letter_spacing: 0.0, color: 0xff1e293b, italic: false, decoration: 0, cut: Cut::Never,
+    transform: TextTransform::None, text_shadows: &[],
 };
 const EDGE: f32 = 5.0;
 pub(crate) const SIDE: f32 = 14.0;

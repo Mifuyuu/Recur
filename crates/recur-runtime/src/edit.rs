@@ -395,7 +395,7 @@ impl Edit {
             } else {
                 let s = fonts.shape(p, ts);
                 let byte = |g: u32| s.clusters.get(g as usize).map_or(p.len(), |&c| c as usize);
-                for l in s.lines(width, ts.nowrap, if ts.cut == Cut::Never { Cut::BreakWord } else { ts.cut }) {
+                for l in s.lines(width, !ts.white_space.wraps(), if ts.cut == Cut::Never { Cut::BreakWord } else { ts.cut }) {
                     rows.push(Row { start: (from + byte(l.start)) as u32, end: (from + byte(l.end)) as u32, from: from as u32, to: to as u32, width: l.width });
                 }
             }

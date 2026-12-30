@@ -157,6 +157,7 @@ impl Painter for Canvas<'_> {
             q.rect[2] - m(bw[1], q.radius[1], q.radius[2]), q.rect[3] - m(bw[2], q.radius[2], q.radius[3]),
         ];
         let plain_sides = bw == [0.0; 4];
+        let plain_style = q.border_style.iter().all(|s| matches!(s, BorderStyle::None | BorderStyle::Solid));
         for y in c[1]..c[3] {
             let mid = y >= inner[1] && y < inner[3];
             // Without borders only the corner rows need care.
@@ -180,7 +181,37 @@ impl Painter for Canvas<'_> {
                 }
                 let inside = (0.5 - distance(fx, fy, l + bw[3], t + bw[0], r - bw[1], b - bw[2], &ir)).clamp(0.0, 1.0);
                 let side = nearest_side([fy - t, r - fx, b - fy, fx - l], &bw);
-                let bc = q.border_color[side];
+                let mut bc = q.border_color[side];
+                if !plain_style && inside < outer {
+                    let thick = bw[side].max(1.0);
+                    let along = if side == 0 || side == 2 { fx - l } else { fy - t };
+                    let across = match side { 0 => fy - t, 1 => r - fx, 2 => b - fy, _ => fx - l };
+                    let pattern = match q.border_style[side] {
+                        BorderStyle::Solid => 1.0,
+                        BorderStyle::None => 0.0,
+                        BorderStyle::Dashed => {
+                            let step = (thick * 3.0).max(3.0);
+                            let period = step + (thick * 2.0).max(2.0);
+                            if along.rem_euclid(period) < step { 1.0 } else { 0.0 }
+                        }
+                        BorderStyle::Dotted => {
+                            let period = (thick * 2.0).max(2.0);
+                            let u = along.rem_euclid(period) - thick * 0.5;
+                            let v = across - thick * 0.5;
+                            if thick <= 1.5 {
+                                if along.rem_euclid(period) < thick { 1.0 } else { 0.0 }
+                            } else {
+                                (thick * 0.5 + 0.5 - u.hypot(v)).clamp(0.0, 1.0)
+                            }
+                        }
+                    };
+                    if pattern <= 0.0 {
+                        bc = 0;
+                    } else if pattern < 1.0 {
+                        let a = ((bc >> 24) as f32 * pattern + 0.5) as u32;
+                        bc = (bc & 0xff_ffff) | (a << 24);
+                    }
+                }
                 if bc >> 24 == 255 && q.fill >> 24 == 255 {
                     blend(dst, bc, cov(bc, outer));
                     blend(dst, q.fill, cov(q.fill, inside.min(outer)));
@@ -367,7 +398,7 @@ mod tests {
 
     #[test]
     fn square_box_with_different_borders() {
-        let px = draw(Quad { rect: [2, 2, 18, 18], radius: [0.0; 4], border: [2.0, 0.0, 0.0, 3.0], fill: 0xff00ff00, border_color: [0xffff0000, 0, 0, 0xff0000ff] });
+        let px = draw(Quad { rect: [2, 2, 18, 18], radius: [0.0; 4], border: [2.0, 0.0, 0.0, 3.0], border_style: SOLID_BORDERS, fill: 0xff00ff00, border_color: [0xffff0000, 0, 0, 0xff0000ff] });
         assert_eq!(px[1 * 20 + 10], 0xffffff);
         assert_eq!(px[2 * 20 + 10], 0xff0000);
         assert_eq!(px[3 * 20 + 10], 0xff0000);
@@ -378,8 +409,18 @@ mod tests {
     }
 
     #[test]
+    fn dashed_and_dotted_borders_have_gaps() {
+        let dashed = draw(Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [2.0; 4], border_style: [BorderStyle::Dashed; 4], fill: 0xffffffff, border_color: [0xffff0000; 4] });
+        let top: Vec<u32> = (0..20).map(|x| dashed[x]).collect();
+        assert!(top.contains(&0xff0000) && top.contains(&0xffffff));
+        let dotted = draw(Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [2.0; 4], border_style: [BorderStyle::Dotted; 4], fill: 0xffffffff, border_color: [0xff0000ff; 4] });
+        let top_d: Vec<u32> = (0..20).map(|x| dotted[x]).collect();
+        assert!(top_d.iter().any(|&p| p != 0xffffff) && top_d.contains(&0xffffff));
+    }
+
+    #[test]
     fn round_corners_are_smooth_and_symmetric() {
-        let px = draw(Quad { rect: [0, 0, 20, 20], radius: [8.0; 4], border: [0.0; 4], fill: 0xff000000, border_color: [0; 4] });
+        let px = draw(Quad { rect: [0, 0, 20, 20], radius: [8.0; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: 0xff000000, border_color: [0; 4] });
         assert_eq!(px[0], 0xffffff);
         assert_eq!(px[10 * 20 + 10], 0);
         let edge = px[2 * 20 + 2];
@@ -391,15 +432,15 @@ mod tests {
 
     #[test]
     fn a_rounded_clip_cuts_like_a_rounded_box() {
-        let plain = Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], fill: 0xff000000, border_color: [0; 4] };
+        let plain = Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: 0xff000000, border_color: [0; 4] };
         let round = Quad { radius: [8.0, 3.0, 0.0, 5.0], ..plain };
-        let plain = Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], fill: 0xff000000, border_color: [0; 4] };
+        let plain = Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: 0xff000000, border_color: [0; 4] };
         assert_eq!(draw_in(plain, Some(([0, 0, 20, 20], [8.0, 3.0, 0.0, 5.0]))), draw(round));
     }
 
     #[test]
     fn half_transparent_fill_mixes_evenly() {
-        let px = draw(Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], fill: 0x80000000, border_color: [0; 4] });
+        let px = draw(Quad { rect: [0, 0, 20, 20], radius: [0.0; 4], border: [0.0; 4], border_style: SOLID_BORDERS, fill: 0x80000000, border_color: [0; 4] });
         assert_eq!(px[0], 0x7f7f7f);
     }
 }
