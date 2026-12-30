@@ -791,3 +791,57 @@ fn clipboard_and_open_url_errors() {
     }
 }
 
+#[test]
+fn context_and_custom_hooks_errors() {
+    let cases = [
+        (
+            "import { createContext } from \"recur\";\nexport default function App() {\n  const C = createContext(\"a\");\n  return null;\n}",
+            "top level of a file",
+        ),
+        (
+            "import { createContext } from \"recur\";\nconst C = createContext(null);\nexport default function App() { return null; }",
+            "createContext<User | null>",
+        ),
+        (
+            "import { createContext, useContext } from \"recur\";\nconst C = createContext(\"a\");\nexport default function App() {\n  if (true) { const v = useContext(C); }\n  return null;\n}",
+            "top level of the component",
+        ),
+        (
+            "import { createContext } from \"recur\";\nconst C = createContext(\"a\");\nexport default function App() {\n  return <C.Provider><p>x</p></C.Provider>;\n}",
+            "missing value",
+        ),
+        (
+            "import { createContext } from \"recur\";\nconst C = createContext(\"a\");\nexport default function App() {\n  return <C.Provider value={42}><p>x</p></C.Provider>;\n}",
+            "string",
+        ),
+        (
+            "import { createContext } from \"recur\";\nconst C = createContext(\"a\");\nexport default function App() {\n  return <C.Consumer><p>x</p></C.Consumer>;\n}",
+            "Provider",
+        ),
+        (
+            "import { useState } from \"recur\";\nasync function useBad() {\n  const [n] = useState(0);\n  return n;\n}\nexport default function App() { return null; }",
+            "custom hook cannot be async",
+        ),
+        (
+            "import { useState } from \"recur\";\nfunction useVal() {\n  const [n] = useState(0);\n  return n;\n}\nexport default function App() {\n  if (true) { const v = useVal(); }\n  return null;\n}",
+            "top level of the component",
+        ),
+        (
+            "import { useState } from \"recur\";\nfunction useVal() {\n  const [n] = useState(0);\n  return n;\n}\nexport default function App() {\n  const [show] = useState(true);\n  const v = show ? useVal() : 0;\n  return <p>{v}</p>;\n}",
+            "top level of the component",
+        ),
+        (
+            "import { useState } from \"recur\";\nfunction useVal() {\n  const [n] = useState(0);\n  return n;\n}\nexport default function App() {\n  return <button onClick={useVal}>x</button>;\n}",
+            "custom hook",
+        ),
+    ];
+    for (src, words) in cases {
+        let r = run(src, "");
+        assert!(
+            r.errors.iter().any(|e| e.1.contains(words)),
+            "{src}\nwanted {words:?}, got {:#?}",
+            r.errors
+        );
+    }
+}
+

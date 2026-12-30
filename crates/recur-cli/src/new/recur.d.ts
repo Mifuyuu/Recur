@@ -18,6 +18,12 @@ declare module "recur" {
   export function useWindow(): { maximized: boolean; focused: boolean };
   /** Parses JSON text into `T`, or returns `null` if the text is invalid or has the wrong shape. */
   export function parseJson<T>(text: string): T | null;
+  export interface Context<T> {
+    (props: { value: T; children?: ReactNode }): JSX.Element;
+    Provider: (props: { value: T; children?: ReactNode }) => JSX.Element;
+  }
+  export function createContext<T>(defaultValue: T): Context<T>;
+  export function useContext<T>(context: Context<T>): T;
 
   /** Only makes the rows near the screen. Every row needs a `key`. */
   export function VirtualList<T>(props: JSX.Common<HTMLDivElement> & { items: readonly T[]; children: (item: T, index: number) => ReactNode }): JSX.Element;

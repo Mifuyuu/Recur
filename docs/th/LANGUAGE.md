@@ -19,6 +19,8 @@
 - `useEffect` พร้อมฟังก์ชันเก็บกวาดและรายการ `[ ]` ทำงานตามลำดับเดียวกับ React
 - `useMemo` และ `useCallback` เก็บค่าและฟังก์ชันไว้จนกว่ารายการ `[ ]` จะเปลี่ยน
 - `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
+- `createContext` / `useContext` พร้อม `<MyContext.Provider value={...}>` (หรือ `<MyContext value={...}>`) และค่าเริ่มต้น
+- Custom hook: ฟังก์ชันระดับบนสุดที่ชื่อขึ้นต้นด้วย `use` ตามด้วยตัวใหญ่ (เช่น `useCounter`) สามารถเรียก `useState`, `useEffect`, `useRef`, `useWindow`, `useContext` หรือ custom hook อื่นได้
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
 - แยกหลายไฟล์ด้วย `import` / `export` ได้
 
