@@ -14,7 +14,9 @@ mod types;
 mod ui;
 
 use diag::{Diag, Level};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+pub use types::{TagLit, UnionInfo, VariantInfo};
 
 pub struct Config {
     pub title: String,
@@ -78,6 +80,8 @@ pub struct Output {
     /// Whether it can show pictures from outside, and find newer versions of itself.
     pub outside: bool,
     pub update: bool,
+    /// The structs in the code that are unions, by their number.
+    pub unions: HashMap<usize, UnionInfo>,
 }
 
 pub struct Failure {
@@ -260,5 +264,5 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
          pub static APP: App = App {{ title: {:?}, width: {:?}, height: {:?}, sheet: &SHEET, fonts: &[{fonts}], images: &[{images}], drawings: &[{}], image_memory: {}, root: {root}, id: {:?}, permissions: &{:?}, file_limit: {}, network_limit: {}, own_bar: {}, update: {update} }};\n\n{}\n{shapes}{items}",
         config.title, config.width, config.height, drawn.join(", "), c.image_memory, config.id, config.permissions, (config.file_limit * 1048576.0) as usize, (config.network_limit * 1048576.0) as usize, config.own_bar, c.css.emit(&names)
     );
-    Ok(Output { code, config, files, warnings: diags, pictures: c.pictures.len(), outside: c.native.pictures, update: c.native.update, needs_cpu: c.css.needs_cpu() || !c.drawings.is_empty() || c.native.pictures, commands: c.native.has_commands(), network: c.native.network })
+    Ok(Output { code, config, files, warnings: diags, pictures: c.pictures.len(), outside: c.native.pictures, update: c.native.update, needs_cpu: c.css.needs_cpu() || !c.drawings.is_empty() || c.native.pictures, commands: c.native.has_commands(), network: c.native.network, unions: c.objects.into_iter().enumerate().filter_map(|(i, o)| Some((i, o.union?))).collect() })
 }

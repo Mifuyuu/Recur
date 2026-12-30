@@ -1,5 +1,6 @@
 //! Values of an app that runs from its source. Their types are only known while it runs.
 use crate::run::Live;
+use recur_compiler::{TagLit, UnionInfo, VariantInfo};
 use recur_native::{json, Bad, Json};
 use recur_runtime::store::{Dispatch, Event, Setter};
 use recur_runtime::{Dep, Gate, JobRef, JsDate, JsMap, JsSet, Key, Later, MapKey, NodeRef, PickedFile, Ref, Str, Turn};
@@ -13,6 +14,15 @@ pub struct Shape {
     pub fields: Vec<u32>,
     pub names: Vec<&'static str>,
     pub types: OnceLock<Vec<JsonType>>,
+    pub union: Option<UnionInfo>,
+}
+impl Shape {
+    /// The variant whose tag `is` finds in one of the fields.
+    fn variant(&self, is: impl Fn(usize, &TagLit) -> bool) -> Option<&VariantInfo> {
+        let u = self.union.as_ref()?;
+        let at = self.names.iter().position(|n| *n == u.tag_field)?;
+        u.variants.iter().find(|v| is(at, &v.tag))
+    }
 }
 #[derive(Clone)]
 pub enum JsonType {
@@ -156,8 +166,10 @@ impl Json for V {
                 w.open('{');
                 if !w.too_deep() {
                     let types = o.shape.types.get().map_or(&[][..], |t| t);
+                    let kind = o.shape.variant(|i, t| match (&o.values[i], t) { (V::Str(a), TagLit::Str(b)) => **a == **b, (V::Num(a), TagLit::Num(b)) => a == b, (V::Bool(a), TagLit::Bool(b)) => a == b, _ => false });
                     for ((n, v), t) in o.shape.names.iter().zip(&o.values).zip(types) {
-                        if !matches!((v, t), (V::Maybe(None), JsonType::Maybe(_, true))) {
+                        // Nothing in a field that this variant must have is a `null`.
+                        if !matches!((v, t), (V::Maybe(None), JsonType::Maybe(_, true))) || kind.is_some_and(|k| k.required.iter().any(|r| r == n)) {
                             w.field(&mut first, n, v);
                         }
                     }
@@ -206,6 +218,14 @@ impl Raw {
                     }
                     None => Ok(false),
                 })?;
+                if let Some(u) = &s.union {
+                    let kind = s.variant(|i, t| match (&v[i], t) { (Some(Raw::Str(a)), TagLit::Str(b)) => a == b, (Some(Raw::Num(a)), TagLit::Num(b)) => a == b, (Some(Raw::Bool(a)), TagLit::Bool(b)) => a == b, _ => false });
+                    let Some(kind) = kind else { return r.unknown(&u.tag_field) };
+                    let has = |n: &String| u.nulls.contains(n) || s.names.iter().zip(&v).any(|(m, v)| m == n && !matches!(v, None | Some(Raw::Maybe(None))));
+                    if let Some(n) = kind.required.iter().find(|n| !has(n)) {
+                        return r.missing(n);
+                    }
+                }
                 let mut out = Vec::with_capacity(v.len());
                 for ((v, n), t) in v.into_iter().zip(&s.names).zip(types) {
                     match (v, t) { (Some(v), _) => out.push(v), (None, JsonType::Maybe(..)) => out.push(Raw::Maybe(None)), _ => return r.missing(n) }

@@ -142,6 +142,10 @@ impl<'a> Reader<'a> {
     pub fn missing<T>(&mut self, field: &str) -> Result<T, Bad> {
         Err(Bad::Shape(format!("{} is missing {field}", self.place())))
     }
+    /// For a union, when none of its variants has this value as its tag.
+    pub fn unknown<T>(&mut self, tag: &str) -> Result<T, Bad> {
+        Err(Bad::Shape(format!("{} has a {tag} that the app does not know", self.place())))
+    }
     fn place(&self) -> String {
         if self.path.is_empty() { "the whole data".into() } else { self.path.concat().trim_start_matches('.').into() }
     }

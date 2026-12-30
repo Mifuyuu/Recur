@@ -1026,7 +1026,12 @@ impl<'a> Compiler<'a> {
             let writes: String = o.fields.iter().map(|(n, t)| {
                 // `undefined` is left out, `null` is written.
                 let field = if matches!(t, Ty::Opt(_, Nil::Undefined | Nil::Both)) { "field_if" } else { "field" };
-                format!("w.{field}(&mut first, {n:?}, &self.f_{}); ", ident(n))
+                let write = format!("w.{field}(&mut first, {n:?}, &self.f_{}); ", ident(n));
+                match &o.union {
+                    // Nothing in a field that this variant must have is a `null`.
+                    Some(u) if field == "field_if" && u.nulls.contains(n) => format!("if self.f_{0}.is_none() && ({1}) {{ w.field::<Option<bool>>(&mut first, {n:?}, &None); }} {write}", ident(n), u.needs(&format!("self.f_{}", ident(&u.tag_field)), n)),
+                    _ => write,
+                }
             }).collect();
             let slots: String = o.fields.iter().enumerate().map(|(k, (_, t))| format!("let mut r{k}: Option<{}> = None; ", self.rust(t))).collect();
             let arms: String = o.fields.iter().enumerate().map(|(k, (n, _))| format!("{n:?} => r{k} = Some(native::Json::read(r)?), ")).collect();
@@ -1034,9 +1039,18 @@ impl<'a> Compiler<'a> {
                 let none = if matches!(t, Ty::Opt(..)) { "None".into() } else { format!("return r.missing({n:?})") };
                 format!("f_{}: match r{k} {{ Some(v) => v, None => {none} }}, ", ident(n))
             }).collect();
+            let place = |n: &String| o.fields.iter().position(|f| f.0 == *n).unwrap();
+            let fits = o.union.as_ref().map_or(String::new(), |u| {
+                let (tag, k) = (&u.tag_field, place(&u.tag_field));
+                let kinds: String = u.variants.iter().map(|v| {
+                    let must: String = v.required.iter().filter(|n| !u.nulls.contains(n) && o.optional.contains(n)).map(|n| format!("if !matches!(r{}, Some(Some(_))) {{ return r.missing({n:?}); }} ", place(n))).collect();
+                    format!("Some(t) if *t == {} => {{ {must}}} ", v.tag.code())
+                }).collect();
+                format!("match &r{k} {{ {kinds}Some(_) => return r.unknown({tag:?}), None => return r.missing({tag:?}) }} ")
+            });
             out += &format!(
                 "impl native::Json for T{i} {{\n    fn write(&self, w: &mut native::Writer) {{ let mut first = true; w.open('{{'); if !w.too_deep() {{ {writes}}} w.close('}}'); }}\n    \
-                 fn read(r: &mut native::Reader) -> Result<T{i}, native::Bad> {{ {slots}r.object(|r, name| {{ match name {{ {arms}_ => return Ok(false) }}; Ok(true) }})?; Ok({}) }}\n}}\n", self.make(i, &fields)
+                 fn read(r: &mut native::Reader) -> Result<T{i}, native::Bad> {{ {slots}r.object(|r, name| {{ match name {{ {arms}_ => return Ok(false) }}; Ok(true) }})?; {fits}Ok({}) }}\n}}\n", self.make(i, &fields)
             );
         }
         if self.native.commands.is_empty() {
