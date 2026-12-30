@@ -190,11 +190,22 @@ impl Spool {
                 return Ok(f);
             }
         }
-        #[cfg(not(windows))]
+        // Without /proc, whatever opens this file again shares the place to read from. Only a copy has its own.
+        #[cfg(unix)]
         {
-            let mut f = self.f.try_clone()?;
-            f.seek(SeekFrom::Start(0))?;
-            Ok(f)
+            use std::os::unix::fs::FileExt;
+            let (mut copy, mut b, mut at) = (Spool::new()?, vec![0; 1 << 16], 0);
+            loop {
+                match self.f.read_at(&mut b, at)? {
+                    0 => break,
+                    n => {
+                        copy.write(&b[..n])?;
+                        at += n as u64;
+                    }
+                }
+            }
+            copy.f.seek(SeekFrom::Start(0))?;
+            Ok(copy.f)
         }
     }
 }
