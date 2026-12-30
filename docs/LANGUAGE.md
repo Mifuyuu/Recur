@@ -116,10 +116,13 @@ function describe(s: LoadState): string {
 }
 ```
 
-- Object unions that share a literal tag field (strings like `"idle"`, booleans like `true` / `false`, or numbers) work in state, props, `useReducer`, functions, recursive types, and alongside `| null` / `| undefined`.
-- Narrowing works with `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, early `return`, and `x?.tag === ...`.
+- Object unions that share a tag field, with one literal in each of them (strings like `"idle"`, booleans like `true` / `false`, or numbers), work in state, props, `useReducer`, functions, recursive types, and alongside `| null` / `| undefined`.
+- Narrowing works with `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, early `return`, and `x?.tag === ...`. After it, the value can also be given to a function or component that wants that one variant.
 - A `switch` that covers every variant does not need a `default:` branch.
 - Fields that share the same name across variants must have the same type.
+- To make one, write the tag out, or use a `const` that holds it or a `? :` between two: a tag that is only known while the app runs is refused.
+- Text from outside, such as for `parseJson<LoadState>(text)`, fits only if its tag is one of the variants and the fields of that variant are there.
+- A native command can take a union, but not give one back.
 
 ## The Tab key and screen readers
 
