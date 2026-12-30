@@ -1,4 +1,5 @@
 import { createServer, defineConfig } from "vite";
+import { site, tags } from "../seo";
 import { version } from "../version";
 
 const base = process.env.RENDER ? "/" : "/Recur/";
@@ -25,7 +26,20 @@ export default defineConfig({
         const vite = await createServer({ configFile: false, root: import.meta.dirname, base, define, esbuild: { jsx: "automatic" }, server: { middlewareMode: true, ws: false }, appType: "custom" });
         try {
           const { render } = await vite.ssrLoadModule("/render.tsx");
-          return html.replace("<!--page-->", render(path.includes("/th/")));
+          const thai = path.includes("/th/");
+          const [, title, description] = html.match(/<title>(.+)<\/title>[^]+?name="description" content="(.+?)"/)!;
+          const app = {
+            "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Recur", description, url: thai ? `${site}th/` : site, image: `${site}social.png`,
+            applicationCategory: "DeveloperApplication", operatingSystem: "Windows, Linux", softwareVersion: version.slice(1),
+            downloadUrl: "https://github.com/Mifuyuu/Recur/releases/latest", offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+          };
+          return {
+            html: html.replace("<!--page-->", render(thai)),
+            tags: [
+              ...tags("", thai, title, description).map(([tag, attrs]) => ({ tag, attrs, injectTo: "head" as const })),
+              { tag: "script", attrs: { type: "application/ld+json" }, children: JSON.stringify(app), injectTo: "head" as const },
+            ],
+          };
         } finally {
           await vite.close();
         }
