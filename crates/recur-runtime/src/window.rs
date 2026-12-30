@@ -203,6 +203,7 @@ struct Running {
 #[derive(Default)]
 struct Bar {
     at: (f32, f32),
+    #[cfg(not(target_os = "macos"))]
     edge: Option<winit::window::ResizeDirection>,
     /// Where the button went down, until the mouse moves or it goes up.
     held: Option<(f32, f32)>,
@@ -228,14 +229,24 @@ struct Shell {
 
 impl Shell {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<Running, String> {
-        let attrs = Window::default_attributes()
+        #[allow(unused_mut)]
+        let mut attrs = Window::default_attributes()
             .with_title(self.app.title)
             .with_inner_size(LogicalSize::new(self.app.width, self.app.height))
             // Shown once everything is ready, so there is no white flash, and because screen readers
             // have to be connected before.
             .with_visible(false)
-            // On Windows the frame stays, because all that it does would have to be made anew.
-            .with_decorations(!self.app.own_bar || cfg!(windows));
+            // On Windows and macOS the native frame stays so resize, shadows and rounded corners keep working.
+            .with_decorations(!self.app.own_bar || cfg!(any(windows, target_os = "macos")));
+        #[cfg(target_os = "macos")]
+        if self.app.own_bar {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attrs = attrs
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+                .with_titlebar_buttons_hidden(true)
+                .with_fullsize_content_view(true);
+        }
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         #[cfg(feature = "screen-reader")]
         let reader = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
@@ -466,7 +477,11 @@ impl ApplicationHandler<Note> for Shell {
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => match event.state {
                 ElementState::Pressed if is_synthetic => {}
                 #[cfg(feature = "live")]
-                ElementState::Pressed if r.keys.control_key() && r.keys.shift_key() && event.physical_key == PhysicalKey::Code(KeyCode::KeyR) => {
+                ElementState::Pressed
+                    if (r.keys.control_key() || (cfg!(target_os = "macos") && r.keys.super_key()))
+                        && r.keys.shift_key()
+                        && event.physical_key == PhysicalKey::Code(KeyCode::KeyR) =>
+                {
                     let app = self.app;
                     self.change(Box::new(move |l| l.restart = Some(app)));
                 }
@@ -550,7 +565,9 @@ impl Running {
     /// Returns whether the page has nothing to do with it.
     #[cfg(not(windows))]
     fn on_bar(&mut self, e: &WindowEvent) -> bool {
+        #[cfg(not(target_os = "macos"))]
         let page = self.session.ui.viewport;
+        #[cfg(not(target_os = "macos"))]
         let edge = |r: &Self, (x, y): (f32, f32)| if r.window.is_maximized() || r.window.fullscreen().is_some() { None } else { direction(bar::edge(x, y, page, EDGE)) };
         match e {
             WindowEvent::CursorMoved { position: p, .. } => {
@@ -562,19 +579,25 @@ impl Running {
                     }
                     return true;
                 }
-                let over = edge(self, self.bar.at);
-                if over != self.bar.edge {
-                    self.bar.edge = over;
-                    match over {
-                        Some(d) => self.window.set_cursor(CursorIcon::from(d)),
-                        // `follow` puts the page's own back.
-                        None => self.cursor = Cursor::Auto,
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let over = edge(self, self.bar.at);
+                    if over != self.bar.edge {
+                        self.bar.edge = over;
+                        match over {
+                            Some(d) => self.window.set_cursor(CursorIcon::from(d)),
+                            // `follow` puts the page's own back.
+                            None => self.cursor = Cursor::Auto,
+                        }
+                        self.session.pointer_left();
                     }
-                    self.session.pointer_left();
+                    return over.is_some();
                 }
-                over.is_some()
+                #[cfg(target_os = "macos")]
+                false
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                #[cfg(not(target_os = "macos"))]
                 if let Some(d) = self.bar.edge {
                     let _ = self.window.drag_resize_window(d);
                     return true;
@@ -592,6 +615,7 @@ impl Running {
                 true
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.bar.held.take().is_some(),
+            #[cfg(not(target_os = "macos"))]
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if bar::at(&self.session.places(), self.bar.at.0, self.bar.at.1) == bar::Place::Drag => {
                 self.window.show_window_menu(LogicalPosition::new(self.bar.at.0, self.bar.at.1));
                 true
@@ -737,13 +761,13 @@ fn handle(window: &Window) -> Option<isize> {
 }
 
 /// The system's names for what the pointer does on the edges of a window.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn direction(e: (i8, i8)) -> Option<winit::window::ResizeDirection> {
     use winit::window::ResizeDirection::*;
     Some(match e { (0, -1) => North, (0, 1) => South, (1, 0) => East, (-1, 0) => West, (1, -1) => NorthEast, (-1, -1) => NorthWest, (1, 1) => SouthEast, (-1, 1) => SouthWest, _ => return None })
 }
 /// How wide the edge is that changes the size of a window whose frame is gone.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 const EDGE: f32 = 5.0;
 
 /// Whether the system is set to dark colours.
@@ -771,7 +795,13 @@ fn wants_dark(window: &Window) -> bool {
             c.args(["get", "org.gnome.desktop.interface", "color-scheme"]).stderr(std::process::Stdio::null());
             c.output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("dark"))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        None => {
+            let mut c = std::process::Command::new("defaults");
+            c.args(["read", "-g", "AppleInterfaceStyle"]).stderr(std::process::Stdio::null());
+            c.output().is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).contains("Dark"))
+        }
+        #[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
         None => false,
     }
 }
@@ -790,7 +820,13 @@ fn wants_calm() -> bool {
         let ok = unsafe { SystemParametersInfoW(GET_CLIENT_AREA_ANIMATION, 0, &mut on as *mut i32 as *mut _, 0) };
         return ok != 0 && on == 0;
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = std::process::Command::new("defaults");
+        c.args(["read", "com.apple.universalaccess", "reduceMotion"]).stderr(std::process::Stdio::null());
+        return c.output().is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "1");
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     false
 }
 

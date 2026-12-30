@@ -12,8 +12,15 @@ pub const OWN: &str = ".recur-";
 
 /// Splits `notes/today.txt` into its parts, or refuses. No part can lead out of the folder.
 pub fn check(name: &str) -> Result<Vec<&str>, Failure> {
+    check_length(name, PART, WHOLE)
+}
+/// The same for a file that is there already, whose name is as long as the system lets it be: 255 letters of up to 3 bytes.
+pub fn check_there(name: &str) -> Result<Vec<&str>, Failure> {
+    check_length(name, 3 * 255, 3 * 255 * DEPTH)
+}
+fn check_length(name: &str, part: usize, whole: usize) -> Result<Vec<&str>, Failure> {
     let no = |why: &str| Err(Failure::known("bad_name").detail(why));
-    if name.is_empty() || name.len() > WHOLE {
+    if name.is_empty() || name.len() > whole {
         return no("length");
     }
     // `:` covers drives (C:x) and hidden streams (a.txt:b), `\` covers \\server and \\?\ and \.. .
@@ -26,7 +33,7 @@ pub fn check(name: &str) -> Result<Vec<&str>, Failure> {
     }
     for p in &parts {
         // An empty part is a leading, trailing or double slash.
-        if p.is_empty() || p.len() > PART {
+        if p.is_empty() || p.len() > part {
             return no("length");
         }
         // Also `.` and `..`. Windows drops dots and spaces at the end, so two names would be one file.

@@ -105,6 +105,16 @@ impl<T: Clone + 'static> Later<T> {
         gate.open(st).then(st, Box::new(move |st, _| o.resolve(st, Rc::new(l.iter().map(|p| p.value()).collect()))), Rc::new(move |st, e| o2.reject(st, e)));
         out
     }
+
+    /// `Promise.race` for a list. Settles with the first promise that resolves or rejects.
+    pub fn race(st: &mut Store, l: List<Later<T>>) -> Later<T> {
+        let out = Later::new();
+        for p in l.iter() {
+            let (o, o2) = (out.clone(), out.clone());
+            p.then(st, Box::new(move |st, v| o.resolve(st, v)), Rc::new(move |st, e| o2.reject(st, e)));
+        }
+        out
+    }
 }
 
 /// Opens when everything it waits for is there, or as soon as one of them fails.
@@ -292,5 +302,25 @@ mod tests {
         let empty = Later::all(&mut st, Rc::new(Vec::<Later<f64>>::new()));
         st.run_soon();
         assert_eq!(empty.value().len(), 0);
+    }
+
+    #[test]
+    fn race_settles_with_the_first() {
+        let (l, good, bad) = log();
+        let mut st = Store::default();
+        let (a, b) = (Later::new(), Later::new());
+        Later::race(&mut st, Rc::new(vec![a.clone(), b.clone()])).then(&mut st, good("win:"), bad.clone());
+        b.resolve(&mut st, 2.0);
+        a.resolve(&mut st, 1.0);
+        st.run_soon();
+        assert_eq!(*l.borrow(), ["win:2"]);
+
+        l.borrow_mut().clear();
+        let (a, b) = (Later::<f64>::new(), Later::new());
+        Later::race(&mut st, Rc::new(vec![a.clone(), b.clone()])).then(&mut st, good("win:"), bad);
+        a.reject(&mut st, trouble("first fail"));
+        b.resolve(&mut st, 9.0);
+        st.run_soon();
+        assert_eq!(*l.borrow(), ["first fail"]);
     }
 }

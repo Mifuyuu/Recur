@@ -142,7 +142,7 @@ The full tables, the raw results and what is still inferred rather than measured
 
 ## Platform support
 
-<img src="docs/brand/platforms.svg" alt="Recur on Windows 11 24H2 and Ubuntu 24.04 (tested), other Windows and Linux versions (expected to work, not tested) and macOS (not supported yet)" width="100%">
+<img src="docs/brand/platforms.svg" alt="Recur on Windows 11 24H2 and Ubuntu 24.04 (tested), other Windows and Linux versions and macOS (expected to work, not tested by hand)" width="100%">
 
 <details>
 <summary>The same as a table</summary>
@@ -153,7 +153,7 @@ The full tables, the raw results and what is still inferred rather than measured
 | Ubuntu 24.04 x64 (X11) | Tested on a virtual display |
 | Windows 10 and other Windows 11 versions, x64 | Expected to work, not tested |
 | Other Linux distributions, x64 (X11 or XWayland) | Expected to work, not tested |
-| macOS | Not supported yet |
+| macOS | Expected to work. Automated tests pass on a Mac, but nobody has tried an app by hand yet |
 
 </details>
 

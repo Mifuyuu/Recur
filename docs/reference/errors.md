@@ -12,6 +12,7 @@
 | `damaged` | The file is damaged, and there is no usable earlier version |
 | `mismatch` | The data does not match the type you gave |
 | `too_large`, `too_deep` | Larger or more deeply nested than the limit |
+| `too_many` | More files were picked, or are in the picked folder, than the limit |
 | `disk_full` | The disk is full |
 | `in_use` | The app is open in another window |
 | `busy` | The queue is full |
@@ -19,8 +20,8 @@
 | `crashed` | The command's code panicked |
 | `closing` | The app is closing |
 | `changed` | Another program changed the picked file, or it was replaced by something else |
-| `not_text`, `not_file` | What was picked is not text, or not an ordinary file |
-| `no_file` | No file has been picked yet |
+| `not_text`, `not_file`, `not_folder` | What was picked is not text, not an ordinary file, or not a folder |
+| `no_file`, `no_folder` | No file or folder has been picked yet |
 | `read_only`, `no_access` | The file is read-only, or the system refuses access |
 | `dialog_open`, `no_dialog` | A file dialog is already open, or it cannot be opened |
 | `unavailable`, `io` | The folder cannot be opened, or reading or writing failed |
@@ -51,6 +52,7 @@ Your app's own commands can use other codes with `Failure::new("code", "text")`.
 | Unfinished file commands | 256, or 32 MB in total. They run one by one, in order | `busy` |
 | Events the screen has not received yet | 64 for each task | `job.send` waits |
 | File names in a list | 1,000 | `too_large` |
+| Files picked at once, and files in a picked folder | 100, and 10,000 | `too_many` |
 | One answer from the network, after decompression | 4 MB (set with `networkLimit`, up to 64) | `too_large` |
 | Unfinished network requests | 64, with 4 running at a time | `busy` |
 | Time for one request | 30 seconds (set with `timeout`, up to 10 minutes), with at most 10 seconds to connect | `timeout` |

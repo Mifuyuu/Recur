@@ -20,13 +20,23 @@ struct Instance {
 impl Instance {
     /// Its row left the screen. Effects end and will start again when it is back, while state that was
     /// changed stays. Returns whether there is anything to keep.
-    fn rest(&mut self, gone: &mut Vec<Task>) -> bool {
+    fn rest(&mut self, gone: &mut Vec<(u64, Task)>) -> bool {
         for e in self.slots.iter_mut().filter_map(|s| s.downcast_mut::<EffectSlot>()) {
-            gone.extend(e.cleanup.take());
+            gone.extend(e.cleanup.take().map(|c| (e.born, c)));
             (e.deps, e.next) = (None, None);
         }
         self.changed
     }
+    /// It is gone for good.
+    fn leave(&mut self, gone: &mut Vec<(u64, Task)>) {
+        gone.extend(self.slots.iter_mut().filter_map(|s| s.downcast_mut::<EffectSlot>()).filter_map(|e| Some((e.born, e.cleanup.take()?))));
+    }
+}
+
+/// Cleanups in the order their effects were first met: a component before those inside it, as in React.
+fn in_order(mut gone: Vec<(u64, Task)>) -> Vec<Task> {
+    gone.sort_by_key(|g| g.0);
+    gone.into_iter().map(|g| g.1).collect()
 }
 
 pub type Task = Rc<dyn Fn(&mut Store)>;
@@ -77,6 +87,8 @@ impl Dep {
 }
 
 struct EffectSlot {
+    /// Counts up over all effects, so that those that end together do so in the order they were written.
+    born: u64,
     deps: Option<Vec<Dep>>,
     cleanup: Option<Task>,
     /// Set while the component renders, taken when the effect runs.
@@ -110,9 +122,10 @@ pub struct Store {
     generation: u32,
     pub(crate) dirty: bool,
     pub(crate) rendering: bool,
-    /// Effects of components still rendering, then effects ready to run: children before parents.
-    waiting: Vec<(u64, u32)>,
+    /// Effects of components still rendering, with the one they belong to, then effects ready to run: children before parents.
+    waiting: Vec<(u64, (u64, u32))>,
     ready: Vec<(u64, u32)>,
+    effects: u64,
     timers: Vec<Timer>,
     last_timer: f64,
     /// Milliseconds since the app started, as of the event being handled.
@@ -260,7 +273,7 @@ impl Store {
         let g = self.generation;
         let mut gone = Vec::new();
         self.instances.retain(|_, i| i.row.map_or(true, |r| r.0 != list) || i.seen == g || i.rest(&mut gone));
-        gone
+        in_order(gone)
     }
     /// Keys of rows that are out of sight but whose state is kept.
     pub(crate) fn parked(&self, list: u64) -> Vec<u64> {
@@ -285,10 +298,12 @@ impl Store {
                 return i.rest(&mut gone);
             }
             if i.seen != g {
-                gone.extend(i.slots.iter_mut().filter_map(|s| s.downcast_mut::<EffectSlot>()?.cleanup.take()));
+                i.leave(&mut gone);
             }
             i.seen == g
         });
+        #[cfg_attr(not(feature = "live"), allow(unused_mut))]
+        let mut gone = in_order(gone);
         #[cfg(feature = "live")]
         gone.append(&mut self.dropped);
         gone
@@ -371,7 +386,8 @@ impl Store {
         inst.row = row;
         if inst.slots.len() <= slot as usize {
             debug_assert_eq!(inst.slots.len(), slot as usize, "hooks must run in order");
-            inst.slots.push(Box::new(EffectSlot { deps: None, cleanup: None, next: None }));
+            self.effects += 1;
+            inst.slots.push(Box::new(EffectSlot { born: self.effects, deps: None, cleanup: None, next: None }));
         } else {
             let e = inst.slots[slot as usize].downcast_ref::<EffectSlot>().unwrap();
             if deps.is_some() && e.deps == deps {
@@ -381,7 +397,7 @@ impl Store {
         let e = inst.slots[slot as usize].downcast_mut::<EffectSlot>().unwrap();
         e.deps = deps;
         e.next = Some(f);
-        self.waiting.push((instance, slot));
+        self.waiting.push((instance, (instance, slot)));
     }
 
     /// Makes sure that a hook can be used on its own, whichever others there are.
@@ -392,7 +408,8 @@ impl Store {
                 i.slots.push(Box::new(Empty));
             }
             if !state && i.slots.get(slot as usize).is_some_and(|s| s.is::<Empty>()) {
-                i.slots[slot as usize] = Box::new(EffectSlot { deps: None, cleanup: None, next: None });
+                self.effects += 1;
+                i.slots[slot as usize] = Box::new(EffectSlot { born: self.effects, deps: None, cleanup: None, next: None });
             }
         } else if slot > 0 {
             let row = self.row;
@@ -424,11 +441,16 @@ impl Store {
             let ready = &mut self.ready;
             self.waiting.retain(|w| {
                 if w.0 == instance {
-                    ready.push(*w);
+                    ready.push(w.1);
                 }
                 w.0 != instance
             });
         }
+    }
+
+    /// A custom hook is done: its effects belong to whoever called it, in the place of the call.
+    pub(crate) fn hand_over(&mut self, hook: u64, caller: u64) {
+        self.waiting.iter_mut().filter(|w| w.0 == hook).for_each(|w| w.0 = caller);
     }
 
     /// Runs what the last render asked for: first every cleanup, then every effect.
@@ -454,12 +476,10 @@ impl Store {
 
     /// The app closes: every component goes away, so their cleanups run once more.
     pub(crate) fn end_all(&mut self) {
-        let mut all: Vec<Task> = Vec::new();
-        for i in self.instances.values_mut() {
-            all.extend(i.slots.iter_mut().filter_map(|s| s.downcast_mut::<EffectSlot>()?.cleanup.take()));
-        }
+        let mut all = Vec::new();
+        self.instances.values_mut().for_each(|i| i.leave(&mut all));
         self.timers.clear();
-        all.into_iter().for_each(|c| c(self));
+        in_order(all).into_iter().for_each(|c| c(self));
         self.run_soon();
         self.instances.clear();
         self.timers.clear();
