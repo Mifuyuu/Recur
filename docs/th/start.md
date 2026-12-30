@@ -57,7 +57,7 @@ recur dev my-app
 | `recur check [my-app]` | ตรวจโค้ดอย่างเดียว |
 | `recur run [my-app]` | build แล้วเปิด |
 | `recur build [my-app]` | สร้างโปรแกรมใน `my-app/dist/` |
-| `recur clean [my-app]` | ลบไฟล์ build ใน `.recur/` และ `dist/` |
+| `recur clean [my-app]` | ลบ `.recur/` และโปรแกรมใน `dist/` ส่วนตัวติดตั้งและไฟล์ที่คุณวางไว้เองยังอยู่ |
 | `recur doctor [my-app]` | ตรวจ Rust, ไฟล์ runtime ของ Recur และความพร้อมของแอป |
 | `recur installer [my-app]` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
 | `recur version` | ดูว่าเป็น Recur รุ่นไหน |

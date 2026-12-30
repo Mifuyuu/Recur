@@ -31,6 +31,7 @@
 | `redirected` | The server redirected to a place you did not declare, or too many times |
 | `bad_answer` | The answer could not be read |
 | `bad_address`, `bad_header` | The address or `headers` are not allowed |
+| `open_failed` | The system could not open the link in a browser |
 | `not_image` | Not a JPEG, PNG or WebP image, or the file is damaged |
 | `bad_signature`, `bad_update` | The update file is not from the app's maker, is damaged, or belongs to another app |
 | `no_update` | There is no newer version |

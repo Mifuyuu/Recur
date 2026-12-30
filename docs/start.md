@@ -57,7 +57,7 @@ If you are already inside the app folder, you can leave out `my-app` (it default
 | `recur check [my-app]` | Only checks the code |
 | `recur run [my-app]` | Builds the app and opens it |
 | `recur build [my-app]` | Creates the program in `my-app/dist/` |
-| `recur clean [my-app]` | Removes `.recur/` and `dist/` build files |
+| `recur clean [my-app]` | Removes `.recur/` and the program in `dist/`. Installers and your own files stay |
 | `recur doctor [my-app]` | Checks Rust, Recur runtime files, and the app |
 | `recur installer [my-app]` | Creates a Windows installer in `my-app/dist/` |
 | `recur version` | Shows which version of Recur you have |

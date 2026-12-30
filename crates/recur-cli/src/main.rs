@@ -19,7 +19,7 @@ Commands
   recur check  [folder]     only check the code, without a build
   recur build  [folder]     build a program into dist/ in the app folder
   recur run    [folder]     build, then open it
-  recur clean  [folder]     remove .recur/ and dist/ build files in the app folder
+  recur clean  [folder]     remove .recur/ and the program in dist/, but not installers
   recur doctor [folder]     check Rust, Recur runtime files, and the app
   recur installer [folder]
                             make a Windows installer in dist/
@@ -153,9 +153,10 @@ fn clean(o: &Options) {
     if !o.dir.join("recur.json").exists() {
         fail(format!("Cannot find recur.json in {}", o.dir.display()));
     }
-    let mut targets = vec![o.dir.join(".recur"), o.dir.join("dist")];
+    let name = app_name(&o.dir);
+    let mut targets = vec![o.dir.join(".recur")];
     if std::env::var_os("RECUR_BUILD_DIR").is_some() {
-        let external = work_folder(o, &app_name(&o.dir));
+        let external = work_folder(o, &name);
         // The variable may name a folder of apps, and then this is the source of one.
         if external.join("recur.json").exists() || full_path(&external).is_some_and(|e| full_path(&o.dir).unwrap().starts_with(e)) {
             fail(format!("{} is an app, not a build folder, so nothing was removed. Set RECUR_BUILD_DIR to a folder of its own", external.display()));
@@ -173,8 +174,22 @@ fn clean(o: &Options) {
             removed += 1;
         }
     }
+    // Installers may be signed or sent to people already, and the rest was put there by somebody.
+    let dist = o.dir.join("dist");
+    for path in [dist.join(&name), dist.join(format!("{name}.exe"))] {
+        if path.is_file() {
+            std::fs::remove_file(&path).unwrap_or_else(|e| fail(format!("Cannot remove {}: {e}", path.display())));
+            println!("Removed {}", path.display());
+            removed += 1;
+        }
+    }
+    // Works only when nothing is left in it.
+    let _ = std::fs::remove_dir(&dist);
     if removed == 0 {
         println!("Nothing to clean");
+    }
+    if dist.is_dir() {
+        println!("Kept the other files in {}", dist.display());
     }
 }
 

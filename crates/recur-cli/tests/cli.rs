@@ -86,6 +86,17 @@ fn new_check_clean_and_default_current_folder() {
     assert!(!app.join(".recur").exists());
     assert!(!app.join("dist").exists());
 
+    // What a build cannot make again, or did not make, stays.
+    std::fs::create_dir_all(app.join("dist")).unwrap();
+    for f in ["demo", "demo.exe", "demo-1.0.0-setup.exe", "notes.txt"] {
+        std::fs::write(app.join("dist").join(f), "x").unwrap();
+    }
+    let cleaned = recur().arg("clean").current_dir(&app).output().unwrap();
+    assert!(String::from_utf8_lossy(&cleaned.stdout).contains("Kept the other files"));
+    let mut left: Vec<_> = std::fs::read_dir(app.join("dist")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["demo-1.0.0-setup.exe", "notes.txt"]);
+
     // Safety guard: `recur clean` refuses to delete `dist/` in a non-Recur folder.
     let unrelated = tmp.path().join("not-recur");
     std::fs::create_dir_all(unrelated.join("dist")).unwrap();
