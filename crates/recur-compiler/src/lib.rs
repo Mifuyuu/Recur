@@ -155,7 +155,7 @@ fn config(dir: &Path) -> Result<Config, Failure> {
         }
     }
     if let Some(raw) = raw_packages {
-        c.packages = packages::load_packages(dir, &path, raw, &c.permissions)?;
+        c.packages = packages::load_packages(dir, &path, raw, &c.permissions, &c.entry)?;
     }
     if c.update.is_some() && (c.id.is_empty() || c.version.is_empty()) {
         return Err(Failure::one(&path, "An app that updates itself needs id and version in recur.json", Some("Such as \"id\": \"com.example.notes\", \"version\": \"1.0.0\"".into())));

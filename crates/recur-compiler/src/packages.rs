@@ -26,20 +26,6 @@ pub struct Package {
     pub permissions: Vec<String>,
 }
 
-/// Result of resolving an import specifier against the app's configured packages.
-pub enum PackageTarget {
-    /// Main entry module (with optional auto-loaded default CSS).
-    Entry { pkg: usize, file: PathBuf, css: Option<PathBuf> },
-    /// Subpath TSX/TS module inside a package.
-    Module { pkg: usize, file: PathBuf },
-    /// Subpath CSS file inside a package.
-    Css { file: PathBuf },
-    /// Subpath raster image inside a package.
-    Image { file: PathBuf },
-    /// Subpath SVG file inside a package.
-    Svg { file: PathBuf },
-}
-
 /// Checks whether `name` is a valid package specifier (`name` or `@scope/name`).
 pub fn valid_package_name(name: &str) -> bool {
     if name.is_empty() || name == "recur" || name == "react" {
@@ -74,7 +60,7 @@ fn inside_dir(root: &Path, rel: &str) -> Option<PathBuf> {
 }
 
 /// Parses `"packages": { "name": "./path" | { "path": "./path", "version": "1.0.0" } }` from `recur.json`.
-pub fn load_packages(app_dir: &Path, config_path: &Path, val: &serde_json::Value, app_permissions: &[String]) -> Result<Vec<Package>, Failure> {
+pub fn load_packages(app_dir: &Path, config_path: &Path, val: &serde_json::Value, app_permissions: &[String], app_entry: &Path) -> Result<Vec<Package>, Failure> {
     let Some(map) = val.as_object() else {
         return Err(Failure::one(
             config_path,
@@ -82,7 +68,8 @@ pub fn load_packages(app_dir: &Path, config_path: &Path, val: &serde_json::Value
             Some("Such as \"packages\": { \"ui-kit\": \"./packages/ui-kit\" }".into()),
         ));
     };
-    let mut out = Vec::with_capacity(map.len());
+    let app_entry = full_path(app_entry);
+    let mut out: Vec<Package> = Vec::with_capacity(map.len());
     for (name, spec) in map {
         if !valid_package_name(name) {
             return Err(Failure::one(
@@ -137,6 +124,13 @@ pub fn load_packages(app_dir: &Path, config_path: &Path, val: &serde_json::Value
                 Some("The path starts at the folder that has recur.json, such as \"./packages/ui-kit\"".into()),
             ));
         };
+        // Which package a file is part of, and with it what the file may do, goes by its folder.
+        if app_entry.as_ref().is_some_and(|e| e.starts_with(&pkg_dir)) {
+            return Err(Failure::one(config_path, format!("The folder {rel_path:?} of package {name:?} has the app itself in it"), Some(format!("Give the package a folder of its own, such as \"./packages/{name}\""))));
+        }
+        if let Some(p) = out.iter().find(|p| p.dir == pkg_dir) {
+            return Err(Failure::one(config_path, format!("The packages {:?} and {name:?} are the same folder", p.name), Some("Keep one of the two names in recur.json".into())));
+        }
         let pkg = load_one(name, pkg_dir, want_version.as_deref(), config_path, app_permissions)?;
         out.push(pkg);
     }
@@ -182,7 +176,7 @@ fn load_one(name: &str, dir: PathBuf, want_version: Option<&str>, config_path: &
                             return Err(Failure::one(
                                 &manifest_path,
                                 format!("Unknown permission {p:?} in recur-package.json"),
-                                None,
+                                Some("These are the same as in recur.json, such as \"files:read\", \"network:https://api.example.com\" or \"command:kit.count\". Write each one in full, without *".into()),
                             ));
                         }
                         if !permissions.iter().any(|x| x == p) {
@@ -268,60 +262,28 @@ fn load_one(name: &str, dir: PathBuf, want_version: Option<&str>, config_path: &
     };
 
     let native = inside_dir(&dir, "native/mod.rs").filter(|p| p.is_file());
+    let crates = dir.join("native/Cargo.toml");
+    if crates.is_file() {
+        return Err(Failure::one(&crates, format!("The package {name:?} has native/Cargo.toml, but packages cannot bring Rust crates yet"), Some("Remove the file, and use only the standard library in native/mod.rs".into())));
+    }
 
     Ok(Package { name: name.to_string(), dir, manifest, version, entry, css, native, permissions })
 }
 
-/// Resolves an import specifier like `"ui-kit"`, `"ui-kit/styles.css"`, or `"ui-kit/Badge"` against `packages`.
-pub fn resolve(packages: &[Package], from: &str) -> Option<Result<PackageTarget, String>> {
-    for (idx, pkg) in packages.iter().enumerate() {
-        if from == pkg.name {
-            return Some(Ok(PackageTarget::Entry { pkg: idx, file: pkg.entry.clone(), css: pkg.css.clone() }));
-        }
-        let Some(sub) = from.strip_prefix(&pkg.name).and_then(|s| s.strip_prefix('/')) else {
-            continue;
-        };
-        if sub.is_empty() || sub.starts_with('/') || sub.contains("..") {
-            return Some(Err(format!("Invalid path in package import {from:?}")));
-        }
-        let ending = sub.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-        if sub.ends_with(".css") {
-            let candidates = [sub.to_string(), format!("src/{sub}")];
-            if let Some(file) = candidates.iter().find_map(|c| inside_dir(&pkg.dir, c).filter(|p| p.is_file())) {
-                return Some(Ok(PackageTarget::Css { file }));
-            }
-            return Some(Err(format!("Cannot find {from:?} in package {:?}", pkg.name)));
-        }
-        if matches!(ending.as_str(), "png" | "jpg" | "jpeg") {
-            let candidates = [sub.to_string(), format!("src/{sub}")];
-            if let Some(file) = candidates.iter().find_map(|c| inside_dir(&pkg.dir, c).filter(|p| p.is_file())) {
-                return Some(Ok(PackageTarget::Image { file }));
-            }
-            return Some(Err(format!("Cannot find {from:?} in package {:?}", pkg.name)));
-        }
-        if ending == "svg" {
-            let candidates = [sub.to_string(), format!("src/{sub}")];
-            if let Some(file) = candidates.iter().find_map(|c| inside_dir(&pkg.dir, c).filter(|p| p.is_file())) {
-                return Some(Ok(PackageTarget::Svg { file }));
-            }
-            return Some(Err(format!("Cannot find {from:?} in package {:?}", pkg.name)));
-        }
-        let candidates = [
-            sub.to_string(),
-            format!("{sub}.tsx"),
-            format!("{sub}.ts"),
-            format!("{sub}/index.tsx"),
-            format!("src/{sub}"),
-            format!("src/{sub}.tsx"),
-            format!("src/{sub}.ts"),
-            format!("src/{sub}/index.tsx"),
-        ];
-        if let Some(file) = candidates.iter().find_map(|c| inside_dir(&pkg.dir, c).filter(|p| p.is_file())) {
-            if matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "ts")) {
-                return Some(Ok(PackageTarget::Module { pkg: idx, file }));
-            }
-        }
-        return Some(Err(format!("Cannot find {from:?} in package {:?}", pkg.name)));
+/// The package that a file is part of: the one with the nearest folder around it.
+pub fn owner(packages: &[Package], file: &Path) -> Option<usize> {
+    (0..packages.len()).filter(|&i| file.starts_with(&packages[i].dir)).max_by_key(|&i| packages[i].dir.components().count())
+}
+
+/// The file that `"ui-kit"`, `"ui-kit/styles.css"` or `"ui-kit/Badge"` stands for, and the CSS that comes with it.
+/// `None` if no package has this name.
+pub fn resolve(packages: &[Package], from: &str) -> Option<Result<(PathBuf, Option<PathBuf>), String>> {
+    let (pkg, sub) = packages.iter().find_map(|p| Some((p, from.strip_prefix(&p.name)?)).filter(|(_, sub)| sub.is_empty() || sub.starts_with('/')))?;
+    if sub.is_empty() {
+        return Some(Ok((pkg.entry.clone(), pkg.css.clone())));
     }
-    None
+    let sub = &sub[1..];
+    let mut tries = ["", "src/"].iter().flat_map(|f| ["", ".tsx", ".ts", "/index.tsx"].map(|end| format!("{f}{sub}{end}")));
+    let file = tries.find_map(|t| inside_dir(&pkg.dir, &t).filter(|p| !sub.is_empty() && p.is_file()));
+    Some(file.map(|f| (f, None)).ok_or(format!("Looked in the folder of the package {:?} and in its src folder. The ending can be left out for .tsx and .ts", pkg.name)))
 }
