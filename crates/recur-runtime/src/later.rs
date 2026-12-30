@@ -11,10 +11,12 @@ pub struct Trouble {
     pub message: Str,
     /// The number a server answered with, or 0.
     pub status: f64,
+    /// Text body returned with an HTTP error status, or empty.
+    pub body: Str,
 }
 impl From<crate::native::Failure> for Trouble {
     fn from(e: crate::native::Failure) -> Trouble {
-        Trouble { code: Str::Static(e.code), message: e.message.into(), status: e.status as f64 }
+        Trouble { code: Str::Static(e.code), message: e.message.into(), status: e.status as f64, body: e.body.into() }
     }
 }
 
@@ -236,7 +238,7 @@ mod tests {
         }, Rc::new(move |_, e| b.borrow_mut().push(e.message.to_string())))
     }
     fn trouble(m: &'static str) -> Trouble {
-        Trouble { code: "x".into(), message: m.into(), status: 0.0 }
+        Trouble { code: "x".into(), message: m.into(), status: 0.0, body: Str::EMPTY }
     }
 
     #[test]

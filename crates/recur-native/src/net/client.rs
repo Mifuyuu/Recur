@@ -67,6 +67,18 @@ impl Client {
         let status = r.status().as_u16();
         let to = r.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from);
         let packed = r.headers().get("content-encoding").map(|v| v.to_str().unwrap_or("?").to_string());
+        let mut headers = Vec::new();
+        let mut header_bytes = 0usize;
+        for (name, val) in r.headers().iter() {
+            if let Ok(v) = val.to_str() {
+                let n = name.as_str().to_ascii_lowercase();
+                header_bytes += n.len() + v.len();
+                if header_bytes > super::HEADERS {
+                    break;
+                }
+                headers.push(super::Header { name: n, value: v.to_string() });
+            }
+        }
         let mut body = Vec::new();
         if (200..300).contains(&status) {
             let size = r.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<usize>().ok()).unwrap_or(0);
@@ -89,7 +101,7 @@ impl Client {
                     }
                     (sink.borrow_mut())(&b[..k])?;
                 }
-                return Ok(Got { status, to, body, packed: None });
+                return Ok(Got { status, to, headers, body, packed: None });
             }
             body.reserve_exact(size);
             // One byte more than allowed tells that there is more.
@@ -98,8 +110,12 @@ impl Client {
             if body.len() > s.limit {
                 return Err(failed("too_large", "answer"));
             }
+        } else if status >= 400 && s.sink.is_none() {
+            let cap = s.limit.min(super::ERROR_BODY_LIMIT) as u64;
+            let mut from = r.into_body().into_reader().take(cap);
+            let _ = from.read_to_end(&mut body);
         }
-        Ok(Got { status, to, body, packed })
+        Ok(Got { status, to, headers, body, packed })
     }
 }
 

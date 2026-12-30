@@ -305,6 +305,7 @@ impl<'a> Compiler<'a> {
                             "CommandError" | "Error" => Ok(self.error_type()),
                             "FileInfo" => Ok(self.info_type()),
                             "Reply" => Ok(self.reply_type()),
+                            "Header" => Ok(self.header_type()),
                             n => match self.type_of_ours(n) {
                                 Some(t) => Ok(t),
                                 None => self.fail(span, format!("Cannot find the type `{name}`")),

@@ -300,6 +300,23 @@ impl Client {
         }
         let to = if (300..400).contains(&status) { o.header(l, 33) } else { None };
         let packed = o.header(l, 29);
+        let mut resp_headers = Vec::new();
+        if let Some(raw) = o.header(l, 22) {
+            let mut total = 0usize;
+            for line in raw.split("\r\n").skip(1) {
+                if let Some((n, v)) = line.split_once(':') {
+                    let n = n.trim().to_ascii_lowercase();
+                    let v = v.trim().to_string();
+                    total += n.len() + v.len();
+                    if total > super::HEADERS {
+                        break;
+                    }
+                    if !n.is_empty() {
+                        resp_headers.push(super::Header { name: n, value: v });
+                    }
+                }
+            }
+        }
         let mut out = Vec::new();
         if (200..300).contains(&status) {
             let size = o.header(l, 5).and_then(|v| v.trim().parse::<u64>().ok());
@@ -337,7 +354,25 @@ impl Client {
             if size.is_some_and(|n| (n_all as u64) < n) {
                 return Err(failed("no_connection", "cut off"));
             }
+        } else if status >= 400 && s.sink.is_none() {
+            let cap = s.limit.min(super::ERROR_BODY_LIMIT);
+            loop {
+                let left = cap.saturating_sub(out.len());
+                if left == 0 {
+                    break;
+                }
+                let (p, n) = {
+                    let mut b = o.talk.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    (b.as_mut_ptr(), (b.len().min(left)) as u32)
+                };
+                let Ok(Said::Read(got)) = o.wait(unsafe { (l.read)(o.request.1, p as *mut c_void, n, null_mut()) }) else { break };
+                if got == 0 {
+                    break;
+                }
+                let b = o.talk.buffer.lock().unwrap_or_else(|e| e.into_inner());
+                out.extend_from_slice(&b[..got as usize]);
+            }
         }
-        Ok(Got { status: status as u16, to, body: out, packed: packed.filter(|_| s.sink.is_none()) })
+        Ok(Got { status: status as u16, to, headers: resp_headers, body: out, packed: packed.filter(|_| s.sink.is_none()) })
     }
 }

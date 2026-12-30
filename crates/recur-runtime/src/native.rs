@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub use recur_native::json::{Reader, Writer};
 #[cfg(feature = "network")]
-pub use recur_native::net::Reply;
+pub use recur_native::net::{Header, Reply};
 pub use recur_native::{Bad, Failure, Info as FileInfo, Job, Json, Plain};
 
 /// # Safety
@@ -255,6 +255,24 @@ impl Store {
         let id = self.natives().engine.file(FileOp::List);
         let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::Names(n) = a { d(st, Rc::new(n.into_iter().map(Str::from).collect())) }) as Done<Answer>);
         self.expect("listFiles", id, done, fail)
+    }
+
+    /// `readClipboard({ onDone, onError })`
+    pub fn read_clipboard(&mut self, done: Option<Done<Str>>, fail: Option<Fail>) -> JobRef {
+        self.clipboard_ops.push_back(crate::store::ClipboardOp::Read { done, fail });
+        JobRef::NONE
+    }
+
+    /// `writeClipboard(text, { onDone, onError })`
+    pub fn write_clipboard(&mut self, text: Str, done: Option<Done<()>>, fail: Option<Fail>) -> JobRef {
+        self.clipboard_ops.push_back(crate::store::ClipboardOp::Write { text, done, fail });
+        JobRef::NONE
+    }
+
+    /// `openUrl(url, { onDone, onError })`
+    pub fn open_url(&mut self, url: Str, done: Option<Done<()>>, fail: Option<Fail>) -> JobRef {
+        let id = self.natives().engine.open_url(url.to_string());
+        self.expect("openUrl", id, simple(done), fail)
     }
 
     /// `N*` are the plain types of the native side, `U*` those of the window. The conversions run

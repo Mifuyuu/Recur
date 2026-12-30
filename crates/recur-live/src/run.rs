@@ -40,7 +40,7 @@ pub enum Say {
 /// What the app asks of the world outside its window.
 #[derive(Clone, Copy)]
 pub enum Do {
-    Set, Update, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, StartTask,
+    Set, Update, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, ReadClipboard, WriteClipboard, OpenUrl, StartTask,
     Resolve, Reject, Then, WaitFor, Open, All, Turn, Wish, Theme, AskWindow, WindowIs,
 }
 
@@ -644,7 +644,7 @@ impl Live {
             Do::Then => {
                 let (l, good, bad) = (later(next())?, function(next())?, function(next())?);
                 l.then(st, Box::new(move |st, v| { good.top(vec![v], &mut At::St(st)); }), Rc::new(move |st, e| {
-                    bad.top(vec![made(&["code", "message", "status"], vec![V::Str(e.code), V::Str(e.message), V::Num(e.status)])], &mut At::St(st));
+                    bad.top(vec![made(&["code", "message", "status", "body"], vec![V::Str(e.code), V::Str(e.message), V::Num(e.status), V::Str(e.body)])], &mut At::St(st));
                 }));
                 return Ok(V::Nothing);
             }
@@ -793,6 +793,19 @@ impl Live {
                 let done = done.map(|f| Box::new(move |st: &mut Store, t: Str, r: native::Reply| { f.top(vec![V::Str(t), reply(r)], &mut At::St(st)); }) as Box<dyn FnOnce(&mut Store, Str, native::Reply)>);
                 st.fetch_text(n, s, done, fail(bad))
             }
+            Do::ReadClipboard => {
+                let (done, bad) = (call(next())?, call(next())?);
+                let done = done.map(|f| Box::new(move |st: &mut Store, t: Str| { f.top(vec![V::Str(t)], &mut At::St(st)); }) as native::Done<Str>);
+                st.read_clipboard(done, fail(bad))
+            }
+            Do::WriteClipboard => {
+                let (t, done, bad) = (text(next())?, call(next())?, call(next())?);
+                st.write_clipboard(t, ended(done), fail(bad))
+            }
+            Do::OpenUrl => {
+                let (u, done, bad) = (text(next())?, call(next())?, call(next())?);
+                st.open_url(u, ended(done), fail(bad))
+            }
             Do::StartTask => {
                 if let Some(f) = fail(call(next())?) {
                     st.later(Box::new(move |st| f(st, Failure::new("not_in_dev", "recur dev cannot call the app's Rust commands yet. Try this command with recur run"))));
@@ -860,15 +873,16 @@ fn info(i: native::FileInfo) -> V {
     made(&["recovered", "read_only"], vec![V::Bool(i.recovered), V::Bool(i.read_only)])
 }
 fn reply(r: native::Reply) -> V {
-    made(&["status", "address"], vec![V::Num(r.status as f64), V::Str(r.address.into())])
+    let headers: Vec<V> = r.headers.into_iter().map(|h| made(&["name", "value"], vec![V::Str(h.name.into()), V::Str(h.value.into())])).collect();
+    made(&["status", "address", "headers"], vec![V::Num(r.status as f64), V::Str(r.address.into()), V::List(Rc::new(headers))])
 }
 fn failure(e: Failure) -> V {
-    made(&["code", "message", "status"], vec![V::Str(Str::Static(e.code)), V::Str(e.message.into()), V::Num(e.status as f64)])
+    made(&["code", "message", "status", "body"], vec![V::Str(Str::Static(e.code)), V::Str(e.message.into()), V::Num(e.status as f64), V::Str(e.body.into())])
 }
 fn trouble_of(v: V) -> Result<Trouble, Out> {
     let V::Object(o) = &v else { return wrong("a mistake", &v) };
-    let [code, message, status] = &o.values[..] else { return wrong("a mistake", &v) };
-    Ok(Trouble { code: text(code.clone())?, message: text(message.clone())?, status: num(status.clone())? })
+    let [code, message, status, body] = &o.values[..] else { return wrong("a mistake", &v) };
+    Ok(Trouble { code: text(code.clone())?, message: text(message.clone())?, status: num(status.clone())?, body: text(body.clone())? })
 }
 fn settings(v: V) -> Result<native::Fetch, Out> {
     let V::Object(o) = &v else { return wrong("settings", &v) };

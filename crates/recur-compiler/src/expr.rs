@@ -787,6 +787,14 @@ impl<'a> Compiler<'a> {
                 }
                 Ok((format!("{{ let j = {o}; {st}.cancel(j) }}"), Ty::Void))
             }
+            (Ty::Object(i), "header") if self.objects[*i].name.as_deref() == Some("Reply") => {
+                count(self, 1)?;
+                let k = self.expr_as(args[0], &Ty::Str)?;
+                Ok((
+                    format!("{{ let r = {o}; let k = Str::from(({k}).to_lowercase()); let mut out = Option::<Str>::None; for (_i, h) in r.f_headers.iter().enumerate() {{ if h.f_name == k {{ out = Some(h.f_value.clone()); break; }} }} out }}"),
+                    Ty::Opt(std::rc::Rc::new(Ty::Str), crate::types::Nil::Undefined),
+                ))
+            }
             (Ty::Array(item), _) => {
                 let item = (**item).clone();
                 let rt = self.rust(&item);
@@ -1203,6 +1211,9 @@ impl<'a> Compiler<'a> {
                 let ours = self.objects[i].name.as_deref() == Some("CommandError");
                 if ours && !fields.iter().any(|f| f.0 == "status") {
                     fields.push(("status".into(), "0f64".into(), Ty::Num, o.span));
+                }
+                if ours && !fields.iter().any(|f| f.0 == "body") {
+                    fields.push(("body".into(), "Str::EMPTY".into(), Ty::Str, o.span));
                 }
                 for (n, t) in self.objects[i].fields.clone() {
                     if let (Ty::Opt(inside, _), true, false) = (&t, self.objects[i].optional.contains(&n), fields.iter().any(|f| f.0 == n)) {

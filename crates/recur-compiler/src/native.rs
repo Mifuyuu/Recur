@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Everything besides hooks and types that can be imported from "recur".
-pub const FUNCTIONS: [&str; 25] = ["minimizeWindow", "maximizeWindow", "closeWindow", "setTheme", "openImage", "keepImage", "checkUpdate", "installUpdate", "appVersion", "fetchJson", "fetchText", "loadData", "saveData", "readText", "writeText", "deleteFile", "listFiles", "command", "startTask", "noTask", "showMenu", "openFile", "saveFile", "saveFileAs", "noFile"];
+pub const FUNCTIONS: [&str; 28] = ["minimizeWindow", "maximizeWindow", "closeWindow", "setTheme", "openImage", "keepImage", "checkUpdate", "installUpdate", "appVersion", "fetchJson", "fetchText", "loadData", "saveData", "readText", "writeText", "deleteFile", "listFiles", "command", "startTask", "noTask", "showMenu", "openFile", "saveFile", "saveFileAs", "noFile", "readClipboard", "writeClipboard", "openUrl"];
 
 struct Command {
     name: String,
@@ -70,7 +70,10 @@ fn command_name(n: &str) -> bool {
     n.len() <= 64 && n.split('.').all(|p| p.starts_with(|c: char| c.is_ascii_lowercase()) && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
 }
 pub fn known_permission(p: &str) -> bool {
-    matches!(p, "files:read" | "files:write" | "dialog:open" | "dialog:save") || p.strip_prefix("command:").is_some_and(command_name) || p.strip_prefix("network:").is_some_and(recur_native::net::address::can_declare)
+    matches!(p, "files:read" | "files:write" | "dialog:open" | "dialog:save" | "clipboard:read" | "clipboard:write")
+        || p.strip_prefix("command:").is_some_and(command_name)
+        || p.strip_prefix("network:").is_some_and(recur_native::net::address::can_declare)
+        || p.strip_prefix("open:").is_some_and(recur_native::open::can_declare)
 }
 /// `words.count` is `words_count` in Rust, and its types start with `WordsCount`.
 fn rust_name(n: &str) -> String {
@@ -94,14 +97,19 @@ fn field(n: &str) -> String {
 
 impl<'a> Compiler<'a> {
     pub fn error_type(&mut self) -> Ty {
-        self.object_type(Some("CommandError".into()), vec![("code".into(), Ty::Str), ("message".into(), Ty::Str), ("status".into(), Ty::Num)], Vec::new())
+        self.object_type(Some("CommandError".into()), vec![("code".into(), Ty::Str), ("message".into(), Ty::Str), ("status".into(), Ty::Num), ("body".into(), Ty::Str)], Vec::new())
     }
     pub fn info_type(&mut self) -> Ty {
         self.object_type(Some("FileInfo".into()), vec![("recovered".into(), Ty::Bool), ("readOnly".into(), Ty::Bool)], Vec::new())
     }
 
+    pub fn header_type(&mut self) -> Ty {
+        self.object_type(Some("Header".into()), vec![("name".into(), Ty::Str), ("value".into(), Ty::Str)], Vec::new())
+    }
+
     pub fn reply_type(&mut self) -> Ty {
-        self.object_type(Some("Reply".into()), vec![("status".into(), Ty::Num), ("url".into(), Ty::Str)], Vec::new())
+        let h = self.header_type();
+        self.object_type(Some("Reply".into()), vec![("status".into(), Ty::Num), ("url".into(), Ty::Str), ("headers".into(), Ty::array(h))], Vec::new())
     }
 
     /// What `await openFile()` brings.
@@ -209,7 +217,7 @@ impl<'a> Compiler<'a> {
                 }
                 [t, ..] => ("a0".to_string(), t.clone()),
             };
-            for (k, value, how) in [("onDone", value, "resolve"), ("onError", "Trouble { code: a0.f_code, message: a0.f_message, status: a0.f_status }".into(), "reject")] {
+            for (k, value, how) in [("onDone", value, "resolve"), ("onError", "Trouble { code: a0.f_code, message: a0.f_message, status: a0.f_status, body: a0.f_body }".into(), "reject")] {
                 let Some(i) = known.iter().position(|x| x.0 == k) else { continue };
                 let rt = self.rust(&Ty::func(known[i].1.clone(), Ty::Void));
                 let args: String = known[i].1.iter().enumerate().map(|(i, t)| format!(", a{i}: {}", self.rust(t))).collect();
@@ -452,9 +460,13 @@ impl<'a> Compiler<'a> {
 
     /// Checks an address as far as it is known now. The running app checks all of it, every time.
     fn place(&mut self, name: &str, e: &'a Expression<'a>, head: Span) -> R<()> {
+        self.place_for("network:", name, e, head)
+    }
+
+    fn place_for(&mut self, prefix: &str, name: &str, e: &'a Expression<'a>, head: Span) -> R<()> {
         use recur_native::net::address::{can_declare, Address};
         let (start, all) = self.known_start(e, self.module, 0);
-        let like = "such as \"https://api.example.com/v1/cities\"";
+        let like = if prefix == "open:" { "such as \"https://example.com/docs\"" } else { "such as \"https://api.example.com/v1/cities\"" };
         let server = start.split_once("://").map(|(_, r)| r);
         let known = all || server.is_some_and(|r| r.contains(['/', '?', '#']));
         if known {
@@ -463,16 +475,17 @@ impl<'a> Compiler<'a> {
             if !can_declare(&o) {
                 return self.fail_hint(e.span(), format!("http:// cannot be used with {}, because others could read and change the data on its way", a.host), "Use https://. http:// works only with localhost and 127.0.0.1");
             }
-            self.need(&format!("network:{o}"), name, head);
+            self.need(&format!("{prefix}{o}"), name, head);
             return Ok(());
         }
         if server.is_some_and(|r| !r.is_empty()) {
             return self.fail_hint(e.span(), "The server name must be complete and followed by / before any value that can change", "Such as `https://api.example.com/${path}`. Without the /, the value after it could change which server is used");
         }
         // Nothing is known, so any declared place may be meant.
-        let places: Vec<String> = self.native.permissions.iter().filter(|p| p.starts_with("network:")).cloned().collect();
+        let places: Vec<String> = self.native.permissions.iter().filter(|p| p.starts_with(prefix)).cloned().collect();
         if places.is_empty() {
-            self.report(head, format!("{name} needs the permission network: followed by the address of the server"), Some("Add \"permissions\": [\"network:https://api.example.com\"] to recur.json".into()));
+            let sample = if prefix == "open:" { "open:https://example.com" } else { "network:https://api.example.com" };
+            self.report(head, format!("{name} needs the permission {prefix} followed by the address of the server"), Some(format!("Add \"permissions\": [\"{sample}\"] to recur.json")));
         }
         self.native.used.extend(places);
         Ok(())
@@ -497,7 +510,7 @@ impl<'a> Compiler<'a> {
             ("fetchJson", _) => return self.fail_hint(head, "fetchJson needs the type of the data it will get", "Such as fetchJson<City[]>(\"https://...\", ...). Only the fields you use are needed"),
             _ => Ty::Str,
         };
-        let (error, reply) = (self.error_type(), self.reply_type());
+        let (error, header, reply) = (self.error_type(), self.header_type(), self.reply_type());
         let done = vec![data.clone(), reply.clone()];
         let (f, settings) = self.options(name, head, args.get(1), &[("onDone", done.clone()), ("onError", vec![error, Ty::Num])], &["method", "headers", "json", "text", "timeout"])?;
         let (mut method, mut headers, mut body, mut time) = (None, String::new(), None, "None".to_string());
@@ -541,7 +554,7 @@ impl<'a> Compiler<'a> {
         }
         let method = method.flatten().unwrap_or("GET");
         let body = body.map_or("None".into(), |b| format!("Some({b})"));
-        let (dt, rt) = (self.rust(&data), self.rust(&reply));
+        let (dt, ht, rt) = (self.rust(&data), self.rust(&header), self.rust(&reply));
         let call = if name == "fetchJson" { format!("fetch_json::<{dt}>") } else { "fetch_text".into() };
         let done_t = self.rust(&Ty::func(done, Ty::Void));
         let error = self.error_type();
@@ -551,9 +564,68 @@ impl<'a> Compiler<'a> {
         Ok((
             format!(
                 "{{ let n = {address}; let s = native::Fetch {{ method: {method:?}, headers: vec![{headers}], body: {body}, timeout: {time} }}; let done = {}; let fail = {}; \
-                 {st}.{call}(n, s, done.map(|f| Box::new(move |st: &mut Store, v: {dt}, r: native::Reply| f(st, v, {rt} {{ f_status: r.status as f64, f_url: r.address.into() }})) as Box<dyn FnOnce(&mut Store, {dt}, native::Reply)>), \
-                 fail.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {et} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64 }}, e.status as f64)) as native::Fail)) }}",
+                 {st}.{call}(n, s, done.map(|f| Box::new(move |st: &mut Store, v: {dt}, r: native::Reply| f(st, v, {rt} {{ f_status: r.status as f64, f_url: r.address.into(), f_headers: Rc::new(r.headers.into_iter().map(|h| {ht} {{ f_name: h.name.into(), f_value: h.value.into() }}).collect()) }})) as Box<dyn FnOnce(&mut Store, {dt}, native::Reply)>), \
+                 fail.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {et} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64, f_body: e.body.into() }}, e.status as f64)) as native::Fail)) }}",
                 typed(&f[0], &done_t), typed(&f[1], &fail_t)
+            ),
+            Ty::Task,
+        ))
+    }
+
+    /// `readClipboard({ onDone, onError })` and `writeClipboard(text, { onDone, onError })`
+    fn clipboard(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let head = Span::new(c.span.start, c.callee.span().end);
+        let read = name == "readClipboard";
+        self.need(if read { "clipboard:read" } else { "clipboard:write" }, name, head);
+        let (need, usage) = if read {
+            (0, "readClipboard({ onDone: (text) => ..., onError: (e) => ... })")
+        } else {
+            (1, "writeClipboard(text, { onDone: () => ..., onError: (e) => ... })")
+        };
+        if args.len() < need || args.len() > need + 1 {
+            return self.fail_hint(c.span, format!("{name} expects {need} to {} values, but got {}", need + 1, args.len()), format!("Write {usage}"));
+        }
+        let text = if read { String::new() } else { self.expr_as(args[0], &Ty::Str)? };
+        let error = self.error_type();
+        let done = if read { vec![Ty::Str] } else { Vec::new() };
+        let f = self.callbacks(name, head, args.get(need), &[("onDone", done.clone()), ("onError", vec![error])])?;
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        let done_t = self.rust(&Ty::func(done, Ty::Void));
+        if read {
+            Ok((
+                format!(
+                    "{{ let done = {}; let fail = {}; {st}.read_clipboard(done.map(|f| Box::new(move |st: &mut Store, v: Str| f(st, v)) as native::Done<Str>), {fail}) }}",
+                    typed(&f[0], &done_t), typed_fail(self, &f[1])
+                ),
+                Ty::Task,
+            ))
+        } else {
+            Ok((
+                format!(
+                    "{{ let t = {text}; let done = {}; let fail = {}; {st}.write_clipboard(t, done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>), {fail}) }}",
+                    typed(&f[0], &done_t), typed_fail(self, &f[1])
+                ),
+                Ty::Task,
+            ))
+        }
+    }
+
+    /// `openUrl(url, { onDone, onError })`
+    fn open_url(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let head = Span::new(c.span.start, c.callee.span().end);
+        if args.is_empty() || args.len() > 2 {
+            return self.fail_hint(c.span, format!("openUrl expects 1 to 2 values, but got {}", args.len()), "Write openUrl(\"https://example.com\", { onDone: () => ..., onError: (e) => ... })");
+        }
+        self.place_for("open:", "openUrl", args[0], head)?;
+        let url = self.expr_as(args[0], &Ty::Str)?;
+        let error = self.error_type();
+        let f = self.callbacks("openUrl", head, args.get(1), &[("onDone", Vec::new()), ("onError", vec![error])])?;
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        let done_t = self.rust(&Ty::func(Vec::new(), Ty::Void));
+        Ok((
+            format!(
+                "{{ let u = {url}; let done = {}; let fail = {}; {st}.open_url(u, done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>), {fail}) }}",
+                typed(&f[0], &done_t), typed_fail(self, &f[1])
             ),
             Ty::Task,
         ))
@@ -563,7 +635,7 @@ impl<'a> Compiler<'a> {
     fn fail_code(&mut self, f: &str) -> String {
         let t = self.error_type();
         let t = self.rust(&t);
-        format!("{f}.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {t} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64 }})) as native::Fail)")
+        format!("{f}.map(|f| Box::new(move |st: &mut Store, e: native::Failure| f(st, {t} {{ f_code: Str::Static(e.code), f_message: e.message.into(), f_status: e.status as f64, f_body: e.body.into() }})) as native::Fail)")
     }
 
     pub fn native_call(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>], keep: bool) -> R<(String, Ty)> {
@@ -613,6 +685,12 @@ impl<'a> Compiler<'a> {
         }
         if matches!(name, "fetchJson" | "fetchText") {
             return self.fetch(name, c, args);
+        }
+        if matches!(name, "readClipboard" | "writeClipboard") {
+            return self.clipboard(name, c, args);
+        }
+        if name == "openUrl" {
+            return self.open_url(c, args);
         }
         if matches!(name, "openImage" | "keepImage") {
             return self.image(name, c, args);

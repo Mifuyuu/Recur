@@ -133,8 +133,11 @@ fn config(dir: &Path) -> Result<Config, Failure> {
                     if let Some(o) = p.strip_prefix("network:").filter(|o| !recur_native::net::address::can_declare(o)) {
                         return Err(Failure::one(&path, format!("The address {o:?} in recur.json cannot be used"), Some("Write only the server, all in lowercase, with no / at the end and no *, such as \"network:https://api.example.com\". http:// works only with localhost and 127.0.0.1".into())));
                     }
+                    if let Some(o) = p.strip_prefix("open:").filter(|o| !recur_native::open::can_declare(o)) {
+                        return Err(Failure::one(&path, format!("The address {o:?} in recur.json cannot be used"), Some("Write only the server, all in lowercase, with no / at the end and no *, such as \"open:https://example.com\". http:// works only with localhost and 127.0.0.1".into())));
+                    }
                     if !native::known_permission(p) {
-                        return Err(Failure::one(&path, format!("Unknown permission {p:?} in recur.json"), Some("Available: \"files:read\", \"files:write\", \"dialog:open\", \"dialog:save\", \"network:https://server-name\" and \"command:command-name\". Write each one in full, without *".into())));
+                        return Err(Failure::one(&path, format!("Unknown permission {p:?} in recur.json"), Some("Available: \"files:read\", \"files:write\", \"dialog:open\", \"dialog:save\", \"clipboard:read\", \"clipboard:write\", \"open:https://server-name\", \"network:https://server-name\" and \"command:command-name\". Write each one in full, without *".into())));
                     }
                     if !c.permissions.iter().any(|x| x == p) {
                         c.permissions.push(p.into());

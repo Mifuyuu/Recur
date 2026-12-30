@@ -32,7 +32,7 @@ task.cancel();   // stops waiting at once, and onError gets the code "cancelled"
 | `fetchJson<Type>(address, { })` | The data in that type, and a `Reply` |
 | `fetchText(address, { })` | The text, and a `Reply` |
 
-A `Reply` has `status` and `url` (the address that really answered, after any redirects).
+A `Reply` has `status`, `url` (the address that really answered, after any redirects), `headers` (a list of `{ name, value }` with lowercase names), and `header(name)` (case-insensitive lookup returning `string | undefined`). When a server returns an HTTP error (`4xx`/`5xx`), `CommandError.body` holds the UTF-8 error text (up to 64 KB, never written to logs).
 
 | Option | What it is |
 |---|---|
