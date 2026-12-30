@@ -200,6 +200,11 @@ pub struct Compiler<'a> {
     pub(crate) reordered: Vec<(usize, usize, Span)>,
     /// The types that `Object.keys` or `Object.values` is used on.
     pub(crate) listed: Vec<usize>,
+    /// Places that may put `undefined` into an optional field: the type, the field, the file and the place.
+    pub(crate) blank: Vec<(usize, String, usize, Span)>,
+    /// Types made into other types, and optional fields that must tell whether they were left out.
+    pub(crate) turned: Vec<(usize, usize)>,
+    pub(crate) patches: Vec<(usize, String)>,
     pub(crate) frame: Frame,
     out: String,
     pub(crate) counter: u32,
@@ -237,7 +242,7 @@ impl Frame {
 impl<'a> Compiler<'a> {
     pub fn new(arena: &'a Allocator) -> Self {
         Compiler {
-            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
+            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), blank: Vec::new(), turned: Vec::new(), patches: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
             css_files: Vec::new(), own_css: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
@@ -312,6 +317,7 @@ impl<'a> Compiler<'a> {
             let _ = self.named_type(t, Span::new(0, 0));
         }
         self.check_order();
+        self.check_patches();
         self.module = m;
         let span = self.globals[root].span;
         match root_sig? {
@@ -833,6 +839,35 @@ impl<'a> Compiler<'a> {
         self.module = back;
         self.types[i].done = Some(r.clone());
         r
+    }
+
+    /// Returns `(module, aliased_type)` if `types[i]` is a `type Name = ...` alias.
+    pub(crate) fn alias_type(&self, i: usize) -> Option<(usize, &'a TSType<'a>)> {
+        match self.types[i].item {
+            TypeItem::Alias(t) => Some((self.types[i].module, t)),
+            _ => None,
+        }
+    }
+
+    /// Returns all string member values if `types[i]` is a string enum.
+    pub(crate) fn string_enum_keys(&mut self, i: usize) -> R<Option<Vec<String>>> {
+        let TypeItem::Enum(e) = self.types[i].item else { return Ok(None) };
+        let back = std::mem::replace(&mut self.module, self.types[i].module);
+        let info = self.enum_info(e);
+        self.module = back;
+        let info = info?;
+        if info.ty != Ty::Str {
+            return Ok(None);
+        }
+        let mut keys = Vec::new();
+        for (_, v) in info.members {
+            if let EnumVal::Str(s) = v {
+                if !keys.contains(&s) {
+                    keys.push(s);
+                }
+            }
+        }
+        Ok(Some(keys))
     }
 
     fn enum_info(&mut self, e: &'a TSEnumDeclaration<'a>) -> R<EnumInfo> {

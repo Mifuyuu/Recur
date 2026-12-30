@@ -411,10 +411,11 @@ impl<'a> Compiler<'a> {
                 let (list, at) = (c.hidden("list", Ty::Str), c.hidden("at", Ty::Str));
                 let round = c.rounds(k.as_deref(), &mut |c, again| {
                     let (l, a) = (c.seen(&list), c.seen(&at));
-                    let names = c.each_names(&e, "x", "i")?;
+                    let names = c.each_names(&e, "x", if e.walk.is_some() { "k" } else { "i" })?;
                     let inside = c.steps(body_of(&f.body), Some(again))?;
                     if let Some(read) = e.walk {
-                        return Ok(format!("    let i = {l}.after({a}.get());\n    {a}.put(i);\n    if i >= 0f64 {{ let x = {l}.{read}(i);\n{names}    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}    }} else {{\n{}    }}\n", c.go_on(k.as_deref())));
+                        let key_bind = if e.index.is_some() { format!("let k = {l}.key_at(i); ") } else { String::new() };
+                        return Ok(format!("    let i = {l}.after({a}.get());\n    {a}.put(i);\n    if i >= 0f64 {{ {key_bind}let x = {l}.{read}(i);\n{names}    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}    }} else {{\n{}    }}\n", c.go_on(k.as_deref())));
                     }
                     Ok(format!("    let i = {a}.get();\n    match item_at(&{l}, i) {{ Some(x) => {{ {a}.put((i + 1f64));\n{names}    let {again}: Task = Rc::new(move |st: &mut Store| turn.go(st));\n{inside}    }} None => {{\n{}    }} }}\n", c.go_on(k.as_deref())))
                 })?;

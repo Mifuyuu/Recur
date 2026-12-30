@@ -1,7 +1,7 @@
 //! Expressions. Each becomes a Rust expression that owns its value.
 use crate::diag::closest;
 use crate::flow::{is_null, walk};
-use crate::types::{ident, key_name, Ev, Nil, Ty};
+use crate::types::{ident, key_name, plain_word, Ev, Nil, Ty};
 use crate::ui::{Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -301,7 +301,14 @@ impl<'a> Compiler<'a> {
         let p = match &a.left {
             AssignmentTarget::AssignmentTargetIdentifier(i) => self.name_target(i, a.span)?,
             AssignmentTarget::StaticMemberExpression(m) => self.ref_target(m, a.span)?,
-            AssignmentTarget::ComputedMemberExpression(m) => return self.fail_hint(m.span, "A list cannot be changed directly", "Make a new list, such as items.map((x, i) => (i === n ? value : x))"),
+            AssignmentTarget::ComputedMemberExpression(m) => {
+                let (what, hint) = match self.expr(&m.object, None)?.1 {
+                    Ty::Dict(_) => ("A Record", "Make a new one, such as { ...counts, [key]: value }"),
+                    Ty::Object(_) => ("An object", "Make a new one, such as { ...item, done: true }"),
+                    _ => ("A list", "Make a new list, such as items.map((x, i) => (i === n ? value : x))"),
+                };
+                return self.fail_hint(m.span, format!("{what} cannot be changed directly"), hint);
+            }
             _ => return self.no_change(a.span),
         };
         if a.operator == A::Assign {
@@ -335,11 +342,31 @@ impl<'a> Compiler<'a> {
                 let n = self.expr_as(&m.expression, &Ty::Num)?;
                 Ok(self.maybe_item(format!("{{ let a = {o}; let i = {n}; item_at(&a, i) }}"), i))
             }
+            Ty::Dict(v) => {
+                let k = self.expr_as(&m.expression, &Ty::Str)?;
+                Ok(self.maybe_item(format!("{{ let d = {o}; let k = {k}; d.get(&k) }}"), v))
+            }
+            Ty::Object(id) => {
+                let (k, known) = self.computed_key(&m.expression)?;
+                if let Some(name) = known {
+                    return self.field(&o, &t, &name, m.expression.span());
+                }
+                // Any text can be the key, also one from a file, so it may not be there, as with a list.
+                let all = self.field_type(*id, "[ ]", m.span)?.opt(Nil::Undefined);
+                let Ty::Opt(inner, _) = &all else { unreachable!() };
+                let mut chain = String::new();
+                for (n, ft) in &self.objects[*id].fields {
+                    let read = format!("o.f_{}.clone()", ident(n));
+                    let v = if matches!(ft, Ty::Opt(..)) { read } else { format!("Some({read})") };
+                    chain += &format!("if k == {} {{ {v} }} else ", literal(n));
+                }
+                Ok((format!("{{ let o = {o}; let k = {k}; {chain}{{ {} }} }}", self.nothing(inner)), all))
+            }
             Ty::Opt(..) => self.perhaps_nothing(m.object.span(), &t),
             Ty::Str => self.fail_hint(m.span, "Getting a character with [ ] is not supported yet", "Use text.charAt(i) or text.slice(i, i + 1)"),
             _ => {
                 let s = self.show(&t);
-                self.fail_hint(m.span, format!("[ ] cannot get a value from {s}"), "[ ] works on lists. For an object, use .field")
+                self.fail_hint(m.span, format!("[ ] cannot get a value from {s}"), "[ ] works on lists and on objects")
             }
         }
     }
@@ -565,24 +592,29 @@ impl<'a> Compiler<'a> {
             (Ty::Folder, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::File, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::Str, "length") => Ok((format!("str_len(&{o})"), Ty::Num)),
-            (Ty::Object(i), _) => {
-                let fields = &self.objects[*i].fields;
-                if let Some((_, ft)) = fields.iter().find(|f| f.0 == name) {
-                    // Read the field in place instead of copying the whole object first.
-                    let base = o.strip_suffix(".clone()").filter(|b| b.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.' || !c.is_ascii())).unwrap_or(&o);
-                    let clone = if ft.is_copy() { "" } else { ".clone()" };
-                    return Ok((format!("{base}.f_{}{clone}", ident(name)), ft.clone()));
-                }
-                let near = closest(name, fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
-                let s = self.show(&t);
-                self.report(m.property.span, format!("{s} has no {name}"), near);
-                Err(())
-            }
+            (Ty::Dict(v), _) => Ok(self.maybe_item(format!("{o}.get(&{})", literal(name)), v)),
+            (Ty::Object(_), _) => self.field(&o, &t, name, m.property.span),
             _ => {
                 let s = self.show(&t);
                 self.fail(m.property.span, format!("{s} has no .{name}, or it is not supported yet"))
             }
         }
+    }
+
+    /// A field of the object `o`, whose type is `t`.
+    fn field(&mut self, o: &str, t: &Ty, name: &str, span: Span) -> R<(String, Ty)> {
+        let Ty::Object(i) = t else { unreachable!() };
+        let Some((_, ft)) = self.objects[*i].fields.iter().find(|f| f.0 == name) else { return self.no_field(*i, name, span) };
+        // Read the field in place instead of copying the whole object first.
+        let base = o.strip_suffix(".clone()").filter(|b| b.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.' || !c.is_ascii())).unwrap_or(o);
+        let clone = if ft.is_copy() { "" } else { ".clone()" };
+        Ok((format!("{base}.f_{}{clone}", ident(name)), ft.clone()))
+    }
+    pub fn no_field<T>(&mut self, i: usize, name: &str, span: Span) -> R<T> {
+        let near = closest(name, self.objects[i].fields.iter().map(|f| f.0.as_str())).map(|k| format!("Did you mean {k}?"));
+        let s = self.show(&Ty::Object(i));
+        self.report(span, format!("{s} has no {name}"), near);
+        Err(())
     }
 
     /// `e.key`, `e.target.value` and the like.
@@ -1023,7 +1055,7 @@ impl<'a> Compiler<'a> {
                         count(self, 2)?;
                         // `(sum: T, x) => ...` says what `null` or `[]` at the start is one of.
                         let said = match args[0].without_parentheses() { Expression::ArrowFunctionExpression(f) => f.params.items.first().and_then(|p| p.type_annotation.as_ref()), _ => None };
-                        let said = said.map(|a| self.annotation(a)).transpose()?;
+                        let said = match c.type_arguments.as_ref().map(|a| &a.params[..]) { Some([t]) => Some(self.ty(t)?), _ => said.map(|a| self.annotation(a)).transpose()? };
                         let (mut init, mut ti) = self.expr(args[1], said.as_ref())?;
                         if let Some(t) = said {
                             (init, ti) = (self.coerce(init, &ti, &t, args[1].span())?, t);
@@ -1263,34 +1295,24 @@ impl<'a> Compiler<'a> {
             "keys" => {
                 let [arg] = args else { return self.fail(span, format!("Object.keys expects 1 value, but got {}", args.len())) };
                 let (o, t) = self.expr(arg, None)?;
+                if let Ty::Dict(_) = t {
+                    return Ok((format!("{o}.keys_list()"), Ty::array(Ty::Str)));
+                }
                 let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.keys expects an object, but got {}", self.show(&t))) };
                 Ok((self.object_keys_code(o, id), Ty::array(Ty::Str)))
             }
             "values" => {
                 let [arg] = args else { return self.fail(span, format!("Object.values expects 1 value, but got {}", args.len())) };
                 let (o, t) = self.expr(arg, None)?;
+                if let Ty::Dict(v) = t {
+                    return Ok((format!("{o}.values_list()"), Ty::array((*v).clone())));
+                }
                 let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.values expects an object, but got {}", self.show(&t))) };
                 self.listed.push(id);
                 let all = self.objects[id].fields.clone();
                 let fields: Vec<(String, Ty)> = Self::listed_order(all.iter().map(|f| f.0.clone())).iter().filter_map(|n| all.iter().find(|f| f.0 == *n).cloned()).collect();
                 let optional = self.objects[id].optional.clone();
-                if fields.is_empty() {
-                    return self.fail(arg.span(), "Object.values needs an object with at least one field");
-                }
-                let mut elem = fields[0].1.clone();
-                for (_, ft) in &fields[1..] {
-                    let merged = match (&elem, ft) {
-                        (a, b) if a == b => Some(a.clone()),
-                        (Ty::Opt(a, na), Ty::Opt(b, nb)) if a == b => Some(Ty::Opt(a.clone(), na.and(*nb))),
-                        (Ty::Opt(a, na), b) if **a == *b => Some(Ty::Opt(a.clone(), *na)),
-                        (a, Ty::Opt(b, nb)) if *a == **b => Some(Ty::Opt(b.clone(), *nb)),
-                        _ => None,
-                    };
-                    let Some(m) = merged else {
-                        return self.fail_hint(arg.span(), "Object.values needs all fields of the object to have the same type", "Lists in Recur can only hold one type of value");
-                    };
-                    elem = m;
-                }
+                let elem = self.field_type(id, "Object.values", arg.span())?;
                 let re = self.rust(&elem);
                 let mut body = format!("let o = {o}; let mut out: Vec<{re}> = Vec::with_capacity({}); ", fields.len());
                 for (f, ft) in &fields {
@@ -1305,8 +1327,27 @@ impl<'a> Compiler<'a> {
                 Ok((format!("{{ {body}Rc::new(out) }}"), Ty::array(elem)))
             }
             "assign" => self.fail_hint(span, "Object.assign is not supported", "Use { ...a, ...b } instead"),
-            _ => self.fail_hint(span, format!("There is no Object.{name} yet"), "Available: Object.keys and Object.values"),
+            "entries" => self.fail_hint(span, "Object.entries only works in for...of", "Write for (const [key, value] of Object.entries(x)) { ... }, or Object.keys(x).map((key) => ...) with x[key]"),
+            _ => self.fail_hint(span, format!("There is no Object.{name} yet"), "Available: Object.keys, Object.values, and Object.entries in for...of"),
         }
+    }
+    /// The one type that all fields of an object have. It may be nothing if one of them may.
+    pub fn field_type(&mut self, id: usize, what: &str, span: Span) -> R<Ty> {
+        let fields = self.objects[id].fields.clone();
+        if fields.is_empty() {
+            return self.fail(span, format!("{what} needs an object with at least one field"));
+        }
+        let mut elem = fields[0].1.clone();
+        for (_, ft) in &fields[1..] {
+            elem = match (&elem, ft) {
+                (a, b) if a == b => elem,
+                (Ty::Opt(a, na), Ty::Opt(b, nb)) if a == b => Ty::Opt(a.clone(), na.and(*nb)),
+                (Ty::Opt(a, _), b) if **a == *b => elem,
+                (a, Ty::Opt(b, _)) if *a == **b => ft.clone(),
+                _ => return self.fail_hint(span, format!("{what} needs all fields of the object to have the same type"), "Read the fields by name instead, such as item.name"),
+            };
+        }
+        Ok(elem)
     }
 
     /// `JSON.stringify(value)`
@@ -1495,7 +1536,157 @@ impl<'a> Compiler<'a> {
         Ok((format!("{{ let mut out: Vec<{rt}> = Vec::with_capacity({}); {code}out.shrink_to_fit(); Rc::new(out) }}", a.elements.len()), Ty::array(item)))
     }
 
+    /// `[key]` in `{ [key]: 1 }` and `x[key]`: its code, and its text if that is known already.
+    fn computed_key(&mut self, e: &'a Expression<'a>) -> R<(String, Option<String>)> {
+        let code = self.expr_as(e, &Ty::Str)?;
+        let known = match e.without_parentheses() {
+            Expression::StringLiteral(s) => s.value.as_str().map(String::from),
+            _ => parse_literal(&code),
+        };
+        Ok((code, known))
+    }
+    /// The name of a field in `{ name: 1 }`, or in `{ [Status.Open]: 1 }`.
+    fn field_name(&mut self, p: &'a ObjectProperty<'a>) -> R<String> {
+        if p.method || p.kind != PropertyKind::Init {
+            return self.fail(p.span, "Only name: value can go here");
+        }
+        let name = if p.computed {
+            let Some(name) = self.computed_key(p.key.to_expression())?.1 else {
+                return self.fail_hint(p.key.span(), "An object needs names that are known when compiling", "Write the name out, or use a Record, such as const counts: Record<string, number> = { [key]: 1 }");
+            };
+            Some(name).filter(|n| plain_word(n))
+        } else {
+            key_name(&p.key)
+        };
+        let Some(name) = name else { return self.fail(p.key.span(), "The name of a field must be a plain word") };
+        Ok(name)
+    }
+
+    /// `{ ... }` as a `Record<string, V>`. `first` is the code and type of a `...x` at the start that was read already.
+    fn record(&mut self, o: &'a ObjectExpression<'a>, v: &Ty, mut first: Option<(String, Ty)>) -> R<(String, Ty)> {
+        let t = Ty::Dict(std::rc::Rc::new(v.clone()));
+        let mut code = format!("let m = JsMap::<Str, {}>::new(); ", self.rust(v));
+        for (n, p) in o.properties.iter().enumerate() {
+            match p {
+                ObjectPropertyKind::SpreadProperty(s) => {
+                    let (c, from) = match first.take() { Some(f) => f, None => self.expr(&s.argument, Some(&t))? };
+                    let (c, from) = match &from {
+                        Ty::Dict(x) => (c, (**x).clone()),
+                        Ty::Object(_) => (self.coerce(c, &from, &t, s.span)?, v.clone()),
+                        Ty::Opt(..) => return self.perhaps_nothing(s.argument.span(), &from),
+                        _ => return self.fail(s.span, "An object must follow ..."),
+                    };
+                    if n == 0 && from == *v {
+                        code = format!("let m = JsMap::from_map(&{c}); ");
+                        continue;
+                    }
+                    let label = format!("d{}", self.next());
+                    let value = self.coerce("src.value_at(at)".into(), &from, v, s.span)?;
+                    code += &format!("{{ let src = {c}; let mut at = -1f64; {} {{ let _ = m.set(src.key_at(at), {value}); }} }} ", walk(&label, "src"));
+                }
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    if p.method || p.kind != PropertyKind::Init {
+                        return self.fail(p.span, "Only name: value can go here");
+                    }
+                    let text = match &p.key { PropertyKey::StaticIdentifier(i) => Some(i.name.as_str()), PropertyKey::StringLiteral(s) => s.value.as_str(), _ => None };
+                    // `__proto__: x` is no key in JavaScript, but `["__proto__"]: x` is.
+                    let key = match text.filter(|t| *t != "__proto__") {
+                        _ if p.computed => self.expr_as(p.key.to_expression(), &Ty::Str)?,
+                        Some(t) => literal(t),
+                        None => return self.fail_hint(p.key.span(), "This cannot be a key of a Record", "Write a word, text in quotes such as \"10\", or [key]"),
+                    };
+                    let value = self.expr_as(&p.value, v)?;
+                    code += &format!("let _ = m.set({key}, {value}); ");
+                }
+            }
+        }
+        Ok((format!("{{ {code}m.as_record() }}"), t))
+    }
+
+    /// `{ ...a, ...b, x: 1 }`: the last part that has a field gives it. `first` is the code and type of `a`.
+    fn merged(&mut self, o: &'a ObjectExpression<'a>, want: Option<usize>, first: (String, usize)) -> R<(String, Ty)> {
+        struct Field { name: String, code: String, ty: Ty, optional: bool, last: bool }
+        let (mut lets, mut all) = (String::new(), Vec::<Field>::new());
+        let (mut parts, mut written) = (Vec::new(), Vec::new());
+        let mut first = Some(first);
+        for p in &o.properties {
+            let s = format!("s{}", self.next());
+            match p {
+                ObjectPropertyKind::SpreadProperty(x) => {
+                    let (c, i) = match first.take() {
+                        Some(f) => f,
+                        None => match self.expr(&x.argument, None)? {
+                            (c, Ty::Object(i)) => (c, i),
+                            (_, t @ Ty::Opt(..)) => return self.perhaps_nothing(x.argument.span(), &t),
+                            (_, t) => {
+                                let t = self.show(&t);
+                                return self.fail(x.span, format!("An object must follow ... here, but this is {t}"));
+                            }
+                        },
+                    };
+                    lets += &format!("let {s} = {c}; ");
+                    parts.push(i);
+                    for (name, ty) in self.objects[i].fields.clone() {
+                        let code = format!("{s}.f_{}.clone()", ident(&name));
+                        let optional = self.objects[i].optional.contains(&name);
+                        let Some(f) = all.iter_mut().find(|f| f.name == name) else {
+                            all.push(Field { name, code, ty, optional, last: false });
+                            continue;
+                        };
+                        // One that was not there before goes to the end.
+                        f.last |= f.optional;
+                        if let (Ty::Opt(inner, _), true) = (&ty, optional) {
+                            self.told_apart(&name, &ty, x.span)?;
+                            let v = self.coerce("v".into(), inner, &f.ty, x.span)?;
+                            f.code = format!("(match {code} {{ Some(v) => {v}, None => {} }})", f.code);
+                            self.patches.push((i, name));
+                        } else {
+                            (f.code, f.ty, f.optional) = (code, ty, false);
+                        }
+                    }
+                }
+                ObjectPropertyKind::ObjectProperty(p) => {
+                    let name = self.field_name(p)?;
+                    let before = all.iter().position(|f| f.name == name);
+                    let ft = match want {
+                        Some(w) => self.objects[w].fields.iter().find(|f| f.0 == name).map(|f| f.1.clone()),
+                        None => before.map(|i| all[i].ty.clone()),
+                    };
+                    if let (Some(w), None) = (want, &ft) {
+                        return self.no_field(w, &name, p.key.span());
+                    }
+                    let (c, t) = self.expr(&p.value, ft.as_ref())?;
+                    let (c, ty) = match ft {
+                        Some(w) => (self.coerce(c, &t, &w, p.value.span())?, w),
+                        None => (c, t.clone()),
+                    };
+                    if ty.is_vague() || ty.is_event() || ty == Ty::Void {
+                        return self.fail(p.value.span(), format!("The type of {name} is not known"));
+                    }
+                    lets += &format!("let {s} = {c}; ");
+                    written.push((name.clone(), t, p.value.span()));
+                    let optional = matches!(ty, Ty::Opt(..)) && (before.is_some_and(|i| all[i].optional) || want.is_some_and(|w| self.objects[w].optional.contains(&name)));
+                    let f = Field { name, code: s, ty, optional, last: before.is_some_and(|i| all[i].optional || all[i].last) };
+                    match before { Some(i) => all[i] = f, None => all.push(f) }
+                }
+            }
+        }
+        let optional = all.iter().filter(|f| f.optional).map(|f| f.name.clone()).collect();
+        let t = self.object_type(None, all.iter().map(|f| (f.name.clone(), f.ty.clone())).collect(), optional);
+        let Ty::Object(i) = t else { unreachable!() };
+        self.note_order(i, all.iter().filter(|f| !f.last).chain(all.iter().filter(|f| f.last)).map(|f| f.name.clone()), o.span);
+        self.turned.extend(parts.into_iter().map(|p| (p, i)));
+        for (name, t, span) in written {
+            self.note_blank(i, &name, &t, span);
+        }
+        let list: Vec<String> = all.iter().map(|f| format!("f_{}: {}", ident(&f.name), f.code)).collect();
+        Ok((format!("{{ {lets}{} }}", self.make(i, &list.join(", "))), t))
+    }
+
     fn object(&mut self, o: &'a ObjectExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
+        if let Some(Ty::Dict(v)) = want {
+            return self.record(o, v, None);
+        }
         let want = match want { Some(Ty::Object(i)) => Some(*i), _ => None };
         let mut base: Option<(String, usize)> = None;
         let mut fields: Vec<(String, String, Ty, Span)> = Vec::new();
@@ -1506,14 +1697,18 @@ impl<'a> Compiler<'a> {
                         return self.fail_hint(s.span, "... must come first", "Such as { ...item, done: true }");
                     }
                     let (c, t) = self.expr(&s.argument, None)?;
+                    if let Ty::Dict(v) = &t {
+                        return self.record(o, v, Some((c, t.clone())));
+                    }
                     let Ty::Object(i) = t else { return self.fail(s.span, "An object must follow ...") };
+                    let more = o.properties[1..].iter().any(|p| matches!(p, ObjectPropertyKind::SpreadProperty(_)));
+                    if more || (want.is_some_and(|w| w != i) && o.properties.len() > 1) {
+                        return self.merged(o, want, (c, i));
+                    }
                     base = Some((c, i));
                 }
                 ObjectPropertyKind::ObjectProperty(p) => {
-                    if p.computed || p.method || p.kind != PropertyKind::Init {
-                        return self.fail(p.span, "Only name: value can go here");
-                    }
-                    let Some(key) = key_name(&p.key) else { return self.fail(p.key.span(), "The name of a field must be a plain word") };
+                    let key = self.field_name(p)?;
                     if fields.iter().any(|f| f.0 == key) {
                         return self.fail(p.span, format!("{key} is here twice"));
                     }
@@ -1526,6 +1721,9 @@ impl<'a> Compiler<'a> {
                         return Err(());
                     }
                     let (c, t) = self.expr(&p.value, ft.as_ref())?;
+                    if let Some(i) = shape {
+                        self.note_blank(i, &key, &t, p.value.span());
+                    }
                     let (c, t) = match ft {
                         Some(w) => (self.coerce(c, &t, &w, p.value.span())?, w),
                         None => (c, t),

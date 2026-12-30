@@ -64,9 +64,9 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Loops: `for (const x of xs)`, `for (const k in obj)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - Changing variables declared with `let`: `=`, `+=`, `++` and the like
 - Text such as `` `Hello ${name}` ``, and joining with `+`
-- `[...items, x]` and `{ ...item, done: true }`
+- `[...items, x]`, `{ ...item, done: true }` and `{ ...item, ...changes }`
 - Lists: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
-- Objects: `Object.keys`, `Object.values`. They go by the order of the fields in the type, and `recur check` reports an object that is written in another order. Data from files and the internet, and `props`, are listed in the order of the type too. A field that holds `undefined` is left out.
+- Objects: `Object.keys`, `Object.values`, and `Object.entries` in `for...of`. They go by the order of the fields in the type, and `recur check` reports an object that is written in another order. Data from files and the internet, and `props`, are listed in the order of the type too. A field that holds `undefined` is left out.
 - Collections: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
 - JSON: `JSON.stringify(value)`, which writes fields in the order of the type, and `parseJson<T>(text)` from `"recur"`, which is `null` when the text is not valid or does not fit `T`. `JSON.parse` is refused, because nothing could catch the error it throws
 - Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
@@ -98,6 +98,49 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **Check them before use** with `if`, `? :`, `&&`, `?.` or `??`. If you forget, the compiler reports an error instead of letting the app fail while someone uses it.
 - `find`, `at` and `xs[i]` may always give `undefined`. If you are sure the value is there, you can write `xs[0]!`.
 - `null` and `undefined` are different, as in JavaScript, and `== null` checks for both.
+
+### Utility types and `Record`
+
+```tsx
+type Draft = Partial<Person>;
+type RequiredPerson = Required<Person>;
+type Summary = Pick<Person, "id" | "name">;
+type PublicPerson = Omit<Person, "boss">;
+type Labels = Record<"home" | "settings", string>;
+type Scores = Record<string, number>;
+```
+
+- Supported utility types: `Partial<T>`, `Required<T>`, `Readonly<T>`, `Pick<T, K>`, `Omit<T, K>`, `NonNullable<T>`, `Record<K, V>`, and `keyof T`.
+- They need an object type whose fields are known, so `Partial<Person>` cannot be used inside of `Person` itself.
+
+**`Record` with known keys**, such as `Labels` above, a string `enum` or `keyof T`, is an object with exactly those fields:
+
+- `labels.home` and `labels["home"]` give the text, and a key that is not there is an error.
+- `labels[tab]`, with a variable, gives `string | undefined`, because `tab` can hold any text while the app runs. Write `labels[tab] ?? "..."`, or `labels[tab]!` if you are sure. This works on every object whose fields all have the same type.
+
+**`Record<string, V>`** can have any keys:
+
+```tsx
+const [scores, setScores] = useState<Scores>({});
+
+setScores({ ...scores, [name]: (scores[name] ?? 0) + 1 });
+for (const [name, score] of Object.entries(scores)) { ... }
+return <ul>{Object.keys(scores).map((name) => <li key={name}>{name}: {scores[name]}</li>)}</ul>;
+```
+
+- `scores[name]` gives `number | undefined`. To see whether a key is there, compare it with `undefined`.
+- `Object.keys`, `Object.values`, `for (const name in scores)`, `JSON.stringify` and `parseJson` work too. `Object.entries` only works in `for...of`, for objects and Records.
+- Like lists, a Record cannot be changed in place. To take a key out, make one without it:
+
+```tsx
+const rest = Object.keys(scores)
+  .filter((k) => k !== name)
+  .reduce<Scores>((all, k) => ({ ...all, [k]: scores[k]! }), {});
+```
+
+- As in JavaScript, keys that are whole numbers come first, from small to large: `{ b: 1, "10": 2, "2": 3 }` is listed as `2, 10, b`. If the order matters, use a list or a `Map`.
+
+**Changing some fields** with `{ ...person, ...changes }` works when `changes` is a `Partial<Person>`: only the fields that it has are changed. Recur cannot tell a field that was left out from one that holds `undefined`, so the compiler reports the places that write `undefined` into such an object, and fields such as `boss?: string | null`. Write those out: `{ ...person, boss: newBoss }`.
 
 ## The Tab key and screen readers
 

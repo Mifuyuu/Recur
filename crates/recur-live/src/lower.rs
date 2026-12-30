@@ -147,6 +147,15 @@ impl Shapes<'_> {
                 },
                 _ => JsonType::Other,
             },
+            "JsMap" => match &s.arguments {
+                syn::PathArguments::AngleBracketed(a) if a.args.len() == 2 => match (&a.args[0], &a.args[1]) {
+                    (syn::GenericArgument::Type(k), syn::GenericArgument::Type(v)) if matches!(self.json(k)?, JsonType::Str) => {
+                        JsonType::Dict(Box::new(self.json(v)?))
+                    }
+                    _ => JsonType::Other,
+                },
+                _ => JsonType::Other,
+            },
             n => match number_after(n, 'T') { Some(n) => JsonType::Object(self.shape(n)?), None => JsonType::Other },
         })
     }

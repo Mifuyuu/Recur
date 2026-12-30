@@ -761,6 +761,13 @@ impl<'a> Compiler<'a> {
             };
             let ty = props[i].ty.clone();
             let (c, t) = self.attribute_value(a, Some(&ty))?;
+            if props[i].optional && t.may_be_undefined() {
+                let fields = props.iter().map(|p| (p.name.clone(), p.ty.clone())).collect();
+                let optional = props.iter().filter(|p| p.optional).map(|p| p.name.clone()).collect();
+                if let Ty::Object(o) = self.object_type(None, fields, optional) {
+                    self.note_blank(o, &n.name, &t, a.span);
+                }
+            }
             values[i] = Some(self.coerce(c, &t, &ty, a.value.as_ref().map_or(a.span, |v| v.span()))?);
         }
         if e.children.iter().any(|c| !blank(c)) {

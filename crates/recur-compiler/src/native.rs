@@ -176,6 +176,10 @@ impl<'a> Compiler<'a> {
         match t {
             Ty::Num | Ty::Str | Ty::Bool => Ok(()),
             Ty::Array(t) | Ty::Opt(t, _) => self.portable(t, json, span),
+            Ty::Dict(t) if json => match **t {
+                Ty::Opt(_, Nil::Undefined | Nil::Both) => self.fail_hint(span, format!("{} cannot be used here, because JSON has no undefined", self.show(t)), "Leave the key out, or use null"),
+                _ => self.portable(t, json, span),
+            },
             Ty::Object(i) => {
                 let package = self.current_package();
                 if !(if json { self.native.json.insert(*i) } else { self.native.plain.insert((package, *i)) }) {

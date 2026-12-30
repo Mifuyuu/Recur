@@ -53,9 +53,10 @@ pub struct Each<'a> {
     /// For a Set or Map: what reads the value at a place in it.
     pub walk: Option<&'static str>,
     pub item: Ty,
+    pub index_ty: Ty,
     kind: VariableDeclarationKind,
     name: Option<&'a BindingPattern<'a>>,
-    index: Option<&'a BindingPattern<'a>>,
+    pub index: Option<&'a BindingPattern<'a>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -233,7 +234,8 @@ impl<'a> Compiler<'a> {
             Statement::ForOfStatement(f) => {
                 let e = self.each(f)?;
                 if let Some(read) = e.walk {
-                    let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, &format!("a.{read}(at)"), "")? + &c.inside(&label, &f.body)?)))?;
+                    let key_expr = if e.index.is_some() { "a.key_at(at)" } else { "" };
+                    let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, &format!("a.{read}(at)"), key_expr)? + &c.inside(&label, &f.body)?)))?;
                     return Ok(format!("    {{ let a = {}; let mut at = -1f64; {} {{\n{code}    }} }}\n", e.list, walk(&label, "a")));
                 }
                 let code = self.looped(&mut |c| c.scoped(|c| Ok(c.each_names(&e, "x.clone()", "(i as f64)")? + &c.inside(&label, &f.body)?)))?;
@@ -324,6 +326,28 @@ impl<'a> Compiler<'a> {
             return self.fail_hint(v.span, "This kind of for is not supported yet", like);
         }
         let id = &v.declarations[0].id;
+        // `for (const [k, v] of Object.entries(obj))`
+        if let (BindingPattern::ArrayPattern(p), Expression::CallExpression(c)) = (id, f.right.without_parentheses()) {
+            if let (Expression::StaticMemberExpression(m), None, 1..=2) = (&c.callee, &p.rest, p.elements.len()) {
+                if matches!(&m.object, Expression::Identifier(i) if i.name == "Object") && m.property.name == "entries" && c.arguments.len() == 1 {
+                    if let Some(arg) = c.arguments[0].as_expression() {
+                        let index = p.elements[0].as_ref();
+                        let name = p.elements.get(1).and_then(|x| x.as_ref());
+                        let (code, t) = self.expr(arg, None)?;
+                        let (list, item) = match &t {
+                            Ty::Dict(v) => (code, (**v).clone()),
+                            Ty::Object(i) => {
+                                let v = self.field_type(*i, "Object.entries", arg.span())?;
+                                (self.coerce(code, &t, &Ty::Dict(std::rc::Rc::new(v.clone())), arg.span())?, v)
+                            }
+                            Ty::Opt(..) => return self.perhaps_nothing(arg.span(), &t),
+                            _ => return self.fail(arg.span(), format!("Object.entries expects an object, but got {}", self.show(&t))),
+                        };
+                        return Ok(Each { list, walk: Some("value_at"), item, index_ty: Ty::Str, kind: v.kind, name, index });
+                    }
+                }
+            }
+        }
         let (mut name, mut index, mut list) = (Some(id), None, &f.right);
         if let (BindingPattern::ArrayPattern(p), Expression::CallExpression(c)) = (id, f.right.without_parentheses()) {
             if let (Expression::StaticMemberExpression(m), None, 1..=2) = (&c.callee, &p.rest, p.elements.len()) {
@@ -337,6 +361,9 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(list, None)?;
         if let (Ty::Set(_), Some(_)) = (&t, index) {
             return self.fail_hint(list.span(), "for...of over the entries of a Set is not supported yet", "Use for (const value of set)");
+        }
+        if let (Ty::Map(k, val), Some(_)) = (&t, index) {
+            return Ok(Each { list: code, walk: Some("value_at"), item: (**val).clone(), index_ty: (**k).clone(), kind: v.kind, name, index });
         }
         // Loops over a Set or Map see what the loop itself adds and takes away.
         let mut walk = matches!(t, Ty::Set(_)).then_some("key_at");
@@ -355,7 +382,7 @@ impl<'a> Compiler<'a> {
                 return self.fail(list.span(), format!("Cannot loop over {s}. Lists, Sets, Map keys/values and strings work"));
             }
         };
-        Ok(Each { list, walk, item, kind: v.kind, name, index })
+        Ok(Each { list, walk, item, index_ty: Ty::Num, kind: v.kind, name, index })
     }
     pub fn each_in(&mut self, f: &'a ForInStatement<'a>) -> R<Each<'a>> {
         let like = "Such as for (const key in item) { ... }";
@@ -370,18 +397,19 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(&f.right, None)?;
         let list = match &t {
             Ty::Object(obj_id) => self.object_keys_code(code, *obj_id),
+            Ty::Dict(_) => format!("{code}.keys_list()"),
             Ty::Opt(..) => return self.perhaps_nothing(f.right.span(), &t),
             _ => {
                 let s = self.show(&t);
                 return self.fail_hint(f.right.span(), format!("for...in expects an object, but got {s}"), "Use for...of for lists, Sets, Maps and strings");
             }
         };
-        Ok(Each { list, walk: None, item: Ty::Str, kind: v.kind, name: Some(id), index: None })
+        Ok(Each { list, walk: None, item: Ty::Str, index_ty: Ty::Num, kind: v.kind, name: Some(id), index: None })
     }
     pub fn each_names(&mut self, e: &Each<'a>, value: &str, index: &str) -> R<String> {
         let mut out = String::new();
         if let Some(p) = e.index {
-            out += &self.declared(p, e.kind, index.into(), &Ty::Num)?;
+            out += &self.declared(p, e.kind, index.into(), &e.index_ty)?;
         }
         if let Some(p) = e.name {
             out += &self.declared(p, e.kind, value.into(), &e.item)?;

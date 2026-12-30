@@ -84,7 +84,7 @@ fn code_that_is_not_supported() {
         ("let x;\nreturn null;", 4, "needs a type"),
         ("let x = null;\nreturn null;", 4, "string | null"),
         ("const a = [1, 2];\nconst b = a[0] + 1;\nreturn null;", 5, "number | undefined, so it may have no value"),
-        ("const o = { a: 1 };\nreturn <p>{o[\"a\"]}</p>;", 5, "use .field"),
+        ("const o = { a: 1 };\nreturn <p>{o[\"b\"]}</p>;", 5, "has no b"),
         ("const n: string | null = \"\";\nreturn <p>{n.length}</p>;", 5, "Check it first with if (value !== null)"),
         ("const n: number | null = 0;\nconst t = \"\";\nreturn <div>{t && n && <p>x</p>}</div>;", 6, "would show a 0"),
         ("const n: string | undefined = \"\";\nconst m: string | null = n;\nreturn null;", 5, "value ?? null"),
@@ -899,6 +899,66 @@ fn two_commands_cannot_have_one_name() {
         ("kit/index.ts", code), ("kit/recur-package.json", list), ("kit/native/mod.rs", "pub fn a_b("), ("two/index.ts", code), ("two/recur-package.json", list), ("two/native/mod.rs", "pub fn a_b("),
     ]);
     assert!(r.errors.len() == 1 && r.errors[0].1.contains("There is already a command a.b in the package \"kit\""), "{:?}", r.errors);
+}
+
+#[test]
+fn utility_types_and_record_errors() {
+    let wrap = |extra: &str, body: &str| {
+        format!(
+            "import {{ useState }} from \"recur\";\n{extra}\nexport default function App() {{\n{body}\n}}\n"
+        )
+    };
+    let user_ty = "type User = { id: number; name: string; bio?: string };";
+    for (extra, body, words) in [
+        // Partial on non-object
+        ("", "const x: Partial<number> = 1; return null;", "Partial expects an object type"),
+        // Required on non-object
+        ("", "const x: Required<string> = \"a\"; return null;", "Required expects an object type"),
+        // Required strips ? so missing field is rejected
+        (user_ty, "const u: Required<User> = { id: 1, name: \"a\" }; return null;", "Missing bio"),
+        // Pick unknown field with Did you mean hint
+        (user_ty, "const u: Pick<User, \"nmae\"> = { nmae: \"a\" }; return null;", "Did you mean name"),
+        // Pick with non-literal key
+        (user_ty, "const u: Pick<User, string> = {}; return null;", "Pick keys must be string literals"),
+        // Omit strips field so reading it fails
+        (user_ty, "const u: Omit<User, \"bio\"> = { id: 1, name: \"a\" }; return <p>{u.bio}</p>;", "has no bio"),
+        // Record with unsupported key type
+        ("", "const r: Record<number, string> = {}; return null;", "Record<number, ...> is not supported yet"),
+        // Record<string, V> lookup returns V | undefined so unguarded use fails
+        ("", "const r: Record<string, number> = { a: 1 }; return <p>{r[\"a\"] + 1}</p>;", "may have no value"),
+        // keyof on non-object
+        ("type K = keyof number;", "const k: K = \"a\"; return null;", "keyof expects an object type"),
+        // The fields of a type are not known inside of it
+        ("type Node = { id: number; next?: Partial<Node> };", "const n: Node = { id: 1 }; return null;", "Partial cannot be used on Node inside of Node itself"),
+        ("", "const r: Record<\"my-key\", number> = { a: 1 }; return null;", "The key \"my-key\" must be a plain word"),
+        // A key that is not there: an error when it is written out, and undefined when it is in a variable
+        ("", "const r: Record<\"home\" | \"about\", number> = { home: 1, about: 2 }; return <p>{r[\"hoem\"]}</p>;", "Did you mean home"),
+        ("", "const r: Record<\"a\" | \"b\", number> = { a: 1, b: 2 }; const k: \"a\" | \"b\" = \"b\"; return <p>{r[k] + 1}</p>;", "may have no value"),
+        (user_ty, "const u: User = { id: 1, name: \"a\" }; const k: keyof User = \"id\"; return <p>{u[k]}</p>;", "[ ] needs all fields of the object to have the same type"),
+        // Neither a Record nor an object is a list
+        ("", "const r: Record<string, number> = {}; r[\"a\"] = 1; return null;", "{ ...counts, [key]: value }"),
+        (user_ty, "const u: User = { id: 1, name: \"a\" }; u[\"id\"] = 2; return null;", "An object cannot be changed directly"),
+        // A name that is only known while the app runs
+        (user_ty, "const u: User = { id: 1, name: \"a\" }; const k: \"id\" | \"name\" = \"id\"; const v: User = { ...u, [k]: 2 }; return null;", "An object needs names that are known when compiling"),
+        ("", "const r: Record<string, number> = { __proto__: 1 }; return null;", "This cannot be a key of a Record"),
+        ("", "const r: Record<string, number> = { a: 1 }; return <p>{Object.entries(r).map(([k]) => k)}</p>;", "Object.entries only works in for...of"),
+        ("", "const r: Record<string, number | undefined> = { a: 1 }; return <p>{JSON.stringify(r)}</p>;", "JSON has no undefined"),
+        // Whether an optional field was left out is not known when it holds nothing
+        (user_ty, "const p: Partial<User> = { bio: undefined }; const u: User = { id: 1, name: \"a\", bio: \"b\" }; const v: User = { ...u, ...p }; return null;", "bio may be undefined here"),
+        ("type Note = { text: string | null };", "const p: Partial<Note> = { text: null }; const n: Note = { text: \"a\" }; const v: Note = { ...n, ...p }; return null;", "text can be left out or null"),
+        ("", "const o: { a?: number | null } = { a: null }; for (const [k, v] of Object.entries(o)) console.log(k); return null;", "a can be left out or null"),
+        ("", "const o: { a?: number; b: number } = { a: undefined, b: 1 }; for (const [k, v] of Object.entries(o)) console.log(k); return null;", "a may be undefined here"),
+        ("function C(props: { a?: number }) { const v = { ...{ a: 1 }, ...props }; return <p>{v.a}</p>; }", "const xs = [1]; return <C a={xs[0]} />;", "a may be undefined here"),
+        // JavaScript would list b first
+        ("type Two = { a: number; b: number };", "const o: Two = { b: 1, a: 2 }; const r: Record<string, number> = o; return null;", "in this order: a, b"),
+    ] {
+        let r = run(&wrap(extra, body), "");
+        assert!(
+            r.errors.iter().any(|e| e.1.contains(words)),
+            "extra={extra}\nbody={body}\nwanted {words:?}, got {:#?}",
+            r.errors
+        );
+    }
 }
 
 #[test]
