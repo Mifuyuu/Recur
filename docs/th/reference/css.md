@@ -5,23 +5,25 @@
 - selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), `+` (พี่น้องถัดไปทันที), `~` (พี่น้องที่ตามมา), จุลภาค
 - `input[type="checkbox"]`, `input[type="radio"]` และ `input[type="range"]` ส่วน `[attribute]` แบบอื่นยังไม่รองรับ
 - สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
-- ตัวแปรใน `:root` กับ `var(--x)`
+- ตัวแปรใน `:root` / `:host`, ค่าเริ่มต้นจาก `@property` และตัวแปร `--*` ภายในกฎ ด้วย `var(--x)`
+- ลำดับชั้นสไตล์ (`@layer`), `@supports`, การซ้อนด้วย `&` (`&:hover`, `& > ...`) และตัด CSS ที่ไม่ได้ใช้ออกอัตโนมัติตอน build
 - `@font-face` กับไฟล์ `.ttf` หรือ `.otf`
-- หน่วยและการคำนวณ: `px`, `%`, `rem`, `vw`, `vh` และ `calc()` ด้วย `+`, `-`, `*`, `/` และวงเล็บ
+- สี: hex, ชื่อสี, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`, `lab()` และ `color-mix()`
+- หน่วยและการคำนวณ: `px`, `%`, `rem`, `vw`, `vh` และ `calc()` ด้วย `+`, `-`, `*`, `/`, วงเล็บ, `infinity`, `pi` และ `e`
 - `@media` และ `@keyframes` ดูข้างล่าง
 
 | กลุ่ม | property |
 |---|---|
 | จัดหน้า | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `justify-*`, `align-*`, `place-*`, `gap` |
 | ตาราง | `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-auto-*`, `grid-column`, `grid-row`, `grid-area` กับ `fr`, `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `fit-content()` |
-| ตำแหน่ง | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `z-index` |
+| ตำแหน่ง | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `inset-inline*`, `inset-block*`, `z-index` |
 | เงาและความโปร่ง | `box-shadow` (หลายชั้นและ `inset` ได้), `text-shadow`, `opacity` |
 | ขยับ | `transform` เฉพาะ `translate`, `translateX`, `translateY`, `scale` และ `rotate` กับ `<svg>` |
 | เปลี่ยนอย่างนุ่มนวล | `transition*` กับสี ขนาด ระยะ มุม เงา `opacity` และ `transform` จังหวะ `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | ภาพเคลื่อนไหว | `animation` และแบบแยก: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| ขนาด | `width`, `height`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
-| ระยะห่าง | `margin*`, `padding*` |
-| ขอบ | `border*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี), `border-radius`, `outline*` |
+| ขนาด | `width`, `height`, `min-*`, `max-*`, `inline-size`, `block-size`, `min-/max-inline-size`, `min-/max-block-size`, `aspect-ratio`, `box-sizing` |
+| ระยะห่าง | `margin*`, `margin-inline*`, `margin-block*`, `padding*`, `padding-inline*`, `padding-block*` |
+| ขอบ | `border*`, `border-inline*`, `border-block*` (เส้นทึบ เส้นประ จุดไข่ปลา หรือไม่มี), `border-radius`, `border-start/end-*-radius`, `outline*` |
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
 | ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | รูป | `object-fit` |
@@ -76,9 +78,9 @@ svg.busy { animation: spin 800ms linear infinite; }
 @media (400px <= width < 900px) { ... }
 ```
 
-- เงื่อนไข: `width`, `height` (รวม `min-` กับ `max-` และเครื่องหมาย `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`
+- เงื่อนไข: `width`, `height` (รวม `min-` กับ `max-` และเครื่องหมาย `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`, `hover` / `any-hover`, `pointer` / `any-pointer`
 - เปลี่ยนตัวแปรใน `:root` ข้างใน `@media` ได้
 - รวมด้วย `and` และจุลภาค ซ้อน `@media` ในกันได้ หน่วย `px`, `rem` และ `em`
-- **ยังไม่ได้:** `not`, `or`, `print`, `hover`, `prefers-contrast`, เปลี่ยนตัวแปรในที่อื่นนอกจาก `:root` และ `@container`
+- **ยังไม่ได้:** `not`, `or`, `print`, `prefers-contrast` และ `@container`
 
 ค่าเริ่มต้นของแต่ละแท็ก (เช่น margin ของ `h1`) ตั้งตามเบราว์เซอร์

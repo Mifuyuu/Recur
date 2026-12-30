@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 struct Report {
     errors: Vec<(usize, String)>,
     warnings: Vec<(usize, String)>,
+    rust: String,
 }
 
 fn run(app: &str, css: &str) -> Report {
@@ -16,11 +17,11 @@ fn run(app: &str, css: &str) -> Report {
     std::fs::write(dir.join("recur.json"), "{}").unwrap();
     std::fs::write(dir.join("src/App.tsx"), app).unwrap();
     std::fs::write(dir.join("src/app.css"), css).unwrap();
-    let diags = match compile(&dir) {
-        Ok(o) => o.warnings,
-        Err(f) => f.diags,
+    let (diags, rust) = match compile(&dir) {
+        Ok(o) => (o.warnings, o.code),
+        Err(f) => (f.diags, String::new()),
     };
-    let mut r = Report { errors: vec![], warnings: vec![] };
+    let mut r = Report { errors: vec![], warnings: vec![], rust };
     for d in diags {
         let src = std::fs::read_to_string(&d.file).unwrap();
         let line = d.position(&src).0;
@@ -310,7 +311,7 @@ fn run_native(json: &str, app: &str, native: Option<&str>) -> Report {
         Ok(o) => (o.warnings, false),
         Err(f) => (f.diags, true),
     };
-    let mut r = Report { errors: vec![], warnings: vec![] };
+    let mut r = Report { errors: vec![], warnings: vec![], rust: String::new() };
     for d in diags {
         let src = std::fs::read_to_string(&d.file).unwrap_or_default();
         let at = (d.position(&src).0, format!("{} {}", d.message, d.hint.clone().unwrap_or_default()));
@@ -542,7 +543,7 @@ fn gradients_that_are_not_supported() {
 fn window_sizes_that_are_not_understood() {
     for (css, words) in [
         ("@media print { .a {} }", "print"),
-        ("@media (hover: hover) { .a {} }", "hover"),
+        ("@media (color-gamut: p3) { .a {} }", "color-gamut"),
         ("@media not (min-width: 1px) { .a {} }", "not"),
         ("@media (min-width: 1px) or (max-width: 2px) { .a {} }", "or"),
         ("@media (min-width: 100) { .a {} }", "100px"),
@@ -551,13 +552,63 @@ fn window_sizes_that_are_not_understood() {
         ("@media (prefers-contrast: more) { .a {} }", "prefers-contrast"),
         ("@media (min-width: 1px) { @keyframes x { from { top: 0; } } }", "inside @media"),
         ("@container (min-width: 1px) { .a {} }", "@container"),
-        ("@supports (display: grid) { .a {} }", "@supports"),
+        ("@supports broken { .a {} }", "@supports"),
+        ("@property bad { syntax: \"*\"; }", "--"),
+        ("@layer a, b { .a {} }", "only have one name"),
     ] {
         error(&app("return <p className=\"a\">x</p>;"), css, 1, words);
     }
     let ok = "@media screen and (min-width: 1px) and (orientation: landscape), (400px <= width < 900px) { .a { color: red; } @media (height > 3px) { .a { top: 0; } } }";
     let r = run(&app("return <p className=\"a\">x</p>;"), ok);
     assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:#?} {:#?}", r.errors, r.warnings);
+
+    // Desktop hover/pointer media queries, @supports, @layer, @property, oklch/color-mix, logical properties, and tree-shaking.
+    let tw = r#"
+        @layer theme, base, components, utilities;
+        @layer theme {
+          :root, :host {
+            --color-sky-500: oklch(68.5% 0.169 237.323);
+            --spacing: 0.25rem;
+          }
+        }
+        @property --tw-border-style {
+          syntax: "*";
+          inherits: false;
+          initial-value: solid;
+        }
+        @layer utilities {
+          .used {
+            padding-inline: calc(var(--spacing) * 4);
+            border-style: var(--tw-border-style);
+            border-radius: calc(infinity * 1px);
+            background-color: color-mix(in oklab, var(--color-sky-500) 50%, transparent);
+            &:hover {
+              @media (hover: hover) {
+                color: oklab(0.5 0.1 -0.1);
+              }
+            }
+          }
+          .unused { color: red; }
+          @media (hover: none) { .used { color: yellow; } }
+          @media (pointer: coarse) { .used { color: green; } }
+        }
+        @supports (color: color-mix(in lab, red, red)) {
+          .used { margin-block: 4px 8px; }
+        }
+        @supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+          .never-emitted { filter: blur(4px); }
+        }
+    "#;
+    let r = run(&app("return <div className=\"used\">x</div>;"), tw);
+    assert!(r.errors.is_empty() && r.warnings.is_empty(), "{:#?} {:#?}", r.errors, r.warnings);
+    assert!(r.rust.contains("\"used\""), "used class must be kept");
+    assert!(!r.rust.contains("\"unused\""), "unused class must be tree-shaken");
+    assert!(!r.rust.contains("\"never-emitted\""), "false @supports block must be dropped");
+
+    // Dynamic partial-token className falls back to keeping all classes.
+    let r = run(&app("const n = 1; return <div className={`u-${n}`}>x</div>;"), ".u-1 { color: red; } .other { color: blue; }");
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+    assert!(r.rust.contains("\"u-1\"") && r.rust.contains("\"other\""));
 }
 
 #[test]

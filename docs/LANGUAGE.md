@@ -5,7 +5,7 @@ The exceptions that the compiler cannot see are [at the end of this page](#diffe
 
 Topics with their own page:
 
-- **Screen:** [CSS](reference/css.md), [dark mode](guide/dark-mode.md), [images](guide/images.md), [svg icons](guide/icons.md), [very long lists](guide/long-lists.md), [text fields](guide/fields.md), [right-click menus](guide/menus.md), [custom title bars](WINDOW.md)
+- **Screen:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [dark mode](guide/dark-mode.md), [images](guide/images.md), [svg icons](guide/icons.md), [very long lists](guide/long-lists.md), [text fields](guide/fields.md), [right-click menus](guide/menus.md), [custom title bars](WINDOW.md)
 - **Code:** [useRef](guide/ref.md), [async and await](guide/async.md), [heavy work in Rust](guide/native.md)
 - **Data:** [the app's files](guide/files.md), [files the user picks](guide/picked-files.md), [the internet](guide/network.md)
 - **Reference:** [recur.json](reference/recur-json.md), [error codes and limits](reference/errors.md), [recur dev](guide/dev.md)

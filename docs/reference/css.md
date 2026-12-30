@@ -5,23 +5,25 @@ If you write something that is not supported, the compiler reports an error with
 - Selectors: tags, `.class`, `*`, space (descendant), `>` (child), `+` (next sibling), `~` (following sibling), comma
 - `input[type="checkbox"]`, `input[type="radio"]` and `input[type="range"]`. Other `[attribute]` selectors are not supported yet
 - States and structural pseudo-classes: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
-- Variables in `:root`, with `var(--x)`
+- Variables in `:root` / `:host`, `@property` initial values, and local `--*` variables inside rules, with `var(--x)`
+- Cascade layers (`@layer`), `@supports`, `&` nesting (`&:hover`, `& > ...`), and unused CSS tree-shaking
 - `@font-face` with `.ttf` or `.otf` files
-- Units and math: `px`, `%`, `rem`, `vw`, `vh`, and `calc()` with `+`, `-`, `*`, `/` and parentheses
+- Colors: hex, named colors, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `oklch()`, `oklab()`, `lab()`, and `color-mix()`
+- Units and math: `px`, `%`, `rem`, `vw`, `vh`, and `calc()` with `+`, `-`, `*`, `/`, parentheses, `infinity`, `pi`, and `e`
 - `@media` and `@keyframes`, described below
 
 | Group | Properties |
 |---|---|
 | Layout | `display` (block, flex, grid, inline, inline-block, inline-flex, inline-grid, none), `flex*`, `justify-*`, `align-*`, `place-*`, `gap` |
 | Grid | `grid-template-columns`, `grid-template-rows`, `grid-template-areas`, `grid-auto-*`, `grid-column`, `grid-row`, `grid-area`, with `fr`, `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `fit-content()` |
-| Position | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `z-index` |
+| Position | `position` (static, relative, absolute, fixed, sticky), `top`, `right`, `bottom`, `left`, `inset`, `inset-inline*`, `inset-block*`, `z-index` |
 | Shadow and opacity | `box-shadow` (several layers and `inset` work), `text-shadow`, `opacity` |
 | Moving | `transform`, only `translate`, `translateX`, `translateY`, `scale`, and `rotate` on `<svg>` |
 | Smooth changes | `transition*` for colors, sizes, distances, corners, shadows, `opacity` and `transform`, with `linear`, `ease*`, `cubic-bezier()`, `steps()` |
 | Animation | `animation` and its parts: `-name`, `-duration`, `-delay`, `-timing-function`, `-iteration-count`, `-direction`, `-fill-mode`, `-play-state` |
-| Size | `width`, `height`, `min-*`, `max-*`, `aspect-ratio`, `box-sizing` |
-| Spacing | `margin*`, `padding*` |
-| Border | `border*` (solid, dashed, dotted, none), `border-radius`, `outline*` |
+| Size | `width`, `height`, `min-*`, `max-*`, `inline-size`, `block-size`, `min-/max-inline-size`, `min-/max-block-size`, `aspect-ratio`, `box-sizing` |
+| Spacing | `margin*`, `margin-inline*`, `margin-block*`, `padding*`, `padding-inline*`, `padding-block*` |
+| Border | `border*`, `border-inline*`, `border-block*` (solid, dashed, dotted, none), `border-radius`, `border-start/end-*-radius`, `outline*` |
 | Color | `color`, `background`, `background-color`, `background-image` (one color or a gradient), `accent-color` |
 | Text | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | Images | `object-fit` |
@@ -76,9 +78,9 @@ Within one `@keyframes`, every step has to set the same sides. For example, if o
 @media (400px <= width < 900px) { ... }
 ```
 
-- Conditions: `width`, `height` (with `min-` and `max-`, and with `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`
+- Conditions: `width`, `height` (with `min-` and `max-`, and with `<` `<=` `>` `>=`), `orientation`, `prefers-reduced-motion`, `prefers-color-scheme`, `hover` / `any-hover`, `pointer` / `any-pointer`
 - You can change the variables in `:root` inside `@media`.
 - Combine conditions with `and` and commas. `@media` can be nested, and the units are `px`, `rem` and `em`.
-- **Not yet:** `not`, `or`, `print`, `hover`, `prefers-contrast`, changing variables anywhere except `:root`, and `@container`.
+- **Not yet:** `not`, `or`, `print`, `prefers-contrast`, and `@container`.
 
 The default styles of each tag (such as the margin of `h1`) follow browsers.

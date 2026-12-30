@@ -383,8 +383,10 @@ impl<'a> Compiler<'a> {
                                 match self.class_names.binary_search_by(|x| x.as_str().cmp(n)) {
                                     Ok(i) => ids.push(i.to_string()),
                                     Err(_) => {
-                                        let near = closest(n, self.class_names.iter().map(|s| s.as_str())).map(|k| format!("Did you mean {k}?"));
-                                        self.warn(s.span, format!("There is no .{n} in the CSS"), near.as_deref());
+                                        if self.all_class_names.binary_search_by(|x| x.as_str().cmp(n)).is_err() {
+                                            let near = closest(n, self.all_class_names.iter().map(|s| s.as_str())).map(|k| format!("Did you mean {k}?"));
+                                            self.warn(s.span, format!("There is no .{n} in the CSS"), near.as_deref());
+                                        }
                                     }
                                 }
                             }

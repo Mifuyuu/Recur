@@ -41,7 +41,7 @@ pub struct EnumInfo {
 }
 
 #[derive(Clone, Copy)]
-enum Item<'a> {
+pub(crate) enum Item<'a> {
     Func(FnLike<'a>),
     Const(&'a Expression<'a>, Option<&'a TSTypeAnnotation<'a>>),
     /// An imported picture, by its number.
@@ -91,11 +91,11 @@ pub enum Sig {
     Enum(EnumInfo),
 }
 
-struct Global<'a> {
-    module: usize,
+pub(crate) struct Global<'a> {
+    pub(crate) module: usize,
     name: String,
     span: Span,
-    item: Item<'a>,
+    pub(crate) item: Item<'a>,
     busy: bool,
     sig: Option<R<Sig>>,
 }
@@ -115,10 +115,10 @@ struct NamedType<'a> {
 }
 
 #[derive(Default)]
-struct Module<'a> {
+pub(crate) struct Module<'a> {
     path: PathBuf,
     source: &'a str,
-    values: HashMap<String, usize>,
+    pub(crate) values: HashMap<String, usize>,
     types: HashMap<String, usize>,
     /// Exported name to the name inside the file.
     exports: HashMap<String, String>,
@@ -179,9 +179,9 @@ pub struct Frame {
 
 pub struct Compiler<'a> {
     arena: &'a Allocator,
-    modules: Vec<Module<'a>>,
+    pub(crate) modules: Vec<Module<'a>>,
     pub(crate) module: usize,
-    globals: Vec<Global<'a>>,
+    pub(crate) globals: Vec<Global<'a>>,
     types: Vec<NamedType<'a>>,
     pub(crate) objects: Vec<ObjTy>,
     /// Objects whose fields JavaScript would list in another order than their type: the type, the file and the place.
@@ -193,6 +193,7 @@ pub struct Compiler<'a> {
     pub(crate) counter: u32,
     pub css: Css,
     pub class_names: Vec<String>,
+    pub(crate) all_class_names: Vec<String>,
     pub diags: Vec<Diag>,
     css_files: Vec<PathBuf>,
     pub pictures: Vec<PictureFile>,
@@ -223,7 +224,7 @@ impl<'a> Compiler<'a> {
     pub fn new(arena: &'a Allocator) -> Self {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
-            out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
+            out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), all_class_names: Vec::new(), diags: Vec::new(),
             css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
     }
@@ -270,7 +271,7 @@ impl<'a> Compiler<'a> {
             }
         };
         self.css.finish();
-        self.class_names = self.css.class_names();
+        self.all_class_names = self.css.class_names();
         if self.diags.iter().any(|d| d.level == Level::Error) {
             // Missing files and syntax errors make everything after them noise.
             return Err(());
@@ -280,6 +281,10 @@ impl<'a> Compiler<'a> {
             Some(&g) => g,
             None => return self.fail_hint(Span::new(0, 0), "The main file needs an export default", "Such as export default function App() { ... }"),
         };
+        if let Some(used) = self.collect_used_classes(root) {
+            self.css.prune(&used);
+        }
+        self.class_names = self.css.class_names();
         let root_sig = self.signature(root);
         // Check everything, used or not, so that mistakes show up early.
         for g in 0..self.globals.len() {

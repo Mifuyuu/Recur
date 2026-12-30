@@ -16,16 +16,29 @@ pub const TAGS: &[(&str, &str)] = &[
 const PROPERTIES: &[&str] = &[
     "display", "flex-direction", "flex-wrap", "flex-flow", "justify-content", "align-items", "align-content", "align-self", "flex",
     "flex-grow", "flex-shrink", "flex-basis", "gap", "row-gap", "column-gap", "width", "height", "min-width", "min-height", "max-width",
-    "max-height", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right",
-    "padding-bottom", "padding-left", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-style",
-    "border-color", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-top-color",
-    "border-right-color", "border-bottom-color", "border-left-color", "border-top-style", "border-right-style", "border-bottom-style",
-    "border-left-style", "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
-    "border-bottom-left-radius", "background", "background-color", "background-image", "color", "font-size", "font-weight", "font-family", "line-height",
+    "max-height", "inline-size", "block-size", "min-inline-size", "min-block-size", "max-inline-size", "max-block-size",
+    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+    "margin-inline", "margin-inline-start", "margin-inline-end", "margin-block", "margin-block-start", "margin-block-end",
+    "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "padding-inline", "padding-inline-start", "padding-inline-end", "padding-block", "padding-block-start", "padding-block-end",
+    "border", "border-top", "border-right", "border-bottom", "border-left",
+    "border-inline", "border-inline-start", "border-inline-end", "border-block", "border-block-start", "border-block-end",
+    "border-width", "border-style", "border-color",
+    "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-inline-width", "border-inline-start-width", "border-inline-end-width", "border-block-width", "border-block-start-width", "border-block-end-width",
+    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+    "border-inline-color", "border-inline-start-color", "border-inline-end-color", "border-block-color", "border-block-start-color", "border-block-end-color",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "border-inline-style", "border-inline-start-style", "border-inline-end-style", "border-block-style", "border-block-start-style", "border-block-end-style",
+    "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+    "border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius",
+    "background", "background-color", "background-image", "color", "font-size", "font-weight", "font-family", "line-height",
     "letter-spacing", "text-align", "text-transform", "text-overflow", "text-shadow", "white-space", "overflow", "overflow-x", "overflow-y", "box-sizing", "cursor",
     "outline", "outline-width", "outline-style", "outline-color", "outline-offset", "object-fit", "accent-color", "font-style", "text-decoration", "text-decoration-line",
     "overflow-wrap", "word-wrap", "resize", "aspect-ratio", "visibility", "list-style", "list-style-type",
-    "position", "top", "right", "bottom", "left", "inset", "z-index", "opacity", "transform", "box-shadow",
+    "position", "top", "right", "bottom", "left", "inset",
+    "inset-inline", "inset-inline-start", "inset-inline-end", "inset-block", "inset-block-start", "inset-block-end",
+    "z-index", "opacity", "transform", "box-shadow",
     "grid-template-columns", "grid-template-rows", "grid-template-areas", "grid-auto-columns", "grid-auto-rows", "grid-auto-flow",
     "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start", "grid-row-end", "grid-area",
     "justify-items", "justify-self", "place-items", "place-content", "place-self",
@@ -41,8 +54,8 @@ const LATER: &[&str] = &[
     "grid", "grid-template", "order", "float", "clear", "background-size", "background-position", "background-repeat", "background-clip", "background-origin", "background-attachment",
     "animation-timeline", "animation-composition", "fill", "stroke", "stroke-width",
     "font", "text-indent", "word-break", "vertical-align",
-    "content", "filter", "backdrop-filter", "margin-inline", "margin-block",
-    "padding-inline", "padding-block", "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
+    "content", "filter", "backdrop-filter",
+    "scroll-behavior", "scrollbar-width", "clip-path", "mix-blend-mode", "all", "appearance",
 ];
 
 type Pos = (usize, usize);
@@ -162,9 +175,17 @@ struct RawDecl {
     name_pos: Pos,
     value: Vals,
 }
+struct RawVar {
+    file: usize,
+    media: u8,
+    layer: Option<usize>,
+    order: usize,
+    decls: Vec<RawDecl>,
+}
 struct RawRule {
     file: usize,
     media: u8,
+    layer: Option<usize>,
     selectors: Vec<Selector>,
     decls: Vec<RawDecl>,
 }
@@ -199,8 +220,12 @@ pub struct OutRule {
 #[derive(Default)]
 pub struct Css {
     files: Vec<PathBuf>,
+    layers: Vec<String>,
     raw: Vec<RawRule>,
+    raw_vars: Vec<RawVar>,
     raw_keys: Vec<RawKeys>,
+    prop_defaults: BTreeMap<String, Vals>,
+    var_order: usize,
     /// Finished `@keyframes` and conditions of `@media`, as Rust.
     keys: Vec<String>,
     media: Vec<String>,
@@ -214,25 +239,56 @@ pub struct Css {
     pub diags: Vec<Diag>,
 }
 
+fn is_root_selector(head: &str) -> bool {
+    let mut any = false;
+    for part in head.split(',') {
+        let p = part.trim();
+        if p.is_empty() {
+            return false;
+        }
+        if p != ":root" && p != ":host" {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 impl Css {
     fn report(&mut self, file: usize, level: Level, pos: Pos, message: String, hint: Option<String>) {
         self.diags.push(Diag { level, file: self.files[file].clone(), span: pos, message, hint });
     }
 
+    fn layer_index(&mut self, name: &str) -> usize {
+        if let Some(i) = self.layers.iter().position(|l| l == name) {
+            i
+        } else {
+            self.layers.push(name.to_string());
+            self.layers.len() - 1
+        }
+    }
+
     /// Puts the CSS that comes with Recur before what is there, whenever it is imported.
     pub fn add_first(&mut self, path: &Path, source: &str) {
-        let (raw, vars, var_media, scheme) = (std::mem::take(&mut self.raw), std::mem::take(&mut self.vars), std::mem::take(&mut self.var_media), std::mem::take(&mut self.scheme));
+        let old_layers = std::mem::take(&mut self.layers);
+        let raw = std::mem::take(&mut self.raw);
+        let raw_vars = std::mem::take(&mut self.raw_vars);
+        let prop_defaults = std::mem::take(&mut self.prop_defaults);
+        let scheme = std::mem::take(&mut self.scheme);
         self.add_file(path, source);
-        self.raw.extend(raw);
-        for (name, v) in vars {
-            self.var_media.iter_mut().for_each(|m| { m.1.remove(&name); });
-            self.vars.insert(name, v);
+        let remap: Vec<usize> = old_layers.iter().map(|n| self.layer_index(n)).collect();
+        for mut r in raw {
+            r.layer = r.layer.map(|i| remap[i]);
+            self.raw.push(r);
         }
-        for (media, v) in var_media {
-            match self.var_media.iter_mut().find(|m| m.0 == media) {
-                Some(m) => m.1.extend(v),
-                None => self.var_media.push((media, v)),
-            }
+        for mut v in raw_vars {
+            v.layer = v.layer.map(|i| remap[i]);
+            v.order = self.var_order;
+            self.var_order += 1;
+            self.raw_vars.push(v);
+        }
+        for (k, v) in prop_defaults {
+            self.prop_defaults.insert(k, v);
         }
         if scheme != 0 {
             self.scheme = scheme;
@@ -245,11 +301,11 @@ impl Css {
         }
         self.files.push(path.to_path_buf());
         let file = self.files.len() - 1;
-        self.rules_in(&mut Parser::new(source), path, source, file, 0);
+        self.rules_in(&mut Parser::new(source), path, source, file, 0, None);
     }
 
-    /// Everything up to the end of the file, or of the braces of a `@media`.
-    fn rules_in(&mut self, p: &mut Parser, path: &Path, source: &str, file: usize, media: u8) {
+    /// Everything up to the end of the file, or of the braces of a `@media` / `@layer` / `@supports`.
+    fn rules_in(&mut self, p: &mut Parser, path: &Path, source: &str, file: usize, media: u8, layer: Option<usize>) {
         loop {
             p.skip_whitespace();
             if p.is_exhausted() {
@@ -269,18 +325,84 @@ impl Css {
                         self.font_face(path, file, (start, end), d);
                     }
                     "@keyframes" if block && media == 0 => self.keyframes(p, source, file, (named, end)),
-                    "@media" if block => {
-                        let n = match self.condition(&source[named..end], named, media) {
-                            Ok(n) => n,
-                            Err((p, m, h)) => {
-                                self.report(file, Level::Error, p, m, h);
-                                0
+                    "@layer" => {
+                        let hdr = source[named..end].trim();
+                        if block {
+                            if hdr.contains(',') {
+                                self.report(file, Level::Error, (start, end.max(start + 1)), "@layer with { } can only have one name".into(), Some("Write @layer a, b; without { } to set the order".into()));
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            } else {
+                                let name = if hdr.is_empty() {
+                                    format!("__anon_{}", self.layers.len())
+                                } else if let Some(o) = layer {
+                                    format!("{}.{hdr}", self.layers[o])
+                                } else {
+                                    hdr.to_string()
+                                };
+                                let idx = self.layer_index(&name);
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                                    self.rules_in(p, path, source, file, media, Some(idx));
+                                    Ok(())
+                                });
                             }
-                        };
-                        let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
-                            self.rules_in(p, path, source, file, n);
-                            Ok(())
-                        });
+                        } else if hdr.is_empty() {
+                            self.report(file, Level::Error, (start, end.max(start + 1)), "@layer needs a name".into(), Some("Such as @layer theme, base, utilities;".into()));
+                        } else {
+                            for part in hdr.split(',') {
+                                let name = part.trim();
+                                if name.is_empty() || name.contains(char::is_whitespace) {
+                                    self.report(file, Level::Error, (start, end.max(start + 1)), "Invalid layer name in @layer".into(), Some("Such as @layer theme, base, utilities;".into()));
+                                    break;
+                                }
+                                let full = match layer {
+                                    Some(o) => format!("{}.{name}", self.layers[o]),
+                                    None => name.to_string(),
+                                };
+                                self.layer_index(&full);
+                            }
+                        }
+                    }
+                    "@property" if block => {
+                        let name = source[named..end].trim();
+                        let decls = self.block(p, source, file);
+                        self.property_rule(file, (start, end.max(start + 1)), name, decls);
+                    }
+                    "@supports" if block => {
+                        match eval_supports(&source[named..end], named) {
+                            Ok(true) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                                    self.rules_in(p, path, source, file, media, layer);
+                                    Ok(())
+                                });
+                            }
+                            Ok(false) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                            Err((pos, m, h)) => {
+                                self.report(file, Level::Error, pos, m, h);
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                        }
+                    }
+                    "@media" if block => {
+                        match self.condition(&source[named..end], named, media) {
+                            Ok(Some(n)) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                                    self.rules_in(p, path, source, file, n, layer);
+                                    Ok(())
+                                });
+                            }
+                            Ok(None) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                            Err((pos, m, h)) => {
+                                self.report(file, Level::Error, pos, m, h);
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                                    self.rules_in(p, path, source, file, 0, layer);
+                                    Ok(())
+                                });
+                            }
+                        }
                     }
                     _ => {
                         if block {
@@ -289,7 +411,7 @@ impl Css {
                         let (message, hint) = match head.as_str() {
                             "@import" => ("@import is not supported yet".to_string(), Some("Use import \"./file-name.css\" in the .tsx file instead")),
                             "@font-face" | "@keyframes" if block => (format!("{head} inside @media is not supported yet"), Some("Move it outside, then choose it with a rule in @media")),
-                            "@font-face" | "@keyframes" | "@media" => (format!("{{ }} is missing after {head}"), None),
+                            "@font-face" | "@keyframes" | "@media" | "@property" | "@supports" => (format!("{{ }} is missing after {head}"), None),
                             _ => (format!("{head} is not supported yet"), None),
                         };
                         self.report(file, Level::Error, (start, end.max(start + 1)), message, hint.map(String::from));
@@ -304,38 +426,48 @@ impl Css {
                 self.report(file, Level::Error, (start, end), "{ } is missing after the selector".into(), None);
                 break;
             }
-            let decls = self.block(p, source, file);
             let head = source[start..end].trim_end();
-            if head == ":root" {
-                for d in decls {
-                    if d.name == "color-scheme" {
-                        self.color_scheme(file, media, &d);
-                    } else if !d.name.starts_with("--") {
-                        self.report(file, Level::Error, d.name_pos, ":root can only have variables that start with -- and color-scheme".into(), Some("Move it to body".into()));
-                    } else if media != 0 {
-                        let i = self.var_media.iter().position(|m| m.0 == media).unwrap_or_else(|| {
-                            self.var_media.push((media, BTreeMap::new()));
-                            self.var_media.len() - 1
-                        });
-                        self.var_media[i].1.insert(d.name, d.value);
-                    } else {
-                        // Written later, it also counts where a condition gave another value before.
-                        self.var_media.iter_mut().for_each(|m| { m.1.remove(&d.name); });
-                        self.vars.insert(d.name, d.value);
-                    }
-                }
+            if is_root_selector(head) {
+                let decls = self.block(p, source, file);
+                let order = self.var_order;
+                self.var_order += 1;
+                self.raw_vars.push(RawVar { file, media, layer, order, decls });
                 continue;
             }
-            let mut decls = decls;
-            if head == "body" {
-                if let Some(i) = decls.iter().position(|d| d.name == "color-scheme") {
-                    let d = decls.remove(i);
-                    self.color_scheme(file, media, &d);
+            match selectors(head, start) {
+                Ok(sels) => {
+                    let (mut decls, had_nested) = self.rule_block(p, path, source, file, media, layer, head, &sels);
+                    if head == "body" {
+                        if let Some(i) = decls.iter().position(|d| d.name == "color-scheme") {
+                            let d = decls.remove(i);
+                            self.color_scheme(file, media, &d);
+                        }
+                    }
+                    if !decls.is_empty() || !had_nested {
+                        self.raw.push(RawRule { file, media, layer, selectors: sels, decls });
+                    }
+                }
+                Err((pos, m, h)) => {
+                    let _ = self.block(p, source, file);
+                    self.report(file, Level::Error, pos, m, h);
                 }
             }
-            match selectors(head, start) {
-                Ok(selectors) => self.raw.push(RawRule { file, media, selectors, decls }),
-                Err((p, m, h)) => self.report(file, Level::Error, p, m, h),
+        }
+    }
+
+    fn property_rule(&mut self, file: usize, at: Pos, name: &str, decls: Vec<RawDecl>) {
+        if !name.starts_with("--") || name.contains(char::is_whitespace) {
+            return self.report(file, Level::Error, at, "@property needs a variable name starting with --".into(), Some("Such as @property --tw-border-style { syntax: \"*\"; inherits: false; initial-value: solid; }".into()));
+        }
+        for d in decls {
+            match d.name.as_str() {
+                "syntax" | "inherits" => {}
+                "initial-value" => {
+                    if !d.value.is_empty() {
+                        self.prop_defaults.insert(name.to_string(), d.value);
+                    }
+                }
+                _ => self.report(file, Level::Error, d.name_pos, format!("Unknown descriptor {} in @property", d.name), Some("Available: syntax, inherits and initial-value".into())),
             }
         }
     }
@@ -397,22 +529,28 @@ impl Css {
         }
     }
 
-    /// The number of a condition, counted from 1. One inside another needs both.
-    fn condition(&mut self, text: &str, base: usize, outer: u8) -> Res<u8> {
-        let mut any = media(text, base)?;
-        if outer != 0 {
+    /// The number of a condition, counted from 1. `Ok(None)` means it never holds (dead branch).
+    fn condition(&mut self, text: &str, base: usize, outer: u8) -> Res<Option<u8>> {
+        let any = match media(text, base)? {
+            MediaResult::Never => return Ok(None),
+            MediaResult::Always => return Ok(Some(outer)),
+            MediaResult::Some(any) => any,
+        };
+        let any = if outer != 0 {
             let o: Vec<Vec<String>> = self.media[outer as usize - 1].split(" | ").map(|a| a.split(" & ").map(String::from).collect()).collect();
-            any = o.iter().flat_map(|o| any.iter().map(|a| [o.clone(), a.clone()].concat())).collect();
-        }
+            o.iter().flat_map(|o| any.iter().map(|a| [o.clone(), a.clone()].concat())).collect()
+        } else {
+            any
+        };
         let code = any.iter().map(|a| a.join(" & ")).collect::<Vec<_>>().join(" | ");
         if let Some(i) = self.media.iter().position(|m| *m == code) {
-            return Ok(i as u8 + 1);
+            return Ok(Some(i as u8 + 1));
         }
         if self.media.len() == 64 {
             return err((base, base + text.trim_end().len()), "There are more than 64 different @media conditions");
         }
         self.media.push(code);
-        Ok(self.media.len() as u8)
+        Ok(Some(self.media.len() as u8))
     }
 
     fn keyframes(&mut self, p: &mut Parser, source: &str, file: usize, at: Pos) {
@@ -538,6 +676,148 @@ impl Css {
         parts.iter().flat_map(|p| &p.decls).any(|d| turns(d))
     }
 
+    /// Parses the body of a style rule, allowing normal declarations plus Tailwind-style `&` nesting and nested `@media`/`@supports`.
+    #[allow(clippy::too_many_arguments)]
+    fn rule_block(
+        &mut self,
+        p: &mut Parser,
+        path: &Path,
+        source: &str,
+        file: usize,
+        media: u8,
+        layer: Option<usize>,
+        parent_head: &str,
+        parent_sels: &[Selector],
+    ) -> (Vec<RawDecl>, bool) {
+        let mut out = Vec::new();
+        let mut had_nested = false;
+        let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+            loop {
+                p.skip_whitespace();
+                if p.is_exhausted() {
+                    break;
+                }
+                let start = p.position().byte_index();
+                if matches!(p.try_parse(|p| match p.next() { Ok(Token::Semicolon) => Ok(()), _ => Err(()) }), Ok(())) {
+                    continue;
+                }
+                // Nested `@media` or `@supports` inside a style rule.
+                if matches!(p.try_parse(|p| match p.next() { Ok(Token::AtKeyword(_)) => Ok(()), _ => Err(()) }), Ok(())) {
+                    had_nested = true;
+                    let named = p.position().byte_index();
+                    let head = source[start..named].to_ascii_lowercase();
+                    let _ = p.parse_until_before(Delimiter::CurlyBracketBlock | Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                    let end = p.position().byte_index();
+                    let has_block = matches!(p.next(), Ok(Token::CurlyBracketBlock));
+                    match head.as_str() {
+                        "@media" if has_block => match self.condition(&source[named..end], named, media) {
+                            Ok(Some(n)) => {
+                                let (decls, nested) = self.rule_block(p, path, source, file, n, layer, parent_head, parent_sels);
+                                if !decls.is_empty() || !nested {
+                                    self.raw.push(RawRule { file, media: n, layer, selectors: parent_sels.to_vec(), decls });
+                                }
+                            }
+                            Ok(None) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                            Err((pos, m, h)) => {
+                                self.report(file, Level::Error, pos, m, h);
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                        },
+                        "@supports" if has_block => match eval_supports(&source[named..end], named) {
+                            Ok(true) => {
+                                let (decls, nested) = self.rule_block(p, path, source, file, media, layer, parent_head, parent_sels);
+                                if !decls.is_empty() || !nested {
+                                    self.raw.push(RawRule { file, media, layer, selectors: parent_sels.to_vec(), decls });
+                                }
+                            }
+                            Ok(false) => {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                            Err((pos, m, h)) => {
+                                self.report(file, Level::Error, pos, m, h);
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                        },
+                        _ => {
+                            if has_block {
+                                let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                            }
+                            self.report(file, Level::Error, (start, end.max(start + 1)), format!("{head} inside a rule is not supported yet"), None);
+                        }
+                    }
+                    continue;
+                }
+                // Nested `&` selector (e.g. `&:hover { ... }`, `& > :not(:last-child) { ... }`).
+                if matches!(p.try_parse(|p| match p.next() { Ok(Token::Delim('&')) => Ok(()), _ => Err(()) }), Ok(())) {
+                    had_nested = true;
+                    let _ = p.parse_until_before(Delimiter::CurlyBracketBlock, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                    let end = p.position().byte_index();
+                    if !matches!(p.next(), Ok(Token::CurlyBracketBlock)) {
+                        self.report(file, Level::Error, (start, end.max(start + 1)), "{ } is missing after the selector".into(), None);
+                        break;
+                    }
+                    let sub = source[start..end].trim_end();
+                    let mut expanded = Vec::new();
+                    for ph in parent_head.split(',') {
+                        let ph = ph.trim();
+                        for sh in sub.split(',') {
+                            expanded.push(sh.trim().replace('&', ph));
+                        }
+                    }
+                    let joined = expanded.join(", ");
+                    match selectors(&joined, start) {
+                        Ok(child_sels) => {
+                            let (decls, nested) = self.rule_block(p, path, source, file, media, layer, &joined, &child_sels);
+                            if !decls.is_empty() || !nested {
+                                self.raw.push(RawRule { file, media, layer, selectors: child_sels, decls });
+                            }
+                        }
+                        Err((pos, m, h)) => {
+                            let _ = self.block(p, source, file);
+                            self.report(file, Level::Error, pos, m, h);
+                        }
+                    }
+                    continue;
+                }
+                let name = match p.next() {
+                    Ok(Token::Ident(n)) => n.to_string(),
+                    _ => {
+                        self.report(file, Level::Error, (start, start + 1), "A property name must go here".into(), Some("CSS nesting is not supported yet. Make it a rule of its own".into()));
+                        let _ = p.parse_until_after(Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                        continue;
+                    }
+                };
+                let name_pos = (start, p.position().byte_index());
+                if p.expect_colon().is_err() {
+                    self.report(file, Level::Error, name_pos, format!(": is missing after {name}"), None);
+                    let _ = p.parse_until_after(Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+                    continue;
+                }
+                let mut value = Vec::new();
+                let _ = p.parse_until_before(Delimiter::Semicolon, |p| -> Result<(), cssparser::ParseError<()>> {
+                    read_values(p, &mut value);
+                    Ok(())
+                });
+                let last_end = p.position().byte_index();
+                let _ = p.next();
+                if source[name_pos.1..last_end].contains('\n') && value.iter().skip(1).any(|(v, _)| matches!(v, V::Other(s) if s == ":")) {
+                    let line_end = name_pos.1 + source[name_pos.1..].find('\n').unwrap();
+                    self.report(file, Level::Error, (line_end.saturating_sub(1), line_end), format!("; is missing at the end of the line of {name}"), None);
+                    continue;
+                }
+                let mut lower = if name.starts_with("--") { name } else { name.to_ascii_lowercase() };
+                if lower == "-webkit-app-region" {
+                    lower = "app-region".into();
+                }
+                out.push(RawDecl { name: lower, name_pos, value });
+            }
+            Ok(())
+        });
+        (out, had_nested)
+    }
+
     fn block(&mut self, p: &mut Parser, source: &str, file: usize) -> Vec<RawDecl> {
         let mut out = Vec::new();
         let mut problems: Vec<(Pos, String, Option<String>)> = Vec::new();
@@ -628,6 +908,30 @@ impl Css {
 
     /// Resolves variables and turns every rule into declarations the runtime knows.
     pub fn finish(&mut self) {
+        // Seed variables with `@property` initial-values, then apply `:root`/`:host` blocks in cascade layer order.
+        self.vars = self.prop_defaults.clone();
+        self.var_media.clear();
+        let mut raw_vars = std::mem::take(&mut self.raw_vars);
+        raw_vars.sort_by_key(|v| (v.layer.unwrap_or(usize::MAX), v.order));
+        for v in raw_vars {
+            for d in v.decls {
+                if d.name == "color-scheme" {
+                    self.color_scheme(v.file, v.media, &d);
+                } else if !d.name.starts_with("--") {
+                    self.report(v.file, Level::Error, d.name_pos, ":root can only have variables that start with -- and color-scheme".into(), Some("Move it to body".into()));
+                } else if v.media != 0 {
+                    let i = self.var_media.iter().position(|m| m.0 == v.media).unwrap_or_else(|| {
+                        self.var_media.push((v.media, BTreeMap::new()));
+                        self.var_media.len() - 1
+                    });
+                    self.var_media[i].1.insert(d.name, d.value);
+                } else {
+                    self.var_media.iter_mut().for_each(|m| { m.1.remove(&d.name); });
+                    self.vars.insert(d.name, d.value);
+                }
+            }
+        }
+
         let raw = std::mem::take(&mut self.raw);
         let fonts = std::mem::take(&mut self.fonts);
         let mut raw_keys = std::mem::take(&mut self.raw_keys);
@@ -636,11 +940,31 @@ impl Css {
         // Which `@keyframes` turn things around.
         let turning: Vec<bool> = raw_keys.drain(..).map(|k| self.finish_keys(k, &known)).collect();
         let mut used = vec![false; names.len()];
-        let mut out: Vec<(u32, OutRule)> = Vec::new();
+        let mut out: Vec<((usize, u32), OutRule)> = Vec::new();
         let base = self.vars.clone();
         for r in raw {
             // The rule as it is, then once more for every condition under which a variable in it is another.
-            let used_vars: Vec<Vec<String>> = r.decls.iter().map(|d| { let mut u = Vec::new(); self.uses(&d.value, &mut u); u }).collect();
+            let mut local_uses: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let used_vars: Vec<Vec<String>> = r.decls.iter().map(|d| {
+                let mut u = Vec::new();
+                self.uses(&d.value, &mut u);
+                // Expand transitive references through local `--*` variables declared earlier in this rule.
+                let mut extra = Vec::new();
+                for name in &u {
+                    if let Some(lu) = local_uses.get(name) {
+                        for x in lu {
+                            if !u.contains(x) && !extra.contains(x) {
+                                extra.push(x.clone());
+                            }
+                        }
+                    }
+                }
+                u.extend(extra);
+                if d.name.starts_with("--") {
+                    local_uses.insert(d.name.clone(), u.clone());
+                }
+                u
+            }).collect();
             let touched = |m: &BTreeMap<String, Vals>, i: usize| used_vars[i].iter().any(|n| m.contains_key(n));
             let other: Vec<usize> = (0..self.var_media.len()).filter(|&m| (0..r.decls.len()).any(|i| touched(&self.var_media[m].1, i))).collect();
             if other.len() > 3 {
@@ -649,6 +973,7 @@ impl Css {
             }
             let mut sets: Vec<u32> = (0..1u32 << other.len()).collect();
             sets.sort_by_key(|s| s.count_ones());
+            let rank = r.layer.unwrap_or(usize::MAX);
             for set in sets {
                 let on: Vec<usize> = other.iter().enumerate().filter(|(i, _)| set >> i & 1 != 0).map(|(_, m)| *m).collect();
                 let mut media = Some(r.media);
@@ -661,13 +986,20 @@ impl Css {
                 let Some(media) = media else { continue };
                 let mut decls = Vec::new();
                 for (i, d) in r.decls.iter().enumerate() {
+                    if d.name.starts_with("--") {
+                        // Local custom properties (such as Tailwind's `--tw-*`) resolve in declaration order inside this rule.
+                        if let Ok(v) = substitute(&d.value, &self.vars, 0) {
+                            self.vars.insert(d.name.clone(), v);
+                        }
+                        continue;
+                    }
                     if !on.is_empty() && !on.iter().any(|m| touched(&self.var_media[*m].1, i)) {
                         continue;
                     }
                     decls.extend(self.finish_decl(&r, d, &known, &turning, &mut used, set == 0));
                 }
                 for s in &r.selectors {
-                    out.push((s.weight(), OutRule { parts: s.parts.clone(), comb: s.comb.clone(), decls: decls.clone(), media }));
+                    out.push(((rank, s.weight()), OutRule { parts: s.parts.clone(), comb: s.comb.clone(), decls: decls.clone(), media }));
                 }
             }
         }
@@ -680,16 +1012,98 @@ impl Css {
             out.iter_mut().for_each(|r| r.1.decls.retain(|d| !d.starts_with("Decl::Gradients")));
         }
         self.fonts = fonts;
-        out.sort_by_key(|(w, _)| *w);
+        out.sort_by_key(|(k, _)| *k);
         self.rules = out.into_iter().map(|(_, r)| r).collect();
+    }
+
+    /// Leaves out rules, `@keyframes`, and `@media` conditions that no reachable class in the app can match.
+    pub fn prune(&mut self, used: &std::collections::HashSet<String>) {
+        let mut kept = Vec::with_capacity(self.rules.len());
+        for mut r in std::mem::take(&mut self.rules) {
+            if r.parts.iter().any(|p| p.classes.iter().any(|c| !used.contains(c))) {
+                continue;
+            }
+            for p in &mut r.parts {
+                let mut checks = Vec::with_capacity(p.checks.len());
+                for c in std::mem::take(&mut p.checks) {
+                    match c {
+                        Check::Not(list) => {
+                            let list: Vec<Compound> = list.into_iter().filter(|x| x.classes.iter().all(|cl| used.contains(cl))).collect();
+                            if !list.is_empty() {
+                                checks.push(Check::Not(list));
+                            }
+                        }
+                        other => checks.push(other),
+                    }
+                }
+                p.checks = checks;
+            }
+            kept.push(r);
+        }
+        self.rules = kept;
+
+        // Compact `@keyframes` and rewrite `&KF<id>` references densely.
+        if !self.keys.is_empty() {
+            let mut used_kf = vec![false; self.keys.len()];
+            for r in &self.rules {
+                for d in &r.decls {
+                    if let Some(rest) = d.strip_prefix("Decl::AnimName") {
+                        for part in rest.split("&KF").skip(1) {
+                            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+                            if let Ok(idx) = digits.parse::<usize>() {
+                                if idx < used_kf.len() {
+                                    used_kf[idx] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let mut map = vec![None; self.keys.len()];
+            let mut next_keys = Vec::new();
+            for (old, k) in std::mem::take(&mut self.keys).into_iter().enumerate() {
+                if used_kf[old] {
+                    map[old] = Some(next_keys.len());
+                    next_keys.push(k);
+                }
+            }
+            self.keys = next_keys;
+            for r in &mut self.rules {
+                for d in &mut r.decls {
+                    if d.starts_with("Decl::AnimName") {
+                        *d = rewrite_kf(d, &map);
+                    }
+                }
+            }
+        }
+
+        // Compact `@media` conditions and renumber 1-based media indices.
+        if !self.media.is_empty() {
+            let mut used_m = vec![false; self.media.len()];
+            for r in &self.rules {
+                if r.media > 0 && (r.media as usize) <= used_m.len() {
+                    used_m[r.media as usize - 1] = true;
+                }
+            }
+            let mut map = vec![0u8; self.media.len()];
+            let mut next_media = Vec::new();
+            for (old, m) in std::mem::take(&mut self.media).into_iter().enumerate() {
+                if used_m[old] {
+                    next_media.push(m);
+                    map[old] = next_media.len() as u8;
+                }
+            }
+            self.media = next_media;
+            for r in &mut self.rules {
+                if r.media > 0 {
+                    r.media = map[r.media as usize - 1];
+                }
+            }
+        }
     }
 
     /// What one declaration comes to. Mistakes are reported, but warnings only the first time around.
     fn finish_decl(&mut self, r: &RawRule, d: &RawDecl, known: &Known, turning: &[bool], used: &mut [bool], first: bool) -> Vec<String> {
-        if d.name.starts_with("--") {
-            self.report(r.file, Level::Error, d.name_pos, "CSS variables can only be declared in :root".into(), None);
-            return Vec::new();
-        }
         if d.name == "color-scheme" {
             self.report(r.file, Level::Error, d.name_pos, "color-scheme can only be set in :root or body".into(), Some("Such as :root { color-scheme: light dark; }".into()));
             return Vec::new();
@@ -794,6 +1208,27 @@ impl Css {
     pub fn families(&self) -> Vec<String> {
         families(&self.fonts)
     }
+}
+
+fn rewrite_kf(s: &str, map: &[Option<usize>]) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find("&KF") {
+        out.push_str(&rest[..pos + 3]);
+        rest = &rest[pos + 3..];
+        let n_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if let Ok(old) = rest[..n_len].parse::<usize>() {
+            if let Some(Some(new)) = map.get(old) {
+                out.push_str(&new.to_string());
+                rest = &rest[n_len..];
+                continue;
+            }
+        }
+        out.push_str(&rest[..n_len]);
+        rest = &rest[n_len..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn families(fonts: &[Font]) -> Vec<String> {
@@ -1226,6 +1661,22 @@ fn eval_calc(args: &[(V, Pos)], at: Pos) -> Res<CalcVal> {
                 *i += 1;
                 Ok(CalcVal::Num(*n))
             }
+            V::Ident(s) if s.eq_ignore_ascii_case("infinity") => {
+                *i += 1;
+                Ok(CalcVal::Num(1e6))
+            }
+            V::Ident(s) if s.eq_ignore_ascii_case("-infinity") => {
+                *i += 1;
+                Ok(CalcVal::Num(-1e6))
+            }
+            V::Ident(s) if s.eq_ignore_ascii_case("pi") => {
+                *i += 1;
+                Ok(CalcVal::Num(std::f32::consts::PI))
+            }
+            V::Ident(s) if s.eq_ignore_ascii_case("e") => {
+                *i += 1;
+                Ok(CalcVal::Num(std::f32::consts::E))
+            }
             V::Pct(n) => {
                 *i += 1;
                 Ok(CalcVal::Len { px: 0.0, pct: *n, vw: 0.0, vh: 0.0 })
@@ -1397,6 +1848,8 @@ fn color(v: &(V, Pos)) -> Res<Option<u32>> {
             }
             Ok(pack(c[0], c[1], c[2], a))
         }
+        V::Func(n, args) if matches!(n.as_str(), "oklab" | "oklch" | "lab") => parse_ok_lab_lch(n, args, v.1),
+        V::Func(n, args) if n == "color-mix" => parse_color_mix(args, v.1),
         V::Func(n, _) if n.ends_with("gradient") => err_hint(v.1, "A gradient cannot be used here", "Gradients work in background and background-image"),
         _ => bad(v, "a color, such as #0ea5e9 or white"),
     }
@@ -1407,6 +1860,300 @@ pub fn color_of(text: &str) -> Result<Option<u32>, String> {
     let mut v = Vec::new();
     read_values(&mut Parser::new(text), &mut v);
     one(&v, (0, 0)).and_then(color).map_err(|e| e.1)
+}
+
+fn pack_rgba(r: f32, g: f32, b: f32, a: f32) -> u32 {
+    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u32;
+    c(a) << 24 | c(r) << 16 | c(g) << 8 | c(b)
+}
+fn unpack_rgba(hex: u32) -> (f32, f32, f32, f32) {
+    (
+        ((hex >> 16) & 0xff) as f32 / 255.0,
+        ((hex >> 8) & 0xff) as f32 / 255.0,
+        (hex & 0xff) as f32 / 255.0,
+        ((hex >> 24) & 0xff) as f32 / 255.0,
+    )
+}
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+fn linear_to_srgb(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+}
+fn oklab_to_linear_srgb(l: f32, a: f32, b: f32) -> (f32, f32, f32) {
+    let l_ = (l + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+    let m_ = (l - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+    let s_ = (l - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+    (
+         4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    )
+}
+fn linear_srgb_to_oklab(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.0514459929 * 0.0 + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+}
+/// CIE Lab (D50) <-> linear sRGB (D65 via Bradford chromatic adaptation).
+fn lab_to_linear_srgb(l: f32, a: f32, b: f32) -> (f32, f32, f32) {
+    const K: f32 = 24389.0 / 27.0;
+    const E: f32 = 216.0 / 24389.0;
+    let fy = (l + 16.0) / 116.0;
+    let fx = a / 500.0 + fy;
+    let fz = fy - b / 200.0;
+    let xr = if fx.powi(3) > E { fx.powi(3) } else { (116.0 * fx - 16.0) / K };
+    let yr = if l > K * E { ((l + 16.0) / 116.0).powi(3) } else { l / K };
+    let zr = if fz.powi(3) > E { fz.powi(3) } else { (116.0 * fz - 16.0) / K };
+    // D50 white point
+    let (x50, y50, z50) = (xr * 0.3457 / 0.3585, yr, zr * (1.0 - 0.3457 - 0.3585) / 0.3585);
+    // D50 XYZ -> D65 XYZ (Bradford)
+    let x65 =  0.9554734 * x50 - 0.0230985 * y50 + 0.0632593 * z50;
+    let y65 = -0.0283697 * x50 + 1.0099955 * y50 + 0.0210414 * z50;
+    let z65 =  0.0123140 * x50 - 0.0205077 * y50 + 1.3303659 * z50;
+    (
+         3.2409699 * x65 - 1.5373832 * y65 - 0.4986108 * z65,
+        -0.9692436 * x65 + 1.8759675 * y65 + 0.0415551 * z65,
+         0.0556301 * x65 - 0.2039770 * y65 + 1.0569715 * z65,
+    )
+}
+fn linear_srgb_to_lab(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    const K: f32 = 24389.0 / 27.0;
+    const E: f32 = 216.0 / 24389.0;
+    // Linear sRGB -> D65 XYZ -> D50 XYZ (Bradford)
+    let x65 = 0.4123908 * r + 0.3575843 * g + 0.1804808 * b;
+    let y65 = 0.2126390 * r + 0.7151687 * g + 0.0721923 * b;
+    let z65 = 0.0193308 * r + 0.1191948 * g + 0.9505322 * b;
+    let x50 =  1.0479298 * x65 + 0.0229468 * y65 - 0.0501922 * z65;
+    let y50 =  0.0296278 * x65 + 0.9904345 * y65 - 0.0170738 * z65;
+    let z50 = -0.0092430 * x65 + 0.0150551 * y65 + 0.7518743 * z65;
+    let f = |t: f32| if t > E { t.cbrt() } else { (K * t + 16.0) / 116.0 };
+    let fx = f(x50 / (0.3457 / 0.3585));
+    let fy = f(y50);
+    let fz = f(z50 / ((1.0 - 0.3457 - 0.3585) / 0.3585));
+    (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+}
+fn parse_ok_lab_lch(name: &str, args: &[(V, Pos)], at: Pos) -> Res<Option<u32>> {
+    // Reject CSS relative color syntax (`from <color> ...`) and commas cleanly.
+    if args.iter().any(|(x, _)| matches!(x, V::Comma) || matches!(x, V::Ident(s) if s.eq_ignore_ascii_case("from"))) {
+        return err(at, format!("This form of {name}() is not supported yet"));
+    }
+    let slash_pos = args.iter().position(|(x, _)| *x == V::Slash);
+    let (channels, alpha_slice) = match slash_pos {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (args, None),
+    };
+    if channels.len() != 3 {
+        return err(at, format!("{name}() needs 3 color values"));
+    }
+    let alpha = match alpha_slice {
+        None => 1.0,
+        Some([(V::Num(n), _)]) => n.clamp(0.0, 1.0),
+        Some([(V::Pct(p), _)]) => p.clamp(0.0, 1.0),
+        Some([(V::Ident(s), _)]) if s.eq_ignore_ascii_case("none") => 0.0,
+        _ => return err(at, format!("Invalid alpha in {name}()")),
+    };
+    let num_or_pct = |v: &(V, Pos), pct_scale: f32| -> Res<f32> {
+        match &v.0 {
+            V::Num(n) => Ok(*n),
+            V::Pct(p) => Ok(p * pct_scale),
+            V::Ident(s) if s.eq_ignore_ascii_case("none") => Ok(0.0),
+            V::Func(f, inner) if f == "calc" => match eval_calc(inner, v.1)? {
+                CalcVal::Num(n) => Ok(n),
+                CalcVal::Len { px: 0.0, pct, vw: 0.0, vh: 0.0 } => Ok(pct * pct_scale),
+                _ => err(v.1, format!("Invalid calc() value in {name}()")),
+            },
+            _ => err(v.1, format!("Invalid value in {name}()")),
+        }
+    };
+    let (lr, lg, lb) = match name {
+        "oklab" => {
+            let l = num_or_pct(&channels[0], 1.0)?.clamp(0.0, 1.0);
+            let a = num_or_pct(&channels[1], 0.4)?;
+            let b = num_or_pct(&channels[2], 0.4)?;
+            oklab_to_linear_srgb(l, a, b)
+        }
+        "oklch" => {
+            let l = num_or_pct(&channels[0], 1.0)?.clamp(0.0, 1.0);
+            let c = num_or_pct(&channels[1], 0.4)?.max(0.0);
+            let h_deg = match &channels[2].0 {
+                V::Num(n) => *n,
+                V::Dim(n, u) if u == "deg" => *n,
+                V::Dim(n, u) if u == "rad" => n.to_degrees(),
+                V::Dim(n, u) if u == "grad" => n * 0.9,
+                V::Dim(n, u) if u == "turn" => n * 360.0,
+                V::Ident(s) if s.eq_ignore_ascii_case("none") => 0.0,
+                _ => return err(channels[2].1, "Hue in oklch() must be a number or angle"),
+            };
+            let h = h_deg.to_radians();
+            oklab_to_linear_srgb(l, c * h.cos(), c * h.sin())
+        }
+        _ => {
+            // CIE lab()
+            let l = num_or_pct(&channels[0], 100.0)?.clamp(0.0, 100.0);
+            let a = num_or_pct(&channels[1], 125.0)?;
+            let b = num_or_pct(&channels[2], 125.0)?;
+            lab_to_linear_srgb(l, a, b)
+        }
+    };
+    Ok(Some(pack_rgba(linear_to_srgb(lr), linear_to_srgb(lg), linear_to_srgb(lb), alpha)))
+}
+
+fn parse_color_mix(args: &[(V, Pos)], at: Pos) -> Res<Option<u32>> {
+    let parts: Vec<&[(V, Pos)]> = args.split(|(x, _)| *x == V::Comma).collect();
+    if parts.len() != 3 {
+        return err_hint(at, "color-mix() needs a color space and two colors", "Such as color-mix(in oklab, #0ea5e9 50%, transparent)");
+    }
+    let method = parts[0];
+    let Some((V::Ident(in_kw), _)) = method.first() else {
+        return err(at, "color-mix() must start with in <color-space>");
+    };
+    if !in_kw.eq_ignore_ascii_case("in") || method.len() < 2 {
+        return err(at, "color-mix() must start with in <color-space>");
+    }
+    let space = match &method[1].0 {
+        V::Ident(s) => s.to_ascii_lowercase(),
+        _ => return err(method[1].1, "Expected a color space in color-mix()"),
+    };
+    if !matches!(space.as_str(), "srgb" | "srgb-linear" | "oklab" | "oklch" | "lab") {
+        return err_hint(method[1].1, format!("Color space {space} in color-mix() is not supported yet"), "Available: oklab, oklch, srgb, srgb-linear and lab");
+    }
+    let hue_mode = if method.len() == 2 {
+        "shorter"
+    } else if space == "oklch" && method.len() == 4 {
+        match (&method[2].0, &method[3].0) {
+            (V::Ident(m), V::Ident(h)) if h.eq_ignore_ascii_case("hue") && matches!(m.to_ascii_lowercase().as_str(), "shorter" | "longer" | "increasing" | "decreasing") => {
+                match m.to_ascii_lowercase().as_str() {
+                    "longer" => "longer",
+                    "increasing" => "increasing",
+                    "decreasing" => "decreasing",
+                    _ => "shorter",
+                }
+            }
+            _ => return err(at, "Invalid hue interpolation in color-mix()"),
+        }
+    } else {
+        return err(at, "Invalid color space specification in color-mix()");
+    };
+
+    let parse_stop = |slice: &[(V, Pos)]| -> Res<(u32, Option<f32>)> {
+        let mut col = None;
+        let mut pct = None;
+        for item in slice {
+            match &item.0 {
+                V::Pct(p) => {
+                    if pct.is_some() || *p < 0.0 || *p > 1.0 {
+                        return err(item.1, "Percentage in color-mix() must be between 0% and 100%");
+                    }
+                    pct = Some(*p);
+                }
+                _ => {
+                    if col.is_some() {
+                        return err(item.1, "Unexpected extra value in color-mix()");
+                    }
+                    let Some(c) = color(item)? else {
+                        return err(item.1, "currentColor in color-mix() is not supported yet");
+                    };
+                    col = Some(c);
+                }
+            }
+        }
+        match col {
+            Some(c) => Ok((c, pct)),
+            None => err(at, "A color is missing in color-mix()"),
+        }
+    };
+    let (c1, p1_opt) = parse_stop(parts[1])?;
+    let (c2, p2_opt) = parse_stop(parts[2])?;
+    let (mut p1, mut p2) = match (p1_opt, p2_opt) {
+        (None, None) => (0.5, 0.5),
+        (Some(a), None) => (a, 1.0 - a),
+        (None, Some(b)) => (1.0 - b, b),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let sum = p1 + p2;
+    if sum <= 0.0 {
+        return err(at, "Percentages in color-mix() cannot sum to 0%");
+    }
+    let alpha_mul = if sum < 1.0 { sum } else { 1.0 };
+    p1 /= sum;
+    p2 /= sum;
+
+    let (r1, g1, b1, a1) = unpack_rgba(c1);
+    let (r2, g2, b2, a2) = unpack_rgba(c2);
+    let a = p1 * a1 + p2 * a2;
+    if a <= 0.0 {
+        return Ok(Some(0));
+    }
+    let mix3 = |x: (f32, f32, f32), y: (f32, f32, f32)| -> (f32, f32, f32) {
+        (
+            (p1 * a1 * x.0 + p2 * a2 * y.0) / a,
+            (p1 * a1 * x.1 + p2 * a2 * y.1) / a,
+            (p1 * a1 * x.2 + p2 * a2 * y.2) / a,
+        )
+    };
+    let (sr, sg, sb) = match space.as_str() {
+        "srgb" => mix3((r1, g1, b1), (r2, g2, b2)),
+        "srgb-linear" => {
+            let (lr, lg, lb) = mix3(
+                (srgb_to_linear(r1), srgb_to_linear(g1), srgb_to_linear(b1)),
+                (srgb_to_linear(r2), srgb_to_linear(g2), srgb_to_linear(b2)),
+            );
+            (linear_to_srgb(lr), linear_to_srgb(lg), linear_to_srgb(lb))
+        }
+        "oklab" => {
+            let o1 = linear_srgb_to_oklab(srgb_to_linear(r1), srgb_to_linear(g1), srgb_to_linear(b1));
+            let o2 = linear_srgb_to_oklab(srgb_to_linear(r2), srgb_to_linear(g2), srgb_to_linear(b2));
+            let (l, ca, cb) = mix3(o1, o2);
+            let (lr, lg, lb) = oklab_to_linear_srgb(l, ca, cb);
+            (linear_to_srgb(lr), linear_to_srgb(lg), linear_to_srgb(lb))
+        }
+        "oklch" => {
+            let o1 = linear_srgb_to_oklab(srgb_to_linear(r1), srgb_to_linear(g1), srgb_to_linear(b1));
+            let o2 = linear_srgb_to_oklab(srgb_to_linear(r2), srgb_to_linear(g2), srgb_to_linear(b2));
+            let (l1, ch1, h1) = (o1.0, o1.1.hypot(o1.2), o1.2.atan2(o1.1).to_degrees().rem_euclid(360.0));
+            let (l2, ch2, h2) = (o2.0, o2.1.hypot(o2.2), o2.2.atan2(o2.1).to_degrees().rem_euclid(360.0));
+            let l = (p1 * a1 * l1 + p2 * a2 * l2) / a;
+            let ch = (p1 * a1 * ch1 + p2 * a2 * ch2) / a;
+            let h_deg = if a1 == 0.0 || ch1 < 1e-4 {
+                h2
+            } else if a2 == 0.0 || ch2 < 1e-4 {
+                h1
+            } else {
+                let (mut a_h, mut b_h) = (h1, h2);
+                let diff = b_h - a_h;
+                match hue_mode {
+                    "shorter" => {
+                        if diff > 180.0 { a_h += 360.0; } else if diff < -180.0 { b_h += 360.0; }
+                    }
+                    "longer" => {
+                        if diff > 0.0 && diff < 180.0 { a_h += 360.0; } else if diff > -180.0 && diff <= 0.0 { b_h += 360.0; }
+                    }
+                    "increasing" => { if b_h < a_h { b_h += 360.0; } }
+                    "decreasing" => { if a_h < b_h { a_h += 360.0; } }
+                    _ => {}
+                }
+                (p1 * a_h + p2 * b_h).rem_euclid(360.0)
+            };
+            let hr = h_deg.to_radians();
+            let (lr, lg, lb) = oklab_to_linear_srgb(l, ch * hr.cos(), ch * hr.sin());
+            (linear_to_srgb(lr), linear_to_srgb(lg), linear_to_srgb(lb))
+        }
+        _ => {
+            let l1 = linear_srgb_to_lab(srgb_to_linear(r1), srgb_to_linear(g1), srgb_to_linear(b1));
+            let l2 = linear_srgb_to_lab(srgb_to_linear(r2), srgb_to_linear(g2), srgb_to_linear(b2));
+            let (l, ca, cb) = mix3(l1, l2);
+            let (lr, lg, lb) = lab_to_linear_srgb(l, ca, cb);
+            (linear_to_srgb(lr), linear_to_srgb(lg), linear_to_srgb(lb))
+        }
+    };
+    Ok(Some(pack_rgba(sr, sg, sb, a * alpha_mul)))
 }
 
 fn hsl_rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
@@ -1897,13 +2644,25 @@ fn gradient(v: &(V, Pos)) -> Res<Option<String>> {
     Ok(Some(format!("Gradient {{ shape: {shape}, stops: &[{}], repeat: {repeat} }}", stops.join(", "))))
 }
 
+enum Feat {
+    Cond(String),
+    Always,
+    Never,
+}
+
+enum MediaResult {
+    Always,
+    Never,
+    Some(Vec<Vec<String>>),
+}
+
 /// `(min-width: 600px) and (orientation: landscape), (max-height: 400px)`: lists of which one has to hold,
 /// with conditions that all have to hold.
-fn media(text: &str, base: usize) -> Res<Vec<Vec<String>>> {
-    const LIKE: &str = "Available: min-width, max-width, min-height, max-height, orientation, prefers-color-scheme and prefers-reduced-motion, such as @media (max-width: 600px)";
+fn media(text: &str, base: usize) -> Res<MediaResult> {
+    const LIKE: &str = "Available: min-width, max-width, min-height, max-height, orientation, prefers-color-scheme, prefers-reduced-motion, hover and pointer, such as @media (max-width: 600px)";
     let whole = (base, base + text.trim_end().len().max(1));
     let mut p = Parser::new(text);
-    let mut any = vec![Vec::new()];
+    let mut branches: Vec<Option<Vec<String>>> = vec![Some(Vec::new())];
     // Whether a condition, or `and`, comes next.
     let mut want = true;
     while let Ok(t) = { p.skip_whitespace(); p.next().cloned() } {
@@ -1914,14 +2673,22 @@ fn media(text: &str, base: usize) -> Res<Vec<Vec<String>>> {
             Token::Ident(s) if want && s.eq_ignore_ascii_case("only") => {}
             Token::Ident(s) if !want && s.eq_ignore_ascii_case("and") => want = true,
             Token::Comma if !want => {
-                any.push(Vec::new());
+                branches.push(Some(Vec::new()));
                 want = true;
             }
             Token::ParenthesisBlock if want => {
                 let mut v = Vec::new();
                 let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { read_values(p, &mut v); Ok(()) });
                 v.iter_mut().for_each(|x| x.1 = (x.1 .0 + base, x.1 .1 + base));
-                any.last_mut().unwrap().push(feature(&v, at, LIKE)?);
+                match feature(&v, at, LIKE)? {
+                    Feat::Always => {}
+                    Feat::Never => *branches.last_mut().unwrap() = None,
+                    Feat::Cond(c) => {
+                        if let Some(list) = branches.last_mut().unwrap() {
+                            list.push(c);
+                        }
+                    }
+                }
                 want = false;
             }
             Token::Ident(s) if s.eq_ignore_ascii_case("not") => return err_hint(whole, "not in @media is not supported yet", "Turn the condition around, such as min-width instead of not max-width"),
@@ -1933,14 +2700,21 @@ fn media(text: &str, base: usize) -> Res<Vec<Vec<String>>> {
     if want {
         return err_hint(whole, "The @media condition is not complete", LIKE);
     }
-    Ok(any)
+    let alive: Vec<Vec<String>> = branches.into_iter().flatten().collect();
+    if alive.is_empty() {
+        return Ok(MediaResult::Never);
+    }
+    if alive.iter().any(Vec::is_empty) {
+        return Ok(MediaResult::Always);
+    }
+    Ok(MediaResult::Some(alive))
 }
 /// What is in one pair of brackets.
-fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
+fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<Feat> {
     let px = |x: &(V, Pos)| match &x.0 { V::Dim(n, u) if u == "em" => Ok(n * 16.0), _ => pixels(x, false) };
     let range = |name: &str, lo: f32, hi: f32| {
         let n = |v: f32| if v.is_infinite() { "f32::INFINITY".to_string() } else { f(v) };
-        format!("Cond::{}({}, {})", if name == "width" { "Width" } else { "Height" }, n(lo), n(hi))
+        Feat::Cond(format!("Cond::{}({}, {})", if name == "width" { "Width" } else { "Height" }, n(lo), n(hi)))
     };
     let side = |x: &(V, Pos)| matches!(&x.0, V::Ident(s) if s == "width" || s == "height");
     // `600px <= width < 900px` and shorter forms.
@@ -1973,7 +2747,8 @@ fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
         return Ok(range(name, lo, hi));
     }
     match v {
-        [(V::Ident(s), _)] if s == "prefers-reduced-motion" => Ok("Cond::Calm(true)".into()),
+        [(V::Ident(s), _)] if s == "prefers-reduced-motion" => Ok(Feat::Cond("Cond::Calm(true)".into())),
+        [(V::Ident(s), _)] if matches!(s.as_str(), "hover" | "any-hover" | "pointer" | "any-pointer") => Ok(Feat::Always),
         [(V::Ident(name), p), (V::Other(c), _), x] if c == ":" => match name.as_str() {
             "min-width" => Ok(range("width", px(x)?, f32::INFINITY)),
             "max-width" => Ok(range("width", 0.0, px(x)?)),
@@ -1981,9 +2756,17 @@ fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
             "min-height" => Ok(range("height", px(x)?, f32::INFINITY)),
             "max-height" => Ok(range("height", 0.0, px(x)?)),
             "height" => Ok(range("height", px(x)?, px(x)?)),
-            "orientation" => keyword(x, &[("landscape", "Cond::Landscape(true)"), ("portrait", "Cond::Landscape(false)")]),
-            "prefers-color-scheme" => keyword(x, &[("dark", "Cond::Dark(true)"), ("light", "Cond::Dark(false)")]),
-            "prefers-reduced-motion" => keyword(x, &[("reduce", "Cond::Calm(true)"), ("no-preference", "Cond::Calm(false)")]),
+            "orientation" => Ok(Feat::Cond(keyword(x, &[("landscape", "Cond::Landscape(true)"), ("portrait", "Cond::Landscape(false)")])?)),
+            "prefers-color-scheme" => Ok(Feat::Cond(keyword(x, &[("dark", "Cond::Dark(true)"), ("light", "Cond::Dark(false)")])?)),
+            "prefers-reduced-motion" => Ok(Feat::Cond(keyword(x, &[("reduce", "Cond::Calm(true)"), ("no-preference", "Cond::Calm(false)")])?)),
+            "hover" | "any-hover" => match keyword(x, &[("hover", "1"), ("none", "0")])?.as_str() {
+                "1" => Ok(Feat::Always),
+                _ => Ok(Feat::Never),
+            },
+            "pointer" | "any-pointer" => match keyword(x, &[("fine", "1"), ("coarse", "0"), ("none", "0")])?.as_str() {
+                "1" => Ok(Feat::Always),
+                _ => Ok(Feat::Never),
+            },
             _ => err_hint(*p, format!("{name} in @media is not supported yet"), like),
         },
         [(V::Ident(name), p), ..] => err_hint(*p, format!("{name} in @media is not supported yet"), like),
@@ -1991,15 +2774,121 @@ fn feature(v: &[(V, Pos)], at: Pos, like: &str) -> Res<String> {
     }
 }
 
+/// Evaluates a `@supports` condition at compile time against the CSS features Recur supports.
+fn eval_supports(text: &str, base: usize) -> Res<bool> {
+    let whole = (base, base + text.trim_end().len().max(1));
+    let mut p = Parser::new(text);
+    let r = parse_supports_cond(&mut p, base, whole)?;
+    p.skip_whitespace();
+    if !p.is_exhausted() {
+        return err(whole, "This @supports condition cannot be read");
+    }
+    Ok(r)
+}
+
+fn parse_supports_cond(p: &mut Parser, base: usize, whole: Pos) -> Res<bool> {
+    p.skip_whitespace();
+    if p.try_parse(|p| p.expect_ident_matching("not")).is_ok() {
+        return Ok(!parse_supports_in_parens(p, base, whole)?);
+    }
+    let mut val = parse_supports_in_parens(p, base, whole)?;
+    let mut op: Option<&'static str> = None;
+    loop {
+        p.skip_whitespace();
+        if p.is_exhausted() {
+            break;
+        }
+        let next_op = if p.try_parse(|p| p.expect_ident_matching("and")).is_ok() {
+            "and"
+        } else if p.try_parse(|p| p.expect_ident_matching("or")).is_ok() {
+            "or"
+        } else {
+            return err(whole, "This @supports condition cannot be read");
+        };
+        if let Some(prev) = op {
+            if prev != next_op {
+                return err(whole, "Use parentheses to mix and and or in @supports");
+            }
+        }
+        op = Some(next_op);
+        let rhs = parse_supports_in_parens(p, base, whole)?;
+        val = if next_op == "and" { val && rhs } else { val || rhs };
+    }
+    Ok(val)
+}
+
+fn parse_supports_in_parens(p: &mut Parser, base: usize, whole: Pos) -> Res<bool> {
+    p.skip_whitespace();
+    match p.next().cloned() {
+        Ok(Token::ParenthesisBlock) => {
+            let mut inner_res: Option<Res<bool>> = None;
+            let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> {
+                p.skip_whitespace();
+                // Check if it is `(prop: val)` declaration test first.
+                let is_decl = p.try_parse(|p| -> Result<String, ()> {
+                    let Token::Ident(name) = p.next().map_err(|_| ())?.clone() else { return Err(()) };
+                    p.expect_colon().map_err(|_| ())?;
+                    Ok(name.to_string())
+                });
+                if let Ok(prop) = is_decl {
+                    let mut vals = Vec::new();
+                    read_values(p, &mut vals);
+                    inner_res = Some(Ok(supports_decl(&prop, &vals)));
+                    return Ok(());
+                }
+                let r = parse_supports_cond(p, base, whole);
+                inner_res = Some(r);
+                Ok(())
+            });
+            inner_res.unwrap_or_else(|| err(whole, "This @supports condition cannot be read"))
+        }
+        Ok(Token::Function(_)) => {
+            let _ = p.parse_nested_block(|p| -> Result<(), cssparser::ParseError<()>> { while p.next().is_ok() {} Ok(()) });
+            Ok(false)
+        }
+        _ => err(whole, "This @supports condition cannot be read"),
+    }
+}
+
+fn supports_decl(prop: &str, vals: &[(V, Pos)]) -> bool {
+    if vals.is_empty() {
+        return false;
+    }
+    let name = if prop.starts_with("--") { prop.to_string() } else { prop.to_ascii_lowercase() };
+    if name.starts_with("--") {
+        return true;
+    }
+    fn has_var(v: &[(V, Pos)]) -> bool {
+        v.iter().any(|(x, _)| match x {
+            V::Func(n, args) => n == "var" || has_var(args),
+            _ => false,
+        })
+    }
+    if has_var(vals) {
+        return PROPERTIES.contains(&name.as_str());
+    }
+    let known = Known { fonts: &[], keys: &[] };
+    declaration(&name, (0, 0), vals, &known, &mut Vec::new()).is_ok()
+}
+
 /// What `transition` and `animation` can change smoothly.
 const MOVES: &[(&str, &str)] = &[
     ("all", "All"), ("color", "Color"), ("background", "Background"), ("background-color", "Background"), ("border-color", "BorderColor"), ("border-top-color", "BorderColor"),
-    ("border-right-color", "BorderColor"), ("border-bottom-color", "BorderColor"), ("border-left-color", "BorderColor"), ("border-width", "BorderWidth"), ("border-radius", "Radius"),
+    ("border-right-color", "BorderColor"), ("border-bottom-color", "BorderColor"), ("border-left-color", "BorderColor"),
+    ("border-inline-color", "BorderColor"), ("border-inline-start-color", "BorderColor"), ("border-inline-end-color", "BorderColor"),
+    ("border-block-color", "BorderColor"), ("border-block-start-color", "BorderColor"), ("border-block-end-color", "BorderColor"),
+    ("border-width", "BorderWidth"), ("border-radius", "Radius"),
     ("outline", "Outline"), ("outline-color", "Outline"), ("outline-width", "Outline"), ("outline-offset", "Outline"), ("opacity", "Opacity"), ("transform", "Transform"),
-    ("box-shadow", "Shadow"), ("accent-color", "Accent"), ("width", "Width"), ("height", "Height"), ("min-width", "MinWidth"), ("min-height", "MinHeight"), ("max-width", "MaxWidth"),
-    ("max-height", "MaxHeight"), ("margin", "Margin"), ("margin-top", "Margin"), ("margin-right", "Margin"), ("margin-bottom", "Margin"), ("margin-left", "Margin"),
+    ("box-shadow", "Shadow"), ("accent-color", "Accent"), ("width", "Width"), ("height", "Height"), ("inline-size", "Width"), ("block-size", "Height"),
+    ("min-width", "MinWidth"), ("min-height", "MinHeight"), ("min-inline-size", "MinWidth"), ("min-block-size", "MinHeight"),
+    ("max-width", "MaxWidth"), ("max-height", "MaxHeight"), ("max-inline-size", "MaxWidth"), ("max-block-size", "MaxHeight"),
+    ("margin", "Margin"), ("margin-top", "Margin"), ("margin-right", "Margin"), ("margin-bottom", "Margin"), ("margin-left", "Margin"),
+    ("margin-inline", "Margin"), ("margin-inline-start", "Margin"), ("margin-inline-end", "Margin"), ("margin-block", "Margin"), ("margin-block-start", "Margin"), ("margin-block-end", "Margin"),
     ("padding", "Padding"), ("padding-top", "Padding"), ("padding-right", "Padding"), ("padding-bottom", "Padding"), ("padding-left", "Padding"),
-    ("inset", "Inset"), ("top", "Inset"), ("right", "Inset"), ("bottom", "Inset"), ("left", "Inset"), ("gap", "Gap"), ("row-gap", "Gap"), ("column-gap", "Gap"),
+    ("padding-inline", "Padding"), ("padding-inline-start", "Padding"), ("padding-inline-end", "Padding"), ("padding-block", "Padding"), ("padding-block-start", "Padding"), ("padding-block-end", "Padding"),
+    ("inset", "Inset"), ("top", "Inset"), ("right", "Inset"), ("bottom", "Inset"), ("left", "Inset"),
+    ("inset-inline", "Inset"), ("inset-inline-start", "Inset"), ("inset-inline-end", "Inset"), ("inset-block", "Inset"), ("inset-block-start", "Inset"), ("inset-block-end", "Inset"),
+    ("gap", "Gap"), ("row-gap", "Gap"), ("column-gap", "Gap"),
     ("flex", "Flex"), ("flex-grow", "Flex"), ("flex-shrink", "Flex"), ("flex-basis", "Flex"), ("font-size", "FontSize"), ("letter-spacing", "LetterSpacing"), ("line-height", "LineHeight"),
 ];
 fn moves(v: &(V, Pos), place: &str) -> Res<Vec<String>> {
@@ -2352,21 +3241,86 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
         }
         "row-gap" => single(format!("Decl::RowGap({})", length(one(v, at)?, false, false)?)),
         "column-gap" => single(format!("Decl::ColumnGap({})", length(one(v, at)?, false, false)?)),
-        "width" | "height" | "min-width" | "min-height" => {
-            let k = match name { "width" => "Width", "height" => "Height", "min-width" => "MinWidth", _ => "MinHeight" };
+        "width" | "height" | "min-width" | "min-height" | "inline-size" | "block-size" | "min-inline-size" | "min-block-size" => {
+            let k = match name {
+                "width" | "inline-size" => "Width",
+                "height" | "block-size" => "Height",
+                "min-width" | "min-inline-size" => "MinWidth",
+                _ => "MinHeight",
+            };
             single(format!("Decl::{k}({})", length(one(v, at)?, true, false)?))
         }
-        "max-width" | "max-height" => {
-            let k = if name == "max-width" { "MaxWidth" } else { "MaxHeight" };
+        "max-width" | "max-height" | "max-inline-size" | "max-block-size" => {
+            let k = if matches!(name, "max-width" | "max-inline-size") { "MaxWidth" } else { "MaxHeight" };
             let x = one(v, at)?;
             single(if x.0 == V::Ident("none".into()) { format!("Decl::{k}(Len::Auto)") } else { format!("Decl::{k}({})", length(x, false, false)?) })
         }
         "margin" => Ok(four(v, at, |x| length(x, true, true))?.iter().enumerate().map(|(i, l)| format!("Decl::Margin({i}, {l})")).collect()),
+        "margin-inline" | "margin-block" => {
+            let (s, e) = if name == "margin-inline" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::Margin({s}, {})", length(a, true, true)?), format!("Decl::Margin({e}, {})", length(b, true, true)?)])
+        }
+        "margin-inline-start" | "margin-inline-end" | "margin-block-start" | "margin-block-end" => {
+            let i = match name { "margin-inline-start" => 3, "margin-inline-end" => 1, "margin-block-start" => 0, _ => 2 };
+            single(format!("Decl::Margin({i}, {})", length(one(v, at)?, true, true)?))
+        }
         "padding" => Ok(four(v, at, |x| length(x, false, false))?.iter().enumerate().map(|(i, l)| format!("Decl::Padding({i}, {l})")).collect()),
+        "padding-inline" | "padding-block" => {
+            let (s, e) = if name == "padding-inline" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::Padding({s}, {})", length(a, false, false)?), format!("Decl::Padding({e}, {})", length(b, false, false)?)])
+        }
+        "padding-inline-start" | "padding-inline-end" | "padding-block-start" | "padding-block-end" => {
+            let i = match name { "padding-inline-start" => 3, "padding-inline-end" => 1, "padding-block-start" => 0, _ => 2 };
+            single(format!("Decl::Padding({i}, {})", length(one(v, at)?, false, false)?))
+        }
+        "inset-inline" | "inset-block" => {
+            let (s, e) = if name == "inset-inline" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::Inset({s}, {})", length(a, true, true)?), format!("Decl::Inset({e}, {})", length(b, true, true)?)])
+        }
+        "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
+            let i = match name { "inset-inline-start" => 3, "inset-inline-end" => 1, "inset-block-start" => 0, _ => 2 };
+            single(format!("Decl::Inset({i}, {})", length(one(v, at)?, true, true)?))
+        }
         "border" => border_side(v, &[0, 1, 2, 3]),
+        "border-inline" => border_side(v, &[3, 1]),
+        "border-inline-start" => border_side(v, &[3]),
+        "border-inline-end" => border_side(v, &[1]),
+        "border-block" => border_side(v, &[0, 2]),
+        "border-block-start" => border_side(v, &[0]),
+        "border-block-end" => border_side(v, &[2]),
         "border-width" => Ok(four(v, at, border_width)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderWidth({i}, {l})")).collect()),
+        "border-inline-width" | "border-block-width" => {
+            let (s, e) = if name == "border-inline-width" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::BorderWidth({s}, {})", border_width(a)?), format!("Decl::BorderWidth({e}, {})", border_width(b)?)])
+        }
+        "border-inline-start-width" | "border-inline-end-width" | "border-block-start-width" | "border-block-end-width" => {
+            let i = match name { "border-inline-start-width" => 3, "border-inline-end-width" => 1, "border-block-start-width" => 0, _ => 2 };
+            single(format!("Decl::BorderWidth({i}, {})", border_width(one(v, at)?)?))
+        }
         "border-style" => Ok(four(v, at, border_style)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderStyle({i}, {l})")).collect()),
+        "border-inline-style" | "border-block-style" => {
+            let (s, e) = if name == "border-inline-style" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::BorderStyle({s}, {})", border_style(a)?), format!("Decl::BorderStyle({e}, {})", border_style(b)?)])
+        }
+        "border-inline-start-style" | "border-inline-end-style" | "border-block-start-style" | "border-block-end-style" => {
+            let i = match name { "border-inline-start-style" => 3, "border-inline-end-style" => 1, "border-block-start-style" => 0, _ => 2 };
+            single(format!("Decl::BorderStyle({i}, {})", border_style(one(v, at)?)?))
+        }
         "border-color" => Ok(four(v, at, border_paint)?.iter().enumerate().map(|(i, l)| format!("Decl::BorderColor({i}, {l})")).collect()),
+        "border-inline-color" | "border-block-color" => {
+            let (s, e) = if name == "border-inline-color" { (3, 1) } else { (0, 2) };
+            let (a, b) = match v { [a] => (a, a), [a, b] => (a, b), _ => return err(at, format!("{name} takes 1 or 2 values")) };
+            Ok(vec![format!("Decl::BorderColor({s}, {})", border_paint(a)?), format!("Decl::BorderColor({e}, {})", border_paint(b)?)])
+        }
+        "border-inline-start-color" | "border-inline-end-color" | "border-block-start-color" | "border-block-end-color" => {
+            let i = match name { "border-inline-start-color" => 3, "border-inline-end-color" => 1, "border-block-start-color" => 0, _ => 2 };
+            single(format!("Decl::BorderColor({i}, {})", border_paint(one(v, at)?)?))
+        }
         "border-radius" => {
             if let Some(x) = v.iter().find(|x| x.0 == V::Slash) {
                 return err(x.1, "Elliptical corners ( / ) are not supported yet");
@@ -2376,8 +3330,14 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             }
             Ok(four(v, at, |x| pixels(x, false))?.iter().enumerate().map(|(i, l)| format!("Decl::Radius({i}, {})", f(*l))).collect())
         }
-        "border-top-left-radius" | "border-top-right-radius" | "border-bottom-right-radius" | "border-bottom-left-radius" => {
-            let i = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"].iter().position(|n| *n == name).unwrap();
+        "border-top-left-radius" | "border-top-right-radius" | "border-bottom-right-radius" | "border-bottom-left-radius"
+        | "border-start-start-radius" | "border-start-end-radius" | "border-end-end-radius" | "border-end-start-radius" => {
+            let i = match name {
+                "border-top-left-radius" | "border-start-start-radius" => 0,
+                "border-top-right-radius" | "border-start-end-radius" => 1,
+                "border-bottom-right-radius" | "border-end-end-radius" => 2,
+                _ => 3,
+            };
             single(format!("Decl::Radius({i}, {})", f(pixels(one(v, at)?, false)?)))
         }
         "background-color" => single(format!("Decl::Background({})", solid(one(v, at)?)?)),

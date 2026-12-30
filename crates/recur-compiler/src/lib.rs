@@ -9,6 +9,7 @@ mod flow;
 mod jsx;
 mod later;
 mod native;
+mod shake;
 pub mod svg;
 mod types;
 mod ui;

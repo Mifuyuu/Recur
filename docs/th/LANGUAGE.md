@@ -5,7 +5,7 @@
 
 เรื่องที่มีหน้าของตัวเอง
 
-- **หน้าจอ:** [CSS](reference/css.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md)
+- **หน้าจอ:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md)
 - **โค้ด:** [useRef](guide/ref.md), [async และ await](guide/async.md), [งานหนักด้วย Rust](guide/native.md)
 - **ข้อมูล:** [ไฟล์ของแอป](guide/files.md), [ไฟล์ที่ผู้ใช้เลือก](guide/picked-files.md), [อินเทอร์เน็ต](guide/network.md)
 - **อ้างอิง:** [recur.json](reference/recur-json.md), [รหัส error และเพดาน](reference/errors.md), [recur dev](guide/dev.md)
