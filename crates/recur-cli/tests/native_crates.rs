@@ -116,7 +116,7 @@ pub fn math_double(input: MathDoubleInput, _job: &Job<MathDoubleEvent>) -> Resul
     assert_eq!(new, ["[[package]]\nname = \"math_helper\"\nversion = \"0.1.0\""]);
 
     // They stay when nothing else of the build is left.
-    assert!(Command::new(recur).arg("clean").arg(&app).status().unwrap().success());
+    assert!(Command::new(recur).arg("clean").arg(&app).output().unwrap().status.success());
     assert_eq!(build(), versions);
 
     let _ = std::fs::remove_dir_all(&root);

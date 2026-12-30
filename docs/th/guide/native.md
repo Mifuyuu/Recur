@@ -61,7 +61,7 @@ my-helper = { path = "../my-helper" }
 - `path` เริ่มจากโฟลเดอร์ `native`
 - build ครั้งแรกหลังเพิ่ม crate ต้องต่ออินเทอร์เน็ตเพื่อดาวน์โหลด ครั้งต่อไปไม่ต้อง
 - `recur build` เขียนเวอร์ชันที่ใช้จริงลงใน `native/Cargo.lock` ให้เก็บไฟล์นี้ไว้กับโค้ด ทุก build หลังจากนั้นจะใช้เวอร์ชันเดิม ทั้งหลัง `recur clean` และบนเครื่องอื่น
-- ส่วนของ Recur เองใช้เวอร์ชันที่ทดสอบมาแล้วเสมอ ยกเว้นเมื่อ crate ของคุณต้องใช้ crate ตัวเดียวกันในเวอร์ชันอื่น ถ้าเปลี่ยนไปใช้ Recur เวอร์ชันอื่น build ครั้งถัดไปจะใช้เวอร์ชันของ Recur ตัวนั้น และแก้ `native/Cargo.lock` ให้
+- ส่วนของ Recur เองใช้เวอร์ชันที่ Recur ทดสอบมาแล้ว ยกเว้นเมื่อ crate ของคุณต้องใช้ crate ตัวเดียวกันในเวอร์ชันอื่น ถ้าเปลี่ยนไปใช้ Recur เวอร์ชันอื่น build ครั้งถัดไปจะใช้เวอร์ชันของ Recur ตัวนั้น และแก้ `native/Cargo.lock` ให้
 - ถ้าต้องการ crate เวอร์ชันใหม่กว่า ให้ลบ `native/Cargo.lock` แล้ว build ใหม่
 - `native/Cargo.toml` มี `[dependencies]`, `[target.'cfg(...)'.dependencies]` และ `[patch.crates-io]` ได้ ส่วนอื่น เช่น `[features]`, `[build-dependencies]` และ `[profile]` จะเป็น error ส่วน `[package]` และ `[lib]` ใส่ไว้ให้ editor ได้ แต่ไม่มีผลใน Recur
 - Recur เพิ่ม `recur-runtime` ให้เอง ไม่ต้องใส่
