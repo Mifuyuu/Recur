@@ -49,13 +49,17 @@ recur dev my-app
 
 ## คำสั่งที่ใช้บ่อย
 
+ถ้าอยู่ในโฟลเดอร์แอปแล้ว สามารถละ `my-app` ได้ (จะใช้โฟลเดอร์ปัจจุบัน `.` แทน)
+
 | คำสั่ง | ทำอะไร |
 |---|---|
-| `recur dev my-app` | เปิดแอป แก้แล้วเห็นผลทันที |
-| `recur check my-app` | ตรวจโค้ดอย่างเดียว |
-| `recur run my-app` | build แล้วเปิด |
-| `recur build my-app` | สร้างโปรแกรมใน `my-app/dist/` |
-| `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
+| `recur dev [my-app]` | เปิดแอป แก้แล้วเห็นผลทันที |
+| `recur check [my-app]` | ตรวจโค้ดอย่างเดียว |
+| `recur run [my-app]` | build แล้วเปิด |
+| `recur build [my-app]` | สร้างโปรแกรมใน `my-app/dist/` |
+| `recur clean [my-app]` | ลบไฟล์ build ใน `.recur/` และ `dist/` |
+| `recur doctor [my-app]` | ตรวจ Rust, ไฟล์ runtime ของ Recur และความพร้อมของแอป |
+| `recur installer [my-app]` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
 | `recur version` | ดูว่าเป็น Recur รุ่นไหน |
 
 ## ไปต่อ
