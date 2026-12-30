@@ -392,24 +392,13 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     // A mistake in the app's own Rust code should end that command, not the app. Being able to do that
     // makes the program larger, so only apps with such code pay for it.
     let panic = if out.commands { "unwind" } else { "abort" };
-    let mut extra_deps = String::new();
-    for d in &out.native_deps.deps {
-        extra_deps.push_str(d);
-        extra_deps.push('\n');
-    }
-    let mut extra_sections = String::new();
-    for s in &out.native_deps.sections {
-        extra_sections.push('\n');
-        extra_sections.push_str(s);
-        extra_sections.push('\n');
-    }
     write(
         &work.join("Cargo.toml"),
         &format!(
             "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{name}\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[features]\ncpu = [\"recur-runtime/painter-cpu\"]\ngpu = [\"recur-runtime/painter-gpu\"]\n\n\
-             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n{extra_deps}{extra_sections}\n\
+             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n{}\n\
              [profile.release]\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\npanic = \"{panic}\"\nstrip = true\n",
-            package(name, &work)
+            package(name, &work), out.native_deps.toml
         ),
     );
     write(&work.join("src/app.rs"), &out.code);
@@ -421,7 +410,7 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     let known = o.target.as_ref().map_or(cfg!(target_arch = "x86_64"), |t| t.starts_with("x86_64"));
     eprintln!("Building {name} (the first time takes longer than the next ones)");
     let commands = out.commands;
-    let has_native_deps = !out.native_deps.is_empty();
+    let has_native_deps = !out.native_deps.toml.is_empty();
     let native_lock = o.dir.join("native").join("Cargo.lock");
     cargo(
         o,

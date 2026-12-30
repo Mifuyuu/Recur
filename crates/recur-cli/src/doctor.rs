@@ -182,9 +182,6 @@ fn check_app(dir: &Path, explicit_dir: bool, problems: &mut usize) {
             } else {
                 warn(format!("Missing {} in recur.json (only needed for recur installer / recur update)", missing.join(" and ")));
             }
-            if !out.native_deps.is_empty() {
-                ok(format!("Native Rust crates: native/Cargo.toml ({} entry/section(s))", out.native_deps.deps.len() + out.native_deps.sections.len()));
-            }
             let dts = dir.join("recur.d.ts");
             if let Ok(existing) = std::fs::read_to_string(&dts) {
                 if existing != include_str!("new/recur.d.ts") {

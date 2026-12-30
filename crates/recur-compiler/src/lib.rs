@@ -74,7 +74,7 @@ pub struct Output {
     pub needs_cpu: bool,
     /// Whether the app has native commands of its own.
     pub commands: bool,
-    /// External Rust crate dependencies from `native/Cargo.toml`.
+    /// The crates of these commands.
     pub native_deps: native_deps::NativeDeps,
     /// Whether the app asks servers for something.
     pub network: bool,
@@ -219,20 +219,10 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
         }
     }
     let mut files = c.files();
-    files.extend(c.native.files());
-    let mut native_deps = native_deps::load(dir, &mut c.diags);
-    if !native_deps.is_empty() && !c.native.has_commands() {
-        c.diags.push(Diag {
-            level: Level::Warning,
-            file: dir.join("native").join("Cargo.toml"),
-            span: (0, 0),
-            message: "native/Cargo.toml lists dependencies, but the app does not declare any native commands".into(),
-            hint: Some("Declare a command with command(...) in TypeScript, or remove native/Cargo.toml".into()),
-        });
-        native_deps = native_deps::NativeDeps::default();
-    }
+    files.extend(c.native.file());
     let mut diags = std::mem::take(&mut c.css.diags);
     diags.append(&mut c.diags);
+    let native_deps = native_deps::load(dir, c.native.has_commands(), &mut diags);
     // The same mistake can be reached twice when a function is used from two places.
     let mut seen = Vec::new();
     diags.retain(|d| {

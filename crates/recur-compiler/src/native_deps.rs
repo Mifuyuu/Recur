@@ -1,606 +1,300 @@
-//! Parses and validates `native/Cargo.toml` so an app's Rust code in `native/` can use external crates.
+//! Reads `native/Cargo.toml`, which gives the app's own Rust code its crates, and `native/Cargo.lock` next to it.
 use crate::diag::{Diag, Level};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use toml_edit::{Document, Item, Key, Table, TomlError, Value};
 
-/// Validated Cargo manifest fragments extracted from `native/Cargo.toml`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What `native/Cargo.toml` adds to the program.
+#[derive(Default)]
 pub struct NativeDeps {
-    /// Key-value entries to append directly under `[dependencies]`.
-    pub deps: Vec<String>,
-    /// Extra sections such as `[dependencies.foo]`, `[target.'cfg(...)'.dependencies]`, `[patch.crates-io]`.
-    pub sections: Vec<String>,
+    /// For the Cargo.toml of the program: lines that belong under `[dependencies]`, then tables of their own.
+    pub toml: String,
+    /// Folders of the crates that are on this computer.
+    pub folders: Vec<PathBuf>,
 }
 
-impl NativeDeps {
-    pub fn is_empty(&self) -> bool {
-        self.deps.is_empty() && self.sections.is_empty()
+struct Reader<'a> {
+    folder: PathBuf,
+    diags: &'a mut Vec<Diag>,
+    out: NativeDeps,
+}
+
+/// `used` is whether the app has native commands. Nothing else can reach a crate.
+pub fn load(app: &Path, used: bool, diags: &mut Vec<Diag>) -> NativeDeps {
+    let mut r = Reader { folder: app.join("native"), diags, out: NativeDeps::default() };
+    let file = r.folder.join("Cargo.toml");
+    if !file.exists() {
+        return r.out;
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
-    Root,
-    Deps,
-    DepSub,
-    TargetDeps,
-    Patch,
-    Ignore,
-}
-
-/// Reads and validates `app_dir/native/Cargo.toml` if present.
-pub fn load(app_dir: &Path, diags: &mut Vec<Diag>) -> NativeDeps {
-    let native_dir = app_dir.join("native");
-    let manifest = native_dir.join("Cargo.toml");
-    if !manifest.exists() {
-        return NativeDeps::default();
-    }
-    let text = match std::fs::read_to_string(&manifest) {
+    let text = match std::fs::read_to_string(file) {
         Ok(t) => t,
         Err(e) => {
-            diags.push(Diag { level: Level::Error, file: manifest, span: (0, 0), message: format!("Cannot read native/Cargo.toml: {e}"), hint: None });
-            return NativeDeps::default();
+            r.error(None, format!("Cannot read native/Cargo.toml: {e}"), None);
+            return r.out;
         }
     };
-    parse(&text, &native_dir, &manifest, diags)
-}
-
-pub fn parse(source: &str, native_dir: &Path, manifest: &Path, diags: &mut Vec<Diag>) -> NativeDeps {
-    let mut out = NativeDeps::default();
-    let mut sec = Section::Root;
-    let mut current_section_lines: Vec<String> = Vec::new();
-    let mut pending = String::new();
-    let mut pending_span: (usize, usize) = (0, 0);
-    let mut bracket_depth: i32 = 0;
-
-    let flush_section = |sec: Section, lines: &mut Vec<String>, out: &mut NativeDeps| {
-        if matches!(sec, Section::DepSub | Section::TargetDeps | Section::Patch) && !lines.is_empty() {
-            out.sections.push(lines.join("\n"));
-        }
-        lines.clear();
-    };
-
-    let mut offset = 0usize;
-    for raw_line in source.split_inclusive('\n') {
-        let line_start = offset;
-        offset += raw_line.len();
-        let line = raw_line.trim_end_matches(['\r', '\n']);
-        let trimmed = strip_comment(line).trim();
-
-        if bracket_depth > 0 {
-            pending.push('\n');
-            pending.push_str(line);
-            pending_span.1 = line_start + line.len();
-            bracket_depth += net_brackets(trimmed);
-            if bracket_depth < 0 {
-                diags.push(Diag { level: Level::Error, file: manifest.to_path_buf(), span: (line_start, line_start + line.len().max(1)), message: "Unmatched closing bracket in native/Cargo.toml".into(), hint: None });
-                bracket_depth = 0;
-                pending.clear();
-                continue;
-            }
-            if bracket_depth == 0 {
-                handle_entry(&pending, pending_span, sec, native_dir, manifest, &mut out, &mut current_section_lines, diags);
-                pending.clear();
-            }
-            continue;
-        }
-
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if trimmed.starts_with('[') {
-            flush_section(sec, &mut current_section_lines, &mut out);
-            let span = (line_start, line_start + line.len());
-            if trimmed.starts_with("[[") || !trimmed.ends_with(']') {
-                diags.push(Diag {
-                    level: Level::Error,
-                    file: manifest.to_path_buf(),
-                    span,
-                    message: format!("Section {trimmed} is not allowed in native/Cargo.toml"),
-                    hint: Some("Put crates under [dependencies], [target.'cfg(...)'.dependencies], or [patch.crates-io]".into()),
-                });
-                sec = Section::Ignore;
-                continue;
-            }
-            let header = trimmed[1..trimmed.len() - 1].trim();
-            sec = classify_header(header, span, manifest, diags);
-            if matches!(sec, Section::DepSub | Section::TargetDeps | Section::Patch) {
-                current_section_lines.push(trimmed.to_string());
-            }
-            continue;
-        }
-
-        if sec == Section::Ignore {
-            continue;
-        }
-        if sec == Section::Root {
-            diags.push(Diag {
-                level: Level::Error,
-                file: manifest.to_path_buf(),
-                span: (line_start, line_start + line.len()),
-                message: "Entries in native/Cargo.toml must be inside a [dependencies] section".into(),
-                hint: Some("Add [dependencies] above your crates".into()),
-            });
-            continue;
-        }
-
-        let delta = net_brackets(trimmed);
-        if delta < 0 {
-            diags.push(Diag { level: Level::Error, file: manifest.to_path_buf(), span: (line_start, line_start + line.len()), message: "Unmatched closing bracket in native/Cargo.toml".into(), hint: None });
-            continue;
-        }
-        if delta > 0 {
-            pending.clear();
-            pending.push_str(line);
-            pending_span = (line_start, line_start + line.len());
-            bracket_depth = delta;
-            continue;
-        }
-        handle_entry(line, (line_start, line_start + line.len()), sec, native_dir, manifest, &mut out, &mut current_section_lines, diags);
-    }
-
-    if bracket_depth > 0 {
-        diags.push(Diag { level: Level::Error, file: manifest.to_path_buf(), span: pending_span, message: "Unclosed bracket or brace in native/Cargo.toml".into(), hint: None });
-    }
-    flush_section(sec, &mut current_section_lines, &mut out);
-    out
-}
-
-fn classify_header(header: &str, span: (usize, usize), manifest: &Path, diags: &mut Vec<Diag>) -> Section {
-    let parts = split_toml_path(header);
-    match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["dependencies"] => Section::Deps,
-        ["dependencies", name] => {
-            if *name == "recur-runtime" {
-                diags.push(Diag {
-                    level: Level::Error,
-                    file: manifest.to_path_buf(),
-                    span,
-                    message: "native/Cargo.toml cannot declare recur-runtime".into(),
-                    hint: Some("Recur adds recur-runtime automatically".into()),
-                });
-                Section::Ignore
-            } else {
-                Section::DepSub
-            }
-        }
-        ["target", _, "dependencies"] => Section::TargetDeps,
-        ["target", _, "dependencies", name] => {
-            if *name == "recur-runtime" {
-                diags.push(Diag {
-                    level: Level::Error,
-                    file: manifest.to_path_buf(),
-                    span,
-                    message: "native/Cargo.toml cannot declare recur-runtime".into(),
-                    hint: Some("Recur adds recur-runtime automatically".into()),
-                });
-                Section::Ignore
-            } else {
-                Section::TargetDeps
-            }
-        }
-        ["patch", _] | ["patch", _, _] => Section::Patch,
-        // Allow `[package]` and `[lib]` so editors like rust-analyzer can inspect `native/` directly.
-        ["package"] | ["lib"] => Section::Ignore,
-        _ => {
-            diags.push(Diag {
-                level: Level::Error,
-                file: manifest.to_path_buf(),
-                span,
-                message: format!("Section [{header}] is not allowed in native/Cargo.toml"),
-                hint: Some("Put crates under [dependencies], [target.'cfg(...)'.dependencies], or [patch.crates-io]".into()),
-            });
-            Section::Ignore
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn handle_entry(
-    entry: &str,
-    span: (usize, usize),
-    sec: Section,
-    native_dir: &Path,
-    manifest: &Path,
-    out: &mut NativeDeps,
-    current_section_lines: &mut Vec<String>,
-    diags: &mut Vec<Diag>,
-) {
-    let clean = strip_comment_multiline(entry);
-    let Some((raw_key, raw_val)) = split_key_value(&clean) else {
-        diags.push(Diag { level: Level::Error, file: manifest.to_path_buf(), span, message: "Expected key = value in native/Cargo.toml".into(), hint: None });
-        return;
-    };
-    let key = unquote_key(raw_key.trim());
-    if matches!(sec, Section::Deps | Section::TargetDeps) && key == "recur-runtime" {
-        diags.push(Diag {
-            level: Level::Error,
-            file: manifest.to_path_buf(),
-            span,
-            message: "native/Cargo.toml cannot declare recur-runtime".into(),
-            hint: Some("Recur adds recur-runtime automatically".into()),
-        });
-        return;
-    }
-    if (sec == Section::DepSub && key == "package" && unquote_str(raw_val.trim()).as_deref() == Some("recur-runtime"))
-        || has_package_recur_runtime(raw_val)
-    {
-        diags.push(Diag {
-            level: Level::Error,
-            file: manifest.to_path_buf(),
-            span,
-            message: "native/Cargo.toml cannot declare recur-runtime".into(),
-            hint: Some("Recur adds recur-runtime automatically".into()),
-        });
-        return;
-    }
-
-    let rewritten = if matches!(sec, Section::DepSub) && key == "path" {
-        match rewrite_path_literal(raw_val.trim(), native_dir, manifest, span, diags) {
-            Some(lit) => format!("{} = {lit}", raw_key.trim()),
-            None => return,
-        }
-    } else {
-        match rewrite_inline_paths(raw_val, native_dir, manifest, span, diags) {
-            Some(v) => format!("{} = {v}", raw_key.trim()),
-            None => return,
+    let doc = match Document::parse(text.trim_start_matches('\u{feff}')) {
+        Ok(d) => d,
+        Err(e) => {
+            r.error(e.span(), format!("Cannot read native/Cargo.toml: {}", e.message()), None);
+            return r.out;
         }
     };
-
-    match sec {
-        Section::Deps => out.deps.push(rewritten),
-        Section::DepSub | Section::TargetDeps | Section::Patch => current_section_lines.push(rewritten),
-        Section::Root | Section::Ignore => {}
-    }
-}
-
-fn rewrite_path_literal(val: &str, native_dir: &Path, manifest: &Path, span: (usize, usize), diags: &mut Vec<Diag>) -> Option<String> {
-    let Some(rel) = unquote_str(val) else {
-        diags.push(Diag { level: Level::Error, file: manifest.to_path_buf(), span, message: "path must be a quoted string in native/Cargo.toml".into(), hint: None });
-        return None;
-    };
-    let resolved = resolve_crate_path(native_dir, &rel);
-    if !resolved.exists() {
-        diags.push(Diag {
-            level: Level::Error,
-            file: manifest.to_path_buf(),
-            span,
-            message: format!("Cannot find crate folder {rel:?} referenced in native/Cargo.toml"),
-            hint: Some(format!("Looked at {}", resolved.display())),
-        });
-        return None;
-    }
-    let normalized = resolved.display().to_string().replace('\\', "/");
-    Some(format!("{normalized:?}"))
-}
-
-/// Rewrites `path = "..."` inside an inline table value `{ ... }`.
-fn rewrite_inline_paths(val: &str, native_dir: &Path, manifest: &Path, span: (usize, usize), diags: &mut Vec<Diag>) -> Option<String> {
-    let trimmed = val.trim();
-    if !trimmed.starts_with('{') {
-        return Some(trimmed.to_string());
-    }
-    let mut result = String::with_capacity(trimmed.len() + 32);
-    let bytes = trimmed.as_bytes();
-    let mut i = 0usize;
-    let mut in_quote: Option<u8> = None;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if let Some(q) = in_quote {
-            result.push(b as char);
-            if b == b'\\' && q == b'"' && i + 1 < bytes.len() {
-                i += 1;
-                result.push(bytes[i] as char);
-            } else if b == q {
-                in_quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        if b == b'"' || b == b'\'' {
-            in_quote = Some(b);
-            result.push(b as char);
-            i += 1;
-            continue;
-        }
-        // Check for standalone key `path` followed by optional spaces and `=`.
-        if trimmed[i..].starts_with("path") && (i == 0 || matches!(bytes[i - 1], b'{' | b',' | b' ' | b'\t' | b'\n' | b'\r')) {
-            let mut j = i + 4;
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b'=' {
-                j += 1;
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if let Some((lit_end, lit_str)) = read_string_literal(trimmed, j) {
-                    let repl = rewrite_path_literal(lit_str, native_dir, manifest, span, diags)?;
-                    result.push_str(&trimmed[i..j]);
-                    result.push_str(&repl);
-                    i = lit_end;
-                    continue;
-                }
-            }
-        }
-        let ch = trimmed[i..].chars().next().unwrap();
-        result.push(ch);
-        i += ch.len_utf8();
-    }
-    Some(result)
-}
-
-fn has_package_recur_runtime(val: &str) -> bool {
-    let trimmed = val.trim();
-    if !trimmed.starts_with('{') {
-        return false;
-    }
-    let bytes = trimmed.as_bytes();
-    let mut i = 0usize;
-    let mut in_quote: Option<u8> = None;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if let Some(q) = in_quote {
-            if b == b'\\' && q == b'"' && i + 1 < bytes.len() {
-                i += 2;
-                continue;
-            }
-            if b == q {
-                in_quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        if b == b'"' || b == b'\'' {
-            in_quote = Some(b);
-            i += 1;
-            continue;
-        }
-        if trimmed[i..].starts_with("package") && (i == 0 || matches!(bytes[i - 1], b'{' | b',' | b' ' | b'\t' | b'\n' | b'\r')) {
-            let mut j = i + 7;
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-            if j < bytes.len() && bytes[j] == b'=' {
-                j += 1;
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() { j += 1; }
-                if let Some((_, lit)) = read_string_literal(trimmed, j) {
-                    if unquote_str(lit).as_deref() == Some("recur-runtime") {
-                        return true;
+    let (mut first, mut rest) = (String::new(), String::new());
+    for (name, item, at) in r.entries("native/Cargo.toml", doc.as_item()) {
+        match name {
+            "dependencies" => first = r.crates(name, item),
+            "target" => {
+                for (system, item, _) in r.entries(name, item) {
+                    for (kind, item, at) in r.entries(&format!("{name}.{system}"), item) {
+                        if kind == "dependencies" {
+                            rest += &format!("\n[target.{}.dependencies]\n{}", quoted(system), r.crates(kind, item));
+                        } else {
+                            r.not_allowed(at, &format!("{name}.{system}.{kind}"));
+                        }
                     }
                 }
             }
-        }
-        i += 1;
-    }
-    false
-}
-
-fn resolve_crate_path(native_dir: &Path, rel: &str) -> PathBuf {
-    let p = Path::new(rel);
-    let joined = if p.is_absolute() { p.to_path_buf() } else { native_dir.join(p) };
-    crate::full_path(&joined).unwrap_or(joined)
-}
-
-fn read_string_literal(s: &str, start: usize) -> Option<(usize, &str)> {
-    let b = s.as_bytes();
-    let q = *b.get(start)?;
-    if q != b'"' && q != b'\'' {
-        return None;
-    }
-    let mut i = start + 1;
-    while i < b.len() {
-        if b[i] == b'\\' && q == b'"' && i + 1 < b.len() {
-            i += 2;
-            continue;
-        }
-        if b[i] == q {
-            return Some((i + 1, &s[start..=i]));
-        }
-        i += 1;
-    }
-    None
-}
-
-fn unquote_str(s: &str) -> Option<String> {
-    if s.len() < 2 {
-        return None;
-    }
-    if s.starts_with('\'') && s.ends_with('\'') {
-        return Some(s[1..s.len() - 1].to_string());
-    }
-    if s.starts_with('"') && s.ends_with('"') {
-        let mut out = String::new();
-        let mut chars = s[1..s.len() - 1].chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                match chars.next()? {
-                    '\\' => out.push('\\'),
-                    '"' => out.push('"'),
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    other => out.push(other),
+            "patch" => {
+                for (from, item, _) in r.entries(name, item) {
+                    rest += &format!("\n[patch.{}]\n{}", quoted(from), r.crates(&format!("{name}.{from}"), item));
                 }
-            } else {
-                out.push(c);
+            }
+            // Editors need these to look into the folder.
+            "package" | "lib" => {
+                for (key, value, at) in r.entries(name, item) {
+                    if !matches!((name, key, value.as_str()), ("package", "name" | "version" | "publish", _) | ("package", "edition", Some("2021")) | ("lib", "name" | "path", _)) {
+                        r.error(at, format!("{key} in [{name}] does nothing in native/Cargo.toml"), Some("This part is only for your editor. [package] can have name, version, publish and edition = \"2021\", and [lib] can have name and path".into()));
+                    }
+                }
+            }
+            _ if item.is_value() => r.error(at, "Entries in native/Cargo.toml must be inside a [dependencies] section".into(), Some("Add [dependencies] above your crates".into())),
+            _ => r.not_allowed(at, name),
+        }
+    }
+    r.out.toml = first + &rest;
+    if !used && !r.out.toml.is_empty() {
+        r.diags.push(Diag {
+            level: Level::Warning,
+            file: r.folder.join("Cargo.toml"),
+            span: (0, 0),
+            message: "native/Cargo.toml lists crates, but the app has no native commands that could use them".into(),
+            hint: Some("Declare a command with command(...) in TypeScript, or remove native/Cargo.toml".into()),
+        });
+        return NativeDeps::default();
+    }
+    r.out
+}
+
+type Place = Option<Range<usize>>;
+
+impl Reader<'_> {
+    fn error(&mut self, at: Place, message: String, hint: Option<String>) {
+        let at = at.unwrap_or_default();
+        self.diags.push(Diag { level: Level::Error, file: self.folder.join("Cargo.toml"), span: (at.start, at.end), message, hint });
+    }
+
+    fn not_allowed(&mut self, at: Place, name: &str) {
+        self.error(at, format!("Section [{name}] is not allowed in native/Cargo.toml"), Some("Put crates under [dependencies], [target.'cfg(...)'.dependencies], or [patch.crates-io]".into()));
+    }
+
+    /// What is in a table, with the places of the names.
+    fn entries<'i>(&mut self, name: &str, item: &'i Item) -> Vec<(&'i str, &'i Item, Place)> {
+        let Some(t) = item.as_table_like() else {
+            self.error(item.span(), format!("{name} must be a section in native/Cargo.toml"), Some(format!("Write [{name}], and what belongs to it on the lines below")));
+            return Vec::new();
+        };
+        t.iter().map(|(k, v)| (k, v, t.key(k).and_then(Key::span))).collect()
+    }
+
+    /// A table of crates, each on one line.
+    fn crates(&mut self, name: &str, item: &Item) -> String {
+        let mut out = String::new();
+        for (name, item, at) in self.entries(name, item) {
+            let get = |key| item.as_table_like().and_then(|t| t.get(key));
+            if [Some(name), get("package").and_then(Item::as_str)].iter().flatten().any(|n| n.replace('_', "-") == "recur-runtime") {
+                self.error(at, "native/Cargo.toml cannot declare recur-runtime".into(), Some("Recur adds recur-runtime automatically".into()));
+                continue;
+            }
+            let mut value = item.clone().into_value().ok();
+            if let (Some(path), Some(Value::InlineTable(t))) = (get("path"), &mut value) {
+                let text = path.as_str().unwrap_or_default();
+                let Some(full) = crate::full_path(&self.folder.join(text)).filter(|f| f.join("Cargo.toml").is_file()) else {
+                    self.error(path.span(), format!("Cannot find a crate in the folder {text}"), Some("The path starts at the native folder, and leads to a folder with a Cargo.toml in it".into()));
+                    continue;
+                };
+                t.insert("path", full.display().to_string().into());
+                self.out.folders.push(full);
+            }
+            match value.filter(|v| v.is_str() || v.is_inline_table()).and_then(|v| line(&v)) {
+                Some(v) => out += &format!("{} = {v}\n", quoted(name)),
+                None => self.error(at, format!("The entry for {name} is not one that Cargo knows"), Some(format!("Versions are texts in quotes, such as {name} = \"1.0\""))),
             }
         }
-        return Some(out);
+        out
     }
-    None
 }
 
-fn unquote_key(k: &str) -> String {
-    unquote_str(k).unwrap_or_else(|| k.to_string())
+/// JSON writes a text the way TOML does.
+fn quoted(s: &str) -> String {
+    serde_json::Value::from(s).to_string()
 }
 
-fn split_key_value(s: &str) -> Option<(&str, &str)> {
-    let b = s.as_bytes();
-    let mut in_quote: Option<u8> = None;
-    let mut i = 0;
-    while i < b.len() {
-        if let Some(q) = in_quote {
-            if b[i] == b'\\' && q == b'"' && i + 1 < b.len() { i += 2; continue; }
-            if b[i] == q { in_quote = None; }
-            i += 1;
-            continue;
-        }
-        if b[i] == b'"' || b[i] == b'\'' {
-            in_quote = Some(b[i]);
-        } else if b[i] == b'=' {
-            return Some((&s[..i], &s[i + 1..]));
-        }
-        i += 1;
+/// The value on one line. None if there is a number or a date in it, which nothing about a crate can be.
+fn line(v: &Value) -> Option<String> {
+    Some(match v {
+        Value::String(s) => quoted(s.value()),
+        Value::Boolean(b) => b.value().to_string(),
+        Value::Array(a) => format!("[{}]", a.iter().map(line).collect::<Option<Vec<_>>>()?.join(", ")),
+        Value::InlineTable(t) => format!("{{ {} }}", t.iter().map(|(k, v)| Some(format!("{} = {}", quoted(k), line(v)?))).collect::<Option<Vec<_>>>()?.join(", ")),
+        _ => return None,
+    })
+}
+
+/// The lock file that a build starts from: `app`, the one of an earlier build, with the versions that Recur was
+/// tested with for everything it does not have. Cargo then adds what is missing, and removes what is not used.
+/// If the app was last built with another version of Recur, the versions of this one count first.
+pub fn lock(recur: &str, app: &str) -> Result<String, TomlError> {
+    let (recur, app) = (Document::parse(recur)?, Document::parse(app)?);
+    let packages = |d: &Document<&str>| -> Vec<Table> { d.get("package").and_then(Item::as_array_of_tables).into_iter().flatten().cloned().collect() };
+    let mut lists = [packages(&app), packages(&recur)];
+    let made_with = |list: &[Table]| list.iter().find(|p| text(p, "name") == "recur-runtime").map(|p| text(p, "version").to_string());
+    if made_with(&lists[0]) != made_with(&lists[1]) {
+        lists.reverse();
     }
-    None
-}
-
-fn split_toml_path(header: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut cur = String::new();
-    let mut in_quote: Option<char> = None;
-    let mut chars = header.chars().peekable();
-    while let Some(c) = chars.next() {
-        if let Some(q) = in_quote {
-            if c == '\\' && q == '"' {
-                if let Some(n) = chars.next() { cur.push(n); }
-            } else if c == q {
-                in_quote = None;
-            } else {
-                cur.push(c);
+    let mut out = format!("version = {}\n", recur.get("version").and_then(Item::as_integer).unwrap_or(4));
+    let mut taken = Vec::new();
+    for list in &lists {
+        for p in list.iter().filter(|p| !taken.contains(&series(p))) {
+            out += "\n[[package]]\n";
+            for (key, value) in p.iter() {
+                let mut value = value.clone();
+                // A name without a version means the only one in the file, and there may be more of them now.
+                for d in value.as_array_mut().into_iter().flat_map(|a| a.iter_mut()) {
+                    let found = list.iter().find(|p| d.as_str() == Some(text(p, "name")));
+                    if let Some(p) = found {
+                        *d = format!("{} {}", text(p, "name"), text(p, "version")).into();
+                    }
+                }
+                if let Some(v) = value.as_value().and_then(line) {
+                    out += &format!("{key} = {v}\n");
+                }
             }
-            continue;
         }
-        match c {
-            '"' | '\'' => in_quote = Some(c),
-            '.' => {
-                parts.push(cur.trim().to_string());
-                cur.clear();
-            }
-            _ => cur.push(c),
-        }
+        taken.extend(list.iter().map(series));
     }
-    parts.push(cur.trim().to_string());
-    parts
+    Ok(out)
 }
 
-fn strip_comment(line: &str) -> &str {
-    let b = line.as_bytes();
-    let mut in_quote: Option<u8> = None;
-    let mut i = 0;
-    while i < b.len() {
-        if let Some(q) = in_quote {
-            if b[i] == b'\\' && q == b'"' && i + 1 < b.len() { i += 2; continue; }
-            if b[i] == q { in_quote = None; }
-        } else if b[i] == b'"' || b[i] == b'\'' {
-            in_quote = Some(b[i]);
-        } else if b[i] == b'#' {
-            return &line[..i];
-        }
-        i += 1;
-    }
-    line
+fn text<'t>(package: &'t Table, key: &str) -> &'t str {
+    package.get(key).and_then(Item::as_str).unwrap_or_default()
 }
 
-fn strip_comment_multiline(s: &str) -> String {
-    s.lines().map(strip_comment).collect::<Vec<_>>().join("\n")
-}
-
-fn net_brackets(s: &str) -> i32 {
-    let b = s.as_bytes();
-    let mut in_quote: Option<u8> = None;
-    let mut depth = 0i32;
-    let mut i = 0;
-    while i < b.len() {
-        if let Some(q) = in_quote {
-            if b[i] == b'\\' && q == b'"' && i + 1 < b.len() { i += 2; continue; }
-            if b[i] == q { in_quote = None; }
-            i += 1;
-            continue;
-        }
-        match b[i] {
-            b'"' | b'\'' => in_quote = Some(b[i]),
-            b'{' | b'[' => depth += 1,
-            b'}' | b']' => depth -= 1,
-            _ => {}
-        }
-        i += 1;
-    }
-    depth
+/// Name and version up to its first number above 0. Cargo puts only one of each into a program: one 1.x, one 0.4.x.
+fn series(package: &Table) -> (String, String) {
+    let version = text(package, "version");
+    let zeros = version.split('.').take_while(|n| *n == "0").count();
+    (text(package, "name").into(), version.split('.').take(zeros + 1).collect::<Vec<_>>().join("."))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("recur-native-deps-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[test]
-    fn parses_deps_rewrites_relative_paths_and_ignores_package_for_ide() {
-        let root = temp_dir("ok");
-        let native = root.join("native");
-        let helper = root.join("helper");
-        std::fs::create_dir_all(&native).unwrap();
+    /// What `native/Cargo.toml` gives, and the mistakes in it with their lines. There is a crate in `คลัง/ตัวช่วย`, next to `native`.
+    fn read(name: &str, toml: &str) -> (NativeDeps, Vec<(usize, String)>, PathBuf) {
+        let app = std::env::temp_dir().join(format!("recur-native-deps-{}-{name}", std::process::id()));
+        let helper = app.join("คลัง/ตัวช่วย");
+        std::fs::create_dir_all(app.join("native")).unwrap();
         std::fs::create_dir_all(&helper).unwrap();
-        let manifest = native.join("Cargo.toml");
-        let toml = r#"
-[package]
-name = "my-native"
-edition = "2021"
-
-[dependencies]
-serde = { version = "1", features = ["derive"] }
-helper = { path = "../helper" }
-
-[dependencies.sub]
-path = "../helper"
-default-features = false
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[patch.crates-io]
-helper = { path = "../helper" }
-"#;
+        std::fs::write(helper.join("Cargo.toml"), "").unwrap();
+        std::fs::write(app.join("native/Cargo.toml"), toml).unwrap();
         let mut diags = Vec::new();
-        let deps = parse(toml, &native, &manifest, &mut diags);
-        assert!(diags.is_empty(), "{diags:#?}");
-        assert_eq!(deps.deps.len(), 2);
-        assert!(deps.deps[0].contains("serde"));
-        let expected_helper = crate::full_path(&helper).unwrap().display().to_string().replace('\\', "/");
-        assert!(deps.deps[1].contains(&expected_helper), "got: {}", deps.deps[1]);
-        assert_eq!(deps.sections.len(), 3);
-        assert!(deps.sections[0].contains(&expected_helper));
-        assert!(deps.sections[1].contains("libc = \"0.2\""));
-        assert!(deps.sections[2].contains(&expected_helper));
-        let _ = std::fs::remove_dir_all(&root);
+        let deps = load(&app, true, &mut diags);
+        let helper = crate::full_path(&helper).unwrap();
+        std::fs::remove_dir_all(&app).unwrap();
+        (deps, diags.iter().map(|d| (d.position(toml).0, d.render(toml, &app))).collect(), helper)
     }
 
     #[test]
-    fn rejects_reserved_recur_runtime_and_conflicting_sections() {
-        let root = temp_dir("bad");
-        let native = root.join("native");
-        std::fs::create_dir_all(&native).unwrap();
-        let manifest = native.join("Cargo.toml");
-        let toml = r#"
-[workspace]
-
+    fn every_way_to_write_a_crate_gets_its_full_path() {
+        let toml = "# ความเห็น
+[package]
+name = \"mine\"
 [dependencies]
-recur-runtime = "0.1"
-alias = { package = "recur-runtime", version = "0.1" }
-missing = { path = "../does-not-exist" }
-"#;
-        let mut diags = Vec::new();
-        let _ = parse(toml, &native, &manifest, &mut diags);
-        assert_eq!(diags.len(), 4, "{diags:#?}");
-        assert!(diags[0].message.contains("[workspace]"));
-        assert!(diags[1].message.contains("recur-runtime"));
-        assert!(diags[2].message.contains("recur-runtime"));
-        assert!(diags[3].message.contains("Cannot find crate folder"));
-        let _ = std::fs::remove_dir_all(&root);
+serde = { version = \"1\", features = [
+  \"derive\", # หนึ่ง
+] }
+a = { path = \"../คลัง/ตัวช่วย\" }
+b.path = '../คลัง/ตัวช่วย'
+[dependencies.c]
+path = \"\"\"../คลัง/ตัวช่วย\"\"\"
+default-features = false
+[target.'cfg(windows)'.dependencies]
+d = \"0.2\"
+[target.'cfg(unix)'.dependencies.e]
+path = \"../คลัง/ตัวช่วย\"
+[patch.crates-io.f]
+path = \"../คลัง/ตัวช่วย\"
+";
+        let (deps, errors, helper) = read("ways", toml);
+        assert!(errors.is_empty(), "{errors:#?}");
+        let p = quoted(&helper.display().to_string());
+        assert_eq!(
+            deps.toml,
+            format!("\"serde\" = {{ \"version\" = \"1\", \"features\" = [\"derive\"] }}\n\"a\" = {{ \"path\" = {p} }}\n\"b\" = {{ \"path\" = {p} }}\n\"c\" = {{ \"path\" = {p}, \"default-features\" = false }}\n\n\
+                     [target.\"cfg(windows)\".dependencies]\n\"d\" = \"0.2\"\n\n[target.\"cfg(unix)\".dependencies]\n\"e\" = {{ \"path\" = {p} }}\n\n[patch.\"crates-io\"]\n\"f\" = {{ \"path\" = {p} }}\n")
+        );
+        assert!(Document::parse(deps.toml.as_str()).is_ok());
+        assert_eq!(deps.folders, vec![helper; 5]);
+    }
+
+    #[test]
+    fn what_does_not_work_is_an_error() {
+        for (n, (toml, line, words)) in [
+            ("[dependencies]\nfoo = { ก = 1 }", 2, "Cannot read native/Cargo.toml: invalid unquoted key"),
+            ("[dependencies]\nfoo = \"1\" bar = \"2\"", 2, "Cannot read native/Cargo.toml"),
+            ("foo = \"1\"", 1, "must be inside a [dependencies] section"),
+            ("[dependencies]\nfoo = 1.0", 2, "Versions are texts in quotes, such as foo = \"1.0\""),
+            ("[dependencies]\nfoo = { version = 1 }", 2, "Versions are texts in quotes"),
+            ("[dependencies]\nfoo = { path = \"../คลัง\" }", 2, "Cannot find a crate in the folder ../คลัง\n"),
+            ("[dependencies]\nfoo.path = \"../x\"", 2, "Cannot find a crate in the folder ../x"),
+            ("[target.'cfg(unix)'.dependencies.foo]\npath = \"../x\"", 2, "Cannot find a crate in the folder ../x"),
+            ("[patch.crates-io.foo]\npath = \"../x\"", 2, "Cannot find a crate in the folder ../x"),
+            ("[dependencies]\nrecur-runtime = \"1\"", 2, "cannot declare recur-runtime"),
+            ("[dependencies]\nfoo.package = \"recur-runtime\"", 2, "cannot declare recur-runtime"),
+            ("[target.x.dependencies.foo]\npackage = \"recur-runtime\"", 1, "cannot declare recur-runtime"),
+            ("[features]\nx = []", 1, "Section [features] is not allowed"),
+            ("[build-dependencies]\ncc = \"1\"", 1, "Section [build-dependencies] is not allowed"),
+            ("[target.x.dev-dependencies]\ncc = \"1\"", 1, "Section [target.x.dev-dependencies] is not allowed"),
+            ("[profile.release]\nlto = false", 1, "Section [profile] is not allowed"),
+            ("[[bin]]\nname = \"x\"", 1, "Section [bin] is not allowed"),
+            ("[package]\nname = \"x\"\nbuild = \"build.rs\"", 3, "build in [package] does nothing"),
+            ("[package]\nedition = \"2024\"", 2, "edition in [package] does nothing"),
+        ].into_iter().enumerate() {
+            let errors = read(&n.to_string(), toml).1;
+            assert!(errors.iter().any(|(l, m)| *l == line && m.contains(words)), "wanted {words:?} on line {line} of {toml:?}, got {errors:#?}");
+        }
+    }
+
+    #[test]
+    fn versions_of_recur_and_of_earlier_builds_are_kept() {
+        let file = |list: &[(&str, &str, &str)]| -> String {
+            list.iter().map(|(n, v, d)| format!("[[package]]\r\nname = \"{n}\"\r\nversion = \"{v}\"\r\ndependencies = [{d}]\r\n\r\n")).collect()
+        };
+        let recur = file(&[("recur-runtime", "0.11.0", "\"zip\""), ("zip", "1.5.0", ""), ("tls", "0.4.2", "\"zip\""), ("old", "0.3.1", "")]);
+        let all = |app: &str| {
+            let text = lock(&recur, app).unwrap();
+            let d = Document::parse(text.as_str()).unwrap();
+            let l = d["package"].as_array_of_tables().unwrap();
+            l.iter().map(|p| format!("{} {} [{}]", super::text(p, "name"), super::text(p, "version"), p["dependencies"].as_array().unwrap().iter().map(|d| d.as_str().unwrap()).collect::<Vec<_>>().join(", "))).collect::<Vec<_>>()
+        };
+        // The app needed a newer zip. What it does not use yet still has the version of Recur.
+        let app = [("recur-runtime", "0.11.0", "\"zip\""), ("zip", "1.6.0", ""), ("old", "0.2.9", "\"zip\"")];
+        assert_eq!(all(&file(&app)), ["recur-runtime 0.11.0 [zip 1.6.0]", "zip 1.6.0 []", "old 0.2.9 [zip 1.6.0]", "tls 0.4.2 [zip 1.5.0]", "old 0.3.1 []"]);
+        // Built with an older Recur before: now the versions of this one count.
+        let app = [("recur-runtime", "0.10.0", "\"zip\""), ("zip", "1.4.0", ""), ("mine", "1.0.0", "\"zip\"")];
+        assert_eq!(all(&file(&app)), ["recur-runtime 0.11.0 [zip 1.5.0]", "zip 1.5.0 []", "tls 0.4.2 [zip 1.5.0]", "old 0.3.1 []", "recur-runtime 0.10.0 [zip 1.4.0]", "mine 1.0.0 [zip 1.4.0]"]);
+        assert!(lock(&recur, "<<<<<<< HEAD\n").is_err());
     }
 }
