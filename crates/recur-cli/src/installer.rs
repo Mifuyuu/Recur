@@ -76,7 +76,7 @@ pub fn make(mut o: Options) -> Made {
         let about = About { title, publisher: &c.publisher, version: &c.version, file: &format!("{bin}.exe"), dialogs: true };
         let r = Resources::new(c.icon.as_deref(), &about).unwrap_or_else(|e| fail(e));
         eprintln!("Making {bin}.exe");
-        cargo(&o, &Program { from: &work, name: bin, features: "", group: "installer", resources: Some(&r), blame: &|_| "The installer could not be made. This is a bug in Recur, not in your code", packages: &[] })
+        cargo(&o, &Program { from: &work, name: bin, features: "", group: "installer", lock: None, free: &[], crates: &[], packages: &[], resources: Some(&r), blame: &|_| "The installer could not be made. This is a bug in Recur, not in your code" })
     };
 
     let uninstaller = place(&make("uninstall", &format!("Uninstall {}", c.title)), pack.join(recur_installer::UNINSTALLER));

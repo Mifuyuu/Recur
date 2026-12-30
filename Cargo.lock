@@ -2692,6 +2692,7 @@ dependencies = [
  "recur-runtime",
  "roxmltree",
  "serde_json",
+ "toml_edit",
  "ttf-parser",
 ]
 

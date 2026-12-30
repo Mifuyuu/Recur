@@ -6,7 +6,7 @@ mod resource;
 mod update;
 
 use recur_compiler::diag::{Diag, Level};
-use recur_compiler::full_path;
+use recur_compiler::{full_path, native_deps};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
@@ -266,6 +266,12 @@ struct Program<'a> {
     features: &'a str,
     /// Where Cargo keeps what it made, inside the usual folder.
     group: &'a str,
+    /// Where the app keeps the versions of its own crates, if it has any.
+    lock: Option<&'a Path>,
+    /// Crates that cannot have the version they had before.
+    free: &'a [&'a str],
+    /// The app's crates that are on this computer.
+    crates: &'a [PathBuf],
     /// Icon, version and manifest, for Windows.
     resources: Option<&'a resource::Resources>,
     /// What went wrong if Cargo says so.
@@ -276,10 +282,19 @@ struct Program<'a> {
 
 /// Runs Cargo. Returns the finished file, where Cargo put it.
 fn cargo(o: &Options, p: &Program) -> PathBuf {
-    // The same dependency versions that Recur itself was tested with.
-    if !p.from.join("Cargo.lock").exists() {
-        let _ = std::fs::copy(home().join("Cargo.lock"), p.from.join("Cargo.lock"));
-    }
+    // The same dependency versions that Recur itself was tested with. Always all of them, because Cargo takes
+    // out what an app does not use yet.
+    let lock = p.from.join("Cargo.lock");
+    let recur = std::fs::read_to_string(home().join("Cargo.lock")).unwrap_or_else(|e| fail(format!("Cannot read the Cargo.lock of Recur: {e}. Set RECUR_HOME to the folder of Recur")));
+    let mut versions = match p.lock.filter(|l| l.exists()) {
+        Some(own) => {
+            let r = std::fs::read_to_string(own).map_err(|e| e.to_string()).and_then(|own| native_deps::lock(&recur, &own).map_err(|e| e.to_string()));
+            r.unwrap_or_else(|e| fail(format!("Cannot read {}. Restore an older copy of it, or remove it to choose the versions of the crates again\n{e}", own.display())))
+        }
+        None => recur,
+    };
+    versions = p.free.iter().fold(versions, |v, name| without(&v, name));
+    write(&lock, &versions);
     let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or(work_folder(o, &app_name(&o.dir)).join("target"), PathBuf::from).join(p.group);
     let _ = std::fs::create_dir_all(&target_dir);
     let target_dir = full_path(&target_dir).unwrap_or(target_dir);
@@ -301,7 +316,12 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
     // shortcut: Cargo skips these when RUSTFLAGS is set, use CARGO_ENCODED_RUSTFLAGS if people build that way.
     let own = |var: &str, folder: &str| std::env::var_os(var).map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(folder)));
     let short = |from: PathBuf, to: &str| format!("--remap-path-prefix={}={to}", full_path(&from).unwrap_or(from).display());
-    let folders = [(own("RUSTUP_HOME", ".rustup"), "rustup"), (own("CARGO_HOME", ".cargo"), "cargo"), (Some(home()), "recur"), (Some(target_dir.clone()), "build")];
+    let mut folders = vec![(own("RUSTUP_HOME", ".rustup"), "rustup"), (own("CARGO_HOME", ".cargo"), "cargo"), (Some(home()), "recur"), (Some(target_dir.clone()), "build")];
+    if !p.crates.is_empty() {
+        // shortcut: folders that only these crates name keep their full path outside the home folder, ask cargo metadata if that matters.
+        folders.insert(0, (std::env::home_dir(), "home"));
+        folders.extend(p.crates.iter().map(|c| (Some(c.clone()), c.file_name().and_then(|n| n.to_str()).unwrap_or("crate"))));
+    }
     let flags: Vec<String> = folders.into_iter().filter_map(|(from, to)| Some(format!("\"{}\"", short(from?, to).replace('\\', "\\\\").replace('"', "\\\"")))).collect();
     c.arg("--config").arg(format!("target.'cfg(all())'.rustflags = [{}]", flags.join(", ")));
     // Only for the app itself: apps that share a target folder also share the parts made with the flags above.
@@ -319,18 +339,29 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
     c.stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = c.spawn().unwrap_or_else(|e| fail(format!("Cannot run cargo: {e}. Install Rust from https://rustup.rs first")));
     let mut text = String::new();
+    let mut conflict = String::new();
     if let Some(stderr) = child.stderr.take() {
         let mut reader = BufReader::new(stderr);
         let mut buf = Vec::new();
         while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
             let line = String::from_utf8_lossy(&buf);
-            eprint!("{line}");
+            if p.lock.is_some() && (!conflict.is_empty() || line.contains("failed to select a version for `")) {
+                conflict.push_str(&line);
+            } else {
+                eprint!("{line}");
+            }
             text.push_str(&line);
             buf.clear();
         }
     }
     let status = child.wait().unwrap_or_else(|e| fail(format!("Cannot wait for cargo: {e}")));
     if !status.success() {
+        // A crate of the app needs another version of something than Recur does. Cargo stays with the lock file even then.
+        if let Some(name) = conflict.split('`').nth(1).filter(|name| without(&versions, name) != versions) {
+            eprintln!("Taking another version of {name}, because the crates in native/Cargo.toml need it");
+            return cargo(o, &Program { free: &[p.free, &[name]].concat(), ..*p });
+        }
+        eprint!("{conflict}");
         if let (Some(t), true) = (&o.target, text.contains("target may not be installed")) {
             fail(format!("Rust on this computer cannot build for {t} yet. Add it with: rustup target add {t}"));
         }
@@ -339,11 +370,22 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
         }
         fail((p.blame)(&text));
     }
+    if let Some(own) = p.lock {
+        let made = std::fs::read_to_string(&lock).unwrap_or_else(|e| fail(format!("Cannot read {}: {e}", lock.display())));
+        // Without the program itself, whose name is different on every computer.
+        write(own, &without(&made, &package(p.name, p.from)));
+    }
     let mut made = target_dir;
     if let Some(t) = &o.target {
         made = made.join(t);
     }
     made.join(if o.debug { "debug" } else { "release" }).join(if o.windows() { format!("{}.exe", p.name) } else { p.name.into() })
+}
+
+/// A lock file without one crate.
+fn without(lock: &str, name: &str) -> String {
+    let name = format!("name = \"{name}\"");
+    lock.split("\n[[package]]").filter(|p| !p.lines().any(|l| l == name)).collect::<Vec<_>>().join("\n[[package]]")
 }
 
 fn write_bytes(path: &Path, bytes: &[u8]) {
@@ -391,9 +433,9 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
         &work.join("Cargo.toml"),
         &format!(
             "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"{name}\"\npath = \"src/main.rs\"\n\n[workspace]\n\n[features]\ncpu = [\"recur-runtime/painter-cpu\"]\ngpu = [\"recur-runtime/painter-gpu\"]\n\n\
-             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n\n\
+             [dependencies]\nrecur-runtime = {{ path = \"{runtime}\", default-features = false, features = [\"window\"{reader}{network}] }}\n{}\n\
              [profile.release]\nopt-level = \"s\"\nlto = \"fat\"\ncodegen-units = 1\npanic = \"{panic}\"\nstrip = true\n",
-            package(name, &work)
+            package(name, &work), out.native_deps.toml
         ),
     );
     write(&work.join("src/app.rs"), &out.code);
@@ -405,6 +447,8 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     let known = o.target.as_ref().map_or(cfg!(target_arch = "x86_64"), |t| t.starts_with("x86_64"));
     eprintln!("Building {name} (the first time takes longer than the next ones)");
     let commands = out.commands;
+    let crates = !out.native_deps.toml.is_empty();
+    let lock = o.dir.join("native").join("Cargo.lock");
     cargo(
         o,
         &Program {
@@ -413,9 +457,16 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
             name,
             features: &o.painter,
             group: &o.painter,
+            lock: crates.then_some(lock.as_path()),
+            free: &[],
+            crates: &out.native_deps.folders,
             resources: (o.windows() && known).then_some(&resources),
             blame: &|text| {
-                if commands && text.lines().any(|l| l.trim_start().starts_with("-->") && l.replace('\\', "/").contains("native/")) {
+                if crates && ["failed to select a version", "no matching package", "failed to parse manifest", "failed to get `", "failed to download"].iter().any(|t| text.contains(t)) {
+                    "Cargo could not get the crates in native/Cargo.toml. See the lines above, and check their names, versions and folders. New crates also need the internet once"
+                } else if crates && text.contains("failed to run custom build command") {
+                    "A crate in native/Cargo.toml, or one that it uses, could not be built. See the lines above"
+                } else if commands && text.lines().any(|l| l.trim_start().starts_with("-->") && l.replace('\\', "/").contains("native/")) {
                     "The build failed. The app's own Rust code (the native folder) has something to fix. See the lines above that start with -->"
                 } else {
                     "The build failed. If the text above mentions src/app.rs, this is a bug in the Recur compiler, not in your code"
