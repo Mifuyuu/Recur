@@ -131,3 +131,77 @@ fn files_that_must_not_be_written() {
     all.write(id, "new", true, LIMIT).unwrap();
     assert_eq!(fs::read_to_string(d.join("g")).unwrap(), "new");
 }
+
+#[test]
+fn open_many_is_all_or_nothing_and_bounded() {
+    let d = dir();
+    fs::write(d.join("a.txt"), "A").unwrap();
+    fs::write(d.join("b.txt"), "B").unwrap();
+    fs::write(d.join("bad.bin"), [0u8, 1, 2]).unwrap();
+    let mut all = Picks::default();
+
+    // Atomic rollback if any file in the batch fails.
+    assert_eq!(all.open_many(&[d.join("a.txt"), d.join("bad.bin")], LIMIT, LIMIT * 4).unwrap_err().code, "not_text");
+    assert!(all.list.is_empty(), "failed batch must not register partial picks");
+
+    // Batch size cap.
+    let too_many: Vec<PathBuf> = (0..=MAX_BATCH).map(|_| d.join("a.txt")).collect();
+    assert_eq!(all.open_many(&too_many, LIMIT, LIMIT * 200).unwrap_err().code, "too_large");
+
+    // Total byte limit across batch.
+    assert_eq!(all.open_many(&[d.join("a.txt"), d.join("b.txt")], LIMIT, 1).unwrap_err().code, "too_large");
+    assert!(all.list.is_empty());
+
+    // Happy path registers every picked file.
+    let items = all.open_many(&[d.join("a.txt"), d.join("b.txt")], LIMIT, LIMIT * 4).unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!((items[0].1.as_str(), items[0].2.as_str()), ("a.txt", "A"));
+    assert_eq!((items[1].1.as_str(), items[1].2.as_str()), ("b.txt", "B"));
+    assert_eq!(all.list.len(), 2);
+}
+
+#[test]
+fn folder_pick_lists_and_reads_safely() {
+    let d = dir();
+    fs::create_dir_all(d.join("sub")).unwrap();
+    fs::write(d.join("a.txt"), "A").unwrap();
+    fs::write(d.join("sub/b.txt"), "B").unwrap();
+    let mut all = Picks::default();
+
+    // Picking a regular file as a folder fails with not_folder.
+    assert_eq!(all.open_folder(&d.join("a.txt")).unwrap_err().code, "not_folder");
+    // Listing or reading with unknown folder id fails with no_folder.
+    assert_eq!(all.list_folder(0).unwrap_err().code, "no_folder");
+    assert_eq!(all.open_in_folder(99, "a.txt", LIMIT).unwrap_err().code, "no_folder");
+
+    let (fid, fname) = all.open_folder(&d).unwrap();
+    assert!(!fname.is_empty());
+    assert_eq!(all.list_folder(fid).unwrap(), vec!["a.txt", "sub/b.txt"]);
+
+    // Reading a valid nested file registers a normal Pick that can be saved.
+    let (id, name, text) = all.open_in_folder(fid, "sub/b.txt", LIMIT).unwrap();
+    assert_eq!((name.as_str(), text.as_str()), ("b.txt", "B"));
+    all.write(id, "B2", false, LIMIT).unwrap();
+    assert_eq!(fs::read_to_string(d.join("sub/b.txt")).unwrap(), "B2");
+
+    // Path traversal, directories, and missing files are rejected.
+    assert_eq!(all.open_in_folder(fid, "../a.txt", LIMIT).unwrap_err().code, "bad_name");
+    assert_eq!(all.open_in_folder(fid, "/etc/passwd", LIMIT).unwrap_err().code, "bad_name");
+    assert_eq!(all.open_in_folder(fid, "sub", LIMIT).unwrap_err().code, "not_file");
+    assert_eq!(all.open_in_folder(fid, "missing.txt", LIMIT).unwrap_err().code, "not_found");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = dir();
+        fs::write(outside.join("secret.txt"), "S").unwrap();
+        symlink(outside.join("secret.txt"), d.join("link.txt")).unwrap();
+        symlink(&outside, d.join("linkdir")).unwrap();
+        // Listing skips both file and directory symlinks.
+        assert_eq!(all.list_folder(fid).unwrap(), vec!["a.txt", "sub/b.txt"]);
+        // Direct read through a symlink is rejected.
+        assert_eq!(all.open_in_folder(fid, "link.txt", LIMIT).unwrap_err().code, "bad_name");
+        assert_eq!(all.open_in_folder(fid, "linkdir/secret.txt", LIMIT).unwrap_err().code, "bad_name");
+    }
+}
+

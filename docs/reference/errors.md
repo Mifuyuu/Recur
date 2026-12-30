@@ -20,7 +20,7 @@
 | `closing` | The app is closing |
 | `changed` | Another program changed the picked file, or it was replaced by something else |
 | `not_text`, `not_file` | What was picked is not text, or not an ordinary file |
-| `no_file` | No file has been picked yet |
+| `no_file`, `no_folder` | No file or folder has been picked yet |
 | `read_only`, `no_access` | The file is read-only, or the system refuses access |
 | `dialog_open`, `no_dialog` | A file dialog is already open, or it cannot be opened |
 | `unavailable`, `io` | The folder cannot be opened, or reading or writing failed |

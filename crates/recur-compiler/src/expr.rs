@@ -392,6 +392,9 @@ impl<'a> Compiler<'a> {
                 }
             };
         }
+        if self.is_hook(name, "noFolder") {
+            return Ok(("PickedFolder::NONE".into(), Ty::Folder));
+        }
         if self.is_hook(name, "noFile") {
             return Ok(("PickedFile::NONE".into(), Ty::File));
         }
@@ -557,6 +560,7 @@ impl<'a> Compiler<'a> {
             (Ty::Set(_) | Ty::Map(..), "size") => Ok((format!("{o}.size()"), Ty::Num)),
             (Ty::Ref(t), "current") => Ok((format!("{}.get()", o.strip_suffix(".clone()").unwrap_or(&o)), (**t).clone())),
             (Ty::NodeRef, "current") => Ok((o, Ty::Spot)),
+            (Ty::Folder, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::File, "name") => Ok((format!("{o}.name.clone()"), Ty::Str)),
             (Ty::Str, "length") => Ok((format!("str_len(&{o})"), Ty::Num)),
             (Ty::Object(i), _) => {

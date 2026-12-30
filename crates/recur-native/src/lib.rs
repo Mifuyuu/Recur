@@ -19,7 +19,7 @@ pub mod pictures;
 pub mod update;
 pub mod zone;
 
-pub use dialog::Ask;
+pub use dialog::{Ask, Mode};
 pub use engine::{Answer, Engine, FileOp, Fresh, Job, Left, Note, Parse, Plain, Setup, UrlOpener, EVENTS_WAITING, FILES_WAITING, WORK_RUNNING, WORK_WAITING};
 #[cfg(feature = "pictures")]
 pub use engine::Opener;
@@ -84,6 +84,8 @@ impl Failure {
             "not_text" => "This file is not UTF-8 or UTF-16 text",
             "not_file" => "What was chosen is not an ordinary file",
             "no_file" => "No file has been chosen yet",
+            "not_folder" => "What was chosen is not a folder",
+            "no_folder" => "No folder has been chosen yet",
             "changed" => "Another program changed this file after it was opened, so it was not overwritten",
             "read_only" => "This file is read-only",
             "no_access" => "The system does not let the app read or write here",

@@ -15,12 +15,12 @@ use std::time::{Duration, Instant};
 
 /// Something the source said, that never changes.
 #[derive(Clone, Copy)]
-pub enum Fixed { Nothing, Num(f64), Bool(bool), Str(&'static str), None, NoJob, NoFile }
+pub enum Fixed { Nothing, Num(f64), Bool(bool), Str(&'static str), None, NoJob, NoFile, NoFolder }
 impl Fixed {
     fn value(self) -> V {
         match self {
             Fixed::Nothing => V::Nothing, Fixed::Num(n) => V::Num(n), Fixed::Bool(b) => V::Bool(b), Fixed::Str(s) => V::Str(Str::Static(s)),
-            Fixed::None => V::Maybe(None), Fixed::NoJob => V::Job(JobRef::NONE), Fixed::NoFile => V::File(PickedFile::NONE),
+            Fixed::None => V::Maybe(None), Fixed::NoJob => V::Job(JobRef::NONE), Fixed::NoFile => V::File(PickedFile::NONE), Fixed::NoFolder => V::Folder(recur_runtime::native::PickedFolder::NONE),
         }
     }
 }
@@ -40,7 +40,7 @@ pub enum Say {
 /// What the app asks of the world outside its window.
 #[derive(Clone, Copy)]
 pub enum Do {
-    Set, Update, Dispatch, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, ReadClipboard, WriteClipboard, OpenUrl, StartTask,
+    Set, Update, Dispatch, Timer, ClearTimer, Cancel, Console, Menu, Load(usize), ReadText, WriteText, SaveData, DeleteFile, ListFiles, OpenFile, OpenFiles, OpenFolder, ListFolder, ReadFolderFile, SaveFile, SaveFileAs, OpenImage, KeepImage, CheckUpdate, InstallUpdate, FetchJson(usize), FetchText, ReadClipboard, WriteClipboard, OpenUrl, StartTask,
     Resolve, Reject, Then, WaitFor, Open, All, Turn, Wish, Theme, AskWindow, WindowIs,
 }
 
@@ -145,7 +145,7 @@ fn wrong<T>(want: &str, v: &V) -> Result<T, Out> {
 macro_rules! take {
     ($($n:ident $p:ident $t:ty;)*) => { $(pub fn $n(v: V) -> Result<$t, Out> { match v { V::$p(x) => Ok(x), v => wrong(stringify!($n), &v) } })* };
 }
-take! { num Num f64; truth Bool bool; text Str Str; list List Rc<Vec<V>>; function Fn Rc<Function>; job Job JobRef; file File PickedFile; later Later Later<V>; gate Gate Rc<Gate>; }
+take! { num Num f64; truth Bool bool; text Str Str; list List Rc<Vec<V>>; function Fn Rc<Function>; job Job JobRef; file File PickedFile; folder Folder recur_runtime::native::PickedFolder; later Later Later<V>; gate Gate Rc<Gate>; }
 fn maybe(v: V) -> Result<Option<V>, Out> {
     match v { V::Maybe(m) => Ok(m.map(|m| Rc::try_unwrap(m).unwrap_or_else(|m| (*m).clone()))), v => wrong("option", &v) }
 }
@@ -585,6 +585,7 @@ impl Live {
                 _ => return stop(format!("recur dev: no field {name} in an event")),
             },
             V::File(f) if name == "name" => V::Str(f.name.clone()),
+            V::Folder(f) if name == "name" => V::Str(f.name.clone()),
             V::Job(j) if name == "0" => V::Num(j.0 as f64),
             v => return stop(format!("recur dev: no field {name} in {}", v.kind())),
         })
@@ -820,6 +821,29 @@ impl Live {
                 let (t, done, bad) = (types(next())?, call(next())?, call(next())?);
                 let done = done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| { f.top(vec![V::File(p), V::Str(t)], &mut At::St(st)); }) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>);
                 st.open_file(&t, done, fail(bad))
+            }
+            Do::OpenFiles => {
+                let (t, done, bad) = (types(next())?, call(next())?, call(next())?);
+                let done = done.map(|f| Box::new(move |st: &mut Store, v: Vec<native::Opened>| {
+                    let list = v.into_iter().map(|o| made(&["file", "text"], vec![V::File(o.file), V::Str(o.text)])).collect();
+                    f.top(vec![V::list(list)], &mut At::St(st));
+                }) as native::Done<Vec<native::Opened>>);
+                st.open_files(&t, done, fail(bad))
+            }
+            Do::OpenFolder => {
+                let (done, bad) = (call(next())?, call(next())?);
+                let done = done.map(|f| Box::new(move |st: &mut Store, p: recur_runtime::native::PickedFolder| { f.top(vec![V::Folder(p)], &mut At::St(st)); }) as native::Done<recur_runtime::native::PickedFolder>);
+                st.open_folder(done, fail(bad))
+            }
+            Do::ListFolder => {
+                let (d, done, bad) = (folder(next())?, call(next())?, call(next())?);
+                let done = done.map(|f| Box::new(move |st: &mut Store, l: recur_runtime::List<Str>| { f.top(vec![V::list(l.iter().cloned().map(V::Str).collect())], &mut At::St(st)); }) as native::Done<recur_runtime::List<Str>>);
+                st.list_folder(d, done, fail(bad))
+            }
+            Do::ReadFolderFile => {
+                let (d, n, done, bad) = (folder(next())?, text(next())?, call(next())?, call(next())?);
+                let done = done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| { f.top(vec![V::File(p), V::Str(t)], &mut At::St(st)); }) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>);
+                st.read_folder_file(d, n, done, fail(bad))
             }
             Do::SaveFile => {
                 let (p, t, over, done, bad) = (file(next())?, text(next())?, truth(next())?, call(next())?, call(next())?);
@@ -1094,7 +1118,7 @@ pub fn method(name: &str) -> Option<One> {
         "trim" => |v| Ok(V::Str(text(v)?.trim().to_string().into())),
         "trim_start" => |v| Ok(V::Str(text(v)?.trim_start().to_string().into())),
         "trim_end" => |v| Ok(V::Str(text(v)?.trim_end().to_string().into())),
-        "number" => |v| Ok(V::Num(file(v)?.number())),
+        "number" => |v| Ok(V::Num(match v { V::Folder(f) => f.number(), v => file(v)?.number() })),
         "value" => |v| Ok(later(v)?.value()),
         "is_some" => |v| Ok(V::Bool(maybe(v)?.is_some())),
         "is_empty" => |v| Ok(V::Bool(text(v)?.is_empty())),

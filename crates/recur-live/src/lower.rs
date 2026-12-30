@@ -603,6 +603,7 @@ impl Reader<'_> {
                     ("Str", "EMPTY") => Op::Fixed(Fixed::Str("")),
                     ("JobRef", "NONE") => Op::Fixed(Fixed::NoJob),
                     ("PickedFile", "NONE") => Op::Fixed(Fixed::NoFile),
+                    ("PickedFolder", "NONE") => Op::Fixed(Fixed::NoFolder),
                     ("Fetch", "JSON") => Op::Fixed(Fixed::Str(recur_runtime::native::Fetch::JSON)),
                     ("Fetch", "TEXT") => Op::Fixed(Fixed::Str(recur_runtime::native::Fetch::TEXT)),
                     ("Wish", k) => Op::Fixed(Fixed::Num(match k { "Focus" => 0.0, "Blur" => 1.0, "Select" => 2.0, _ => 3.0 })),
@@ -848,7 +849,7 @@ impl Reader<'_> {
         let what = match n {
             "set" => Do::Set, "update" => Do::Update, "dispatch" => Do::Dispatch, "timer" => Do::Timer, "clear_timer" => Do::ClearTimer, "cancel" => Do::Cancel, "console" => Do::Console, "show_menu" => Do::Menu, "set_theme" => Do::Theme, "ask_window" => Do::AskWindow, "window_is" => Do::WindowIs,
             "read_text" => Do::ReadText, "write_text" => Do::WriteText, "save_data" => Do::SaveData, "delete_file" => Do::DeleteFile, "list_files" => Do::ListFiles,
-            "open_file" => Do::OpenFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
+            "open_file" => Do::OpenFile, "open_files" => Do::OpenFiles, "open_folder" => Do::OpenFolder, "list_folder" => Do::ListFolder, "read_folder_file" => Do::ReadFolderFile, "save_file" => Do::SaveFile, "save_file_as" => Do::SaveFileAs, "fetch_text" => Do::FetchText,
             "open_image" => Do::OpenImage, "keep_image" => Do::KeepImage, "check_update" => Do::CheckUpdate, "install_update" => Do::InstallUpdate,
             "read_clipboard" => Do::ReadClipboard, "write_clipboard" => Do::WriteClipboard, "open_url" => Do::OpenUrl,
             "load_data" | "fetch_json" => {

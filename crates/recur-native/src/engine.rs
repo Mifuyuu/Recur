@@ -1,6 +1,6 @@
 //! Runs commands beside the window's own thread. Files are handled one after another in the order
 //! they were asked for; native commands of the app run a few at a time. Everything has a limit.
-use crate::dialog::{self, Ask};
+use crate::dialog::{self, Ask, Mode};
 use crate::files::{self, Files, Info};
 pub use crate::files::Parse;
 use crate::picks::Picks;
@@ -87,6 +87,14 @@ enum Op {
     Own(FileOp),
     /// A file that was chosen just now.
     Open(PathBuf),
+    /// Several files chosen at once.
+    OpenMany(Vec<PathBuf>),
+    /// A folder chosen just now.
+    OpenFolder(PathBuf),
+    /// Lists files inside a previously chosen folder.
+    ListFolder(u64),
+    /// Opens one file inside a previously chosen folder.
+    OpenInFolder { folder: u64, name: String },
     SaveAs(PathBuf, String),
     /// One that was chosen before.
     Save { file: u64, text: String, overwrite: bool },
@@ -108,7 +116,16 @@ impl Op {
         if matches!(self, Op::OpenImage(_) | Op::Look(_)) {
             return false;
         }
-        !matches!(self, Op::Own(FileOp::Read { .. } | FileOp::List) | Op::Open(_) | Op::OpenUrl(_))
+        !matches!(
+            self,
+            Op::Own(FileOp::Read { .. } | FileOp::List)
+                | Op::Open(_)
+                | Op::OpenMany(_)
+                | Op::OpenFolder(_)
+                | Op::ListFolder(_)
+                | Op::OpenInFolder { .. }
+                | Op::OpenUrl(_)
+        )
     }
     /// Bytes that wait to be written.
     fn size(&self) -> usize {
@@ -116,14 +133,18 @@ impl Op {
     }
 }
 
-/// Answers in place of the system's window, for tests.
-pub type Chooser = Box<dyn Fn(&Ask) -> Option<PathBuf> + Send + Sync>;
+/// Answers in place of the system's window, for tests. Empty means cancelled.
+pub type Chooser = Box<dyn Fn(&Ask) -> Vec<PathBuf> + Send + Sync>;
 /// Handles `openUrl` in place of the system browser, for tests.
 pub type UrlOpener = Box<dyn Fn(&str) -> Result<(), Failure> + Send + Sync>;
 
 pub enum Answer {
     /// A chosen file: its number, its name, and the text if it was opened.
     Chosen(u64, String, String),
+    /// Several chosen files: `(id, name, text)` for each.
+    ChosenMany(Vec<(u64, String, String)>),
+    /// A chosen folder: its handle number and sanitized name.
+    ChosenFolder(u64, String),
     Text(String, Info),
     Value(Box<dyn Any + Send>, Info),
     Names(Vec<String>),
@@ -464,14 +485,19 @@ impl Engine {
     }
     fn choose_for(&self, ask: Ask, text: String, image: bool) -> u64 {
         let mut s = self.shared.lock();
-        let (what, right) = if ask.save { ("save as", "dialog:save") } else { ("open", "dialog:open") };
+        let (what, right) = match ask.mode {
+            Mode::Save => ("save as", "dialog:save"),
+            Mode::Folder => ("open folder", "dialog:open"),
+            Mode::OpenMany => ("open files", "dialog:open"),
+            Mode::Open => ("open", "dialog:open"),
+        };
         if !self.allowed(right) {
             return self.refuse(s, what, Failure::known("denied").detail(format!("needs {right}")));
         }
         if s.closing {
             return self.refuse(s, what, Failure::known("closing"));
         }
-        if ask.save && !name::check(&ask.name).is_ok_and(|p| p.len() == 1) {
+        if ask.mode == Mode::Save && !name::check(&ask.name).is_ok_and(|p| p.len() == 1) {
             return self.refuse(s, what, Failure::known("bad_name").detail("suggested name"));
         }
         if text.len() > self.shared.limit {
@@ -492,6 +518,33 @@ impl Engine {
             self.shared.wake();
         }
         id
+    }
+
+    /// Lists files inside a folder that was chosen before.
+    pub fn list_folder(&self, folder: u64) -> u64 {
+        let s = self.shared.lock();
+        if !self.allowed("dialog:open") {
+            return self.refuse(s, "list folder", Failure::known("denied").detail("needs dialog:open"));
+        }
+        if s.closing {
+            return self.refuse(s, "list folder", Failure::known("closing"));
+        }
+        self.queue(s, "list folder", Op::ListFolder(folder))
+    }
+
+    /// Opens one text file inside a folder that was chosen before, granting a file handle for it.
+    pub fn open_in_folder(&self, folder: u64, name: String) -> u64 {
+        let s = self.shared.lock();
+        if !self.allowed("dialog:open") {
+            return self.refuse(s, "read folder file", Failure::known("denied").detail("needs dialog:open"));
+        }
+        if s.closing {
+            return self.refuse(s, "read folder file", Failure::known("closing"));
+        }
+        if let Err(e) = name::check(&name) {
+            return self.refuse(s, "read folder file", e);
+        }
+        self.queue(s, "read folder file", Op::OpenInFolder { folder, name })
     }
 
     /// Saves to a file that was chosen before. Unless `overwrite`, only if nobody else has changed it.
@@ -628,7 +681,7 @@ impl Engine {
     /// Lets somebody choose a picture in the system's own window.
     #[cfg(feature = "pictures")]
     pub fn choose_picture(&self, owner: isize) -> u64 {
-        self.choose_for(Ask { save: false, name: String::new(), types: pictures::TYPES.to_vec(), owner }, String::new(), true)
+        self.choose_for(Ask { mode: Mode::Open, name: String::new(), types: pictures::TYPES.to_vec(), owner }, String::new(), true)
     }
     /// Copies a picture that can be shown into the app's folder, where it stays.
     #[cfg(feature = "pictures")]
@@ -903,6 +956,10 @@ fn file_loop(shared: &Shared) {
                     let mut p = shared.picks.lock().unwrap_or_else(|e| e.into_inner());
                     let r = match op {
                         Op::Open(path) => p.open(&path, shared.limit).map(|(id, n, t)| Answer::Chosen(id, n, t)),
+                        Op::OpenMany(paths) => p.open_many(&paths, shared.limit, BYTES_WAITING).map(Answer::ChosenMany),
+                        Op::OpenFolder(path) => p.open_folder(&path).map(|(id, n)| Answer::ChosenFolder(id, n)),
+                        Op::ListFolder(folder) => p.list_folder(folder).map(Answer::Names),
+                        Op::OpenInFolder { folder, name } => p.open_in_folder(folder, &name, shared.limit).map(|(id, n, t)| Answer::Chosen(id, n, t)),
                         Op::SaveAs(path, text) => p.save_as(&path, &text).map(|(id, n)| Answer::Chosen(id, n, String::new())),
                         Op::Save { file, text, overwrite } => p.write(file, &text, overwrite, shared.limit).map(|_| Answer::Done),
                         _ => unreachable!(),
@@ -966,20 +1023,22 @@ fn choose_file(shared: &Arc<Shared>, id: u64, ask: Ask, text: String, image: boo
     let mut s = shared.lock();
     s.choosing = None;
     let stopped = s.closing || s.tasks.get(&id).is_none_or(|t| t.0.load(SeqCst));
-    let path = match chosen {
+    let paths = match chosen {
         _ if stopped => Err(Failure::known("cancelled")),
-        Ok(Some(p)) if p.is_absolute() => Ok(p),
-        Ok(Some(_)) => Err(Failure::known("not_file").detail("no whole path")),
-        Ok(None) => Err(Failure::known("cancelled")),
+        Ok(ps) if ps.is_empty() => Err(Failure::known("cancelled")),
+        Ok(ps) if ps.iter().all(|p| p.is_absolute()) => Ok(ps),
+        Ok(_) => Err(Failure::known(if ask.mode == Mode::Folder { "not_folder" } else { "not_file" }).detail("no whole path")),
         Err(f) => Err(f),
     };
-    match path {
-        Ok(p) => {
-            let op = match (ask.save, image) {
-                (true, _) => Op::SaveAs(p, text),
+    match paths {
+        Ok(mut ps) => {
+            let op = match (ask.mode, image) {
+                (Mode::Save, _) => Op::SaveAs(ps.remove(0), text),
+                (Mode::OpenMany, _) => Op::OpenMany(ps),
+                (Mode::Folder, _) => Op::OpenFolder(ps.remove(0)),
                 #[cfg(feature = "pictures")]
-                (_, true) => Op::OpenImage(p),
-                _ => Op::Open(p),
+                (Mode::Open, true) => Op::OpenImage(ps.remove(0)),
+                (Mode::Open, _) => Op::Open(ps.remove(0)),
             };
             s.bytes += op.size();
             s.files.push_back(FileJob { ids: vec![id], op });
@@ -998,9 +1057,10 @@ fn choose_file(shared: &Arc<Shared>, id: u64, ask: Ask, text: String, image: boo
     }
 }
 
-fn ask_system(shared: &Shared, ask: &Ask) -> Result<Option<PathBuf>, Failure> {
+fn ask_system(shared: &Shared, ask: &Ask) -> Result<Vec<PathBuf>, Failure> {
     let mut child = dialog::start(ask)?;
     let mut out = child.stdout.take().expect("asked for");
+    let mut err_pipe = child.stderr.take();
     {
         let mut s = shared.lock();
         // The app may have closed since.
@@ -1016,11 +1076,15 @@ fn ask_system(shared: &Shared, ask: &Ask) -> Result<Option<PathBuf>, Failure> {
     // Paths are never longer than this, whatever the program writes.
     let read = out.by_ref().take(1 << 20).read_to_end(&mut b);
     drop(out);
+    let mut err_b = Vec::new();
+    if let Some(mut e) = err_pipe.take() {
+        let _ = e.by_ref().take(4096).read_to_end(&mut err_b);
+    }
     let child = shared.lock().choosing.as_mut().and_then(|c| c.1.take());
     let ok = child.and_then(|mut c| c.wait().ok()).is_some_and(|s| s.success());
     dialog::wake_owner(ask.owner);
     read?;
-    dialog::answer(b, ok)
+    dialog::answer(b, err_b, ok, ask.mode)
 }
 
 #[cfg(feature = "pictures")]

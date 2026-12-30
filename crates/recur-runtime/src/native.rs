@@ -4,7 +4,7 @@ use crate::value::{num, List, Str};
 use crate::App;
 #[cfg(feature = "network")]
 use recur_native::net::Request;
-use recur_native::{json, Answer, Ask, Engine, FileOp, Fresh, Note, Parse, Setup};
+use recur_native::{json, Answer, Ask, Engine, FileOp, Fresh, Mode, Note, Parse, Setup};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -59,6 +59,27 @@ impl PickedFile {
     pub fn number(&self) -> f64 {
         self.id as f64
     }
+}
+
+/// A folder that somebody chose. The app knows its name, but not where it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PickedFolder {
+    id: u64,
+    pub name: Str,
+}
+impl PickedFolder {
+    /// Before anything was chosen. Reading or listing from it fails.
+    pub const NONE: PickedFolder = PickedFolder { id: 0, name: Str::EMPTY };
+    pub fn number(&self) -> f64 {
+        self.id as f64
+    }
+}
+
+/// One file opened by `openFiles`: its handle and its text.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Opened {
+    pub file: PickedFile,
+    pub text: Str,
 }
 
 struct Waiting {
@@ -191,14 +212,28 @@ impl Store {
     /// `openFile({ types, ... })`
     pub fn open_file(&mut self, types: &[&'static str], done: Option<Box<dyn FnOnce(&mut Store, PickedFile, Str)>>, fail: Option<Fail>) -> JobRef {
         let n = self.natives();
-        let id = n.engine.choose(Ask { save: false, name: String::new(), types: types.to_vec(), owner: n.owner }, String::new());
+        let id = n.engine.choose(Ask { mode: Mode::Open, name: String::new(), types: types.to_vec(), owner: n.owner }, String::new());
         let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::Chosen(id, name, t) = a { d(st, PickedFile { id, name: name.into() }, t.into()) }) as Done<Answer>);
         self.expect("openFile", id, done, fail)
+    }
+    /// `openFiles({ types, ... })`
+    pub fn open_files(&mut self, types: &[&'static str], done: Option<Done<Vec<Opened>>>, fail: Option<Fail>) -> JobRef {
+        let n = self.natives();
+        let id = n.engine.choose(Ask { mode: Mode::OpenMany, name: String::new(), types: types.to_vec(), owner: n.owner }, String::new());
+        let done = done.map(|d| {
+            Box::new(move |st: &mut Store, a: Answer| {
+                if let Answer::ChosenMany(items) = a {
+                    let list = items.into_iter().map(|(id, name, t)| Opened { file: PickedFile { id, name: name.into() }, text: t.into() }).collect();
+                    d(st, list);
+                }
+            }) as Done<Answer>
+        });
+        self.expect("openFiles", id, done, fail)
     }
     /// `saveFileAs(name, text, { types, ... })`
     pub fn save_file_as(&mut self, name: Str, text: Str, types: &[&'static str], done: Option<Done<PickedFile>>, fail: Option<Fail>) -> JobRef {
         let n = self.natives();
-        let id = n.engine.choose(Ask { save: true, name: name.to_string(), types: types.to_vec(), owner: n.owner }, text.to_string());
+        let id = n.engine.choose(Ask { mode: Mode::Save, name: name.to_string(), types: types.to_vec(), owner: n.owner }, text.to_string());
         let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::Chosen(id, name, _) = a { d(st, PickedFile { id, name: name.into() }) }) as Done<Answer>);
         self.expect("saveFileAs", id, done, fail)
     }
@@ -206,6 +241,25 @@ impl Store {
     pub fn save_file(&mut self, file: PickedFile, text: Str, overwrite: bool, done: Option<Done<()>>, fail: Option<Fail>) -> JobRef {
         let id = self.natives().engine.save(file.id, text.to_string(), overwrite);
         self.expect("saveFile", id, simple(done), fail)
+    }
+    /// `openFolder({ ... })`
+    pub fn open_folder(&mut self, done: Option<Done<PickedFolder>>, fail: Option<Fail>) -> JobRef {
+        let n = self.natives();
+        let id = n.engine.choose(Ask { mode: Mode::Folder, name: String::new(), types: Vec::new(), owner: n.owner }, String::new());
+        let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::ChosenFolder(id, name) = a { d(st, PickedFolder { id, name: name.into() }) }) as Done<Answer>);
+        self.expect("openFolder", id, done, fail)
+    }
+    /// `listFolder(folder, { ... })`
+    pub fn list_folder(&mut self, folder: PickedFolder, done: Option<Done<List<Str>>>, fail: Option<Fail>) -> JobRef {
+        let id = self.natives().engine.list_folder(folder.id);
+        let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::Names(v) = a { d(st, Rc::new(v.into_iter().map(Str::from).collect())) }) as Done<Answer>);
+        self.expect("listFolder", id, done, fail)
+    }
+    /// `readFolderFile(folder, name, { ... })`
+    pub fn read_folder_file(&mut self, folder: PickedFolder, name: Str, done: Option<Box<dyn FnOnce(&mut Store, PickedFile, Str)>>, fail: Option<Fail>) -> JobRef {
+        let id = self.natives().engine.open_in_folder(folder.id, name.to_string());
+        let done = done.map(|d| Box::new(move |st: &mut Store, a: Answer| if let Answer::Chosen(id, name, t) = a { d(st, PickedFile { id, name: name.into() }, t.into()) }) as Done<Answer>);
+        self.expect("readFolderFile", id, done, fail)
     }
 
     /// `fetchText(address, { ... })`

@@ -11,6 +11,14 @@ use std::path::{Path, PathBuf};
 
 /// Files remembered at once. The oldest are forgotten first.
 const MOST: usize = 1000;
+/// Maximum files chosen in a single `openFiles` call.
+const MAX_BATCH: usize = 100;
+/// Folders remembered at once.
+const MOST_FOLDERS: usize = 100;
+/// Maximum files listed from a single picked folder.
+const MAX_FOLDER_FILES: usize = 1000;
+/// Maximum directory depth when listing a picked folder.
+const MAX_FOLDER_DEPTH: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Coding {
@@ -37,10 +45,16 @@ struct Pick {
     shape: Shape,
 }
 
+struct FolderPick {
+    path: PathBuf,
+}
+
 #[derive(Default)]
 pub struct Picks {
     list: BTreeMap<u64, Pick>,
     last: u64,
+    folders: BTreeMap<u64, FolderPick>,
+    last_folder: u64,
 }
 
 fn mark(b: &[u8]) -> (usize, u64) {
@@ -115,9 +129,48 @@ fn read(path: &Path, limit: usize) -> Result<Vec<u8>, Failure> {
     if b.len() > limit { Err(Failure::known("too_large")) } else { Ok(b) }
 }
 
+fn clean_name(path: &Path, fallback: &str) -> String {
+    match path.file_name() {
+        Some(n) => n.to_string_lossy().chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect(),
+        None => fallback.to_string(),
+    }
+}
+
+fn walk_folder(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) -> Result<(), Failure> {
+    if depth > MAX_FOLDER_DEPTH || out.len() >= MAX_FOLDER_FILES {
+        return Ok(());
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if depth > 0 && matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::NotFound) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        if out.len() >= MAX_FOLDER_FILES {
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_symlink() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(String::from) else { continue };
+        let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        if crate::name::check(&rel).is_err() {
+            continue;
+        }
+        if kind.is_dir() {
+            walk_folder(&entry.path(), &rel, depth + 1, out)?;
+        } else if kind.is_file() {
+            out.push(rel);
+        }
+    }
+    Ok(())
+}
+
 impl Picks {
     fn add(&mut self, p: Pick) -> (u64, String) {
-        let name: String = p.path.file_name().map_or(String::new(), |n| n.to_string_lossy().chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect());
+        let name = clean_name(&p.path, "");
         if self.list.len() >= MOST {
             self.list.pop_first();
         }
@@ -129,6 +182,94 @@ impl Picks {
     /// Reads a file that was chosen just now. Returns its number, its name without the folder, and the text.
     pub fn open(&mut self, path: &Path, limit: usize) -> Result<(u64, String, String), Failure> {
         let path = real(path)?;
+        let b = read(&path, limit)?;
+        let Some((text, shape)) = decode(&b) else { return Err(Failure::known("not_text")) };
+        let (id, name) = self.add(Pick { path, seen: mark(&b), shape });
+        Ok((id, name, text))
+    }
+
+    /// Reads several files chosen at once. Fails atomically if any file fails or total bytes exceed `total_limit`.
+    pub fn open_many(&mut self, paths: &[PathBuf], limit: usize, total_limit: usize) -> Result<Vec<(u64, String, String)>, Failure> {
+        if paths.len() > MAX_BATCH {
+            return Err(Failure::known("too_large").detail("too many files"));
+        }
+        let mut loaded = Vec::with_capacity(paths.len());
+        let mut total = 0usize;
+        for raw in paths {
+            let path = real(raw)?;
+            let b = read(&path, limit)?;
+            total = total.saturating_add(b.len());
+            if total > total_limit {
+                return Err(Failure::known("too_large"));
+            }
+            let Some((text, shape)) = decode(&b) else { return Err(Failure::known("not_text")) };
+            loaded.push((Pick { path, seen: mark(&b), shape }, text));
+        }
+        Ok(loaded.into_iter().map(|(pick, text)| {
+            let (id, name) = self.add(pick);
+            (id, name, text)
+        }).collect())
+    }
+
+    /// Registers a folder that was chosen just now. Returns its handle number and sanitized folder name.
+    pub fn open_folder(&mut self, path: &Path) -> Result<(u64, String), Failure> {
+        let path = real(path)?;
+        if !fs::metadata(&path)?.is_dir() {
+            return Err(Failure::known("not_folder"));
+        }
+        let name = clean_name(&path, "/");
+        if self.folders.len() >= MOST_FOLDERS {
+            self.folders.pop_first();
+        }
+        self.last_folder += 1;
+        self.folders.insert(self.last_folder, FolderPick { path });
+        Ok((self.last_folder, name))
+    }
+
+    /// Lists relative file paths inside a previously chosen folder (skips symlinks, bounded depth and count).
+    pub fn list_folder(&self, id: u64) -> Result<Vec<String>, Failure> {
+        let Some(fp) = self.folders.get(&id) else { return Err(Failure::known("no_folder")) };
+        match real(&fp.path) {
+            Ok(r) if r == fp.path => {}
+            Ok(_) => return Err(Failure::known("changed").detail("folder moved")),
+            Err(e) => return Err(e.into()),
+        }
+        let mut out = Vec::new();
+        walk_folder(&fp.path, "", 0, &mut out)?;
+        out.sort();
+        Ok(out)
+    }
+
+    /// Reads one file inside a previously chosen folder and grants a `PickedFile` handle for it.
+    pub fn open_in_folder(&mut self, folder_id: u64, rel: &str, limit: usize) -> Result<(u64, String, String), Failure> {
+        let root = {
+            let Some(fp) = self.folders.get(&folder_id) else { return Err(Failure::known("no_folder")) };
+            match real(&fp.path) {
+                Ok(r) if r == fp.path => fp.path.clone(),
+                Ok(_) => return Err(Failure::known("changed").detail("folder moved")),
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let parts = crate::name::check(rel)?;
+        let mut cur = root.clone();
+        for (i, part) in parts.iter().enumerate() {
+            cur.push(part);
+            let m = fs::symlink_metadata(&cur)?;
+            if m.file_type().is_symlink() {
+                return Err(Failure::known("bad_name").detail("symlink in folder"));
+            }
+            let last = i + 1 == parts.len();
+            if !last && !m.is_dir() {
+                return Err(Failure::known("not_found"));
+            }
+            if last && !m.is_file() {
+                return Err(Failure::known("not_file"));
+            }
+        }
+        let path = real(&cur)?;
+        if !path.starts_with(&root) {
+            return Err(Failure::known("bad_name").detail("escapes folder"));
+        }
         let b = read(&path, limit)?;
         let Some((text, shape)) = decode(&b) else { return Err(Failure::known("not_text")) };
         let (id, name) = self.add(Pick { path, seen: mark(&b), shape });
