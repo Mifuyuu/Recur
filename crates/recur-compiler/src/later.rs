@@ -509,7 +509,7 @@ impl<'a> Compiler<'a> {
             Some(Expression::AwaitExpression(a)) => promise_all(a.argument.without_parentheses()).and_then(|l| match l.without_parentheses() { Expression::ArrayExpression(a) => Some(a), _ => None }),
             _ => None,
         };
-        let Some(list) = list else { return self.fail_hint(names.span, "A list can only be taken apart with [ ] from await Promise.all([ ... ])", "Such as const [a, b] = await Promise.all([loadA(), loadB()])") };
+        let Some(list) = list else { return Ok(None) };
         if names.rest.is_some() || names.elements.len() > list.elements.len() {
             return self.fail(names.span, format!("The number of values here is {}", list.elements.len()));
         }

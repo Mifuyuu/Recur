@@ -73,3 +73,4 @@ after 2 1 gave up
 TF--FF FF--FF FT23TT
 big 5|3|Q|neither|2 up|-2 down
 open open 1two ab4
+10:30:40-50|only:none|9|46|math,art,sci=24|a
