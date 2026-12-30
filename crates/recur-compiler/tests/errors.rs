@@ -200,6 +200,8 @@ fn css_that_is_not_supported() {
     let ok = app("return <p className=\"a\">x</p>;");
     for (css, line, words) in [
         (".a {\n  colr: red;\n}", 2, "Did you mean color"),
+        ("input[type=\"text\"] { color: red; }", 1, "[attribute]"),
+        ("p[type=\"radio\"] { color: red; }", 1, "Only input"),
         (".a {\n  position: middle;\n}", 2, "position"),
         (".a {\n  width: 10;\n}", 2, "10px"),
         (".a {\n  width: 2em;\n}", 2, "The unit em"),

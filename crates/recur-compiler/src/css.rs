@@ -32,7 +32,7 @@ const PROPERTIES: &[&str] = &[
     "transition", "transition-property", "transition-duration", "transition-delay", "transition-timing-function",
     "animation", "animation-name", "animation-duration", "animation-delay", "animation-timing-function", "animation-iteration-count", "animation-direction",
     "animation-fill-mode", "animation-play-state",
-    "pointer-events", "user-select", "will-change", "app-region",
+    "pointer-events", "user-select", "overscroll-behavior", "will-change", "app-region",
 ];
 
 /// Real CSS that Recur does not have yet. Listed so that the message can say so instead of "unknown".
@@ -103,13 +103,15 @@ pub enum Check {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Compound {
     pub tag: Option<String>,
+    /// `[type="checkbox"]` and the like, as the name of the `Tag`.
+    pub kind: Option<&'static str>,
     pub classes: Vec<String>,
     pub states: u8,
     pub checks: Vec<Check>,
 }
 impl Compound {
     fn weight(&self) -> u32 {
-        let mut w = ((self.classes.len() as u32 + self.states.count_ones()) << 8) + self.tag.is_some() as u32;
+        let mut w = ((self.classes.len() as u32 + self.states.count_ones() + self.kind.is_some() as u32) << 8) + self.tag.is_some() as u32;
         for c in &self.checks {
             w += match c {
                 // Only the heaviest of the list counts.
@@ -182,6 +184,7 @@ struct Known<'a> {
 pub struct Font {
     pub family: String,
     pub weight: u16,
+    /// `plex` for the one that comes with Recur.
     pub path: PathBuf,
 }
 
@@ -214,6 +217,26 @@ pub struct Css {
 impl Css {
     fn report(&mut self, file: usize, level: Level, pos: Pos, message: String, hint: Option<String>) {
         self.diags.push(Diag { level, file: self.files[file].clone(), span: pos, message, hint });
+    }
+
+    /// Puts the CSS that comes with Recur before what is there, whenever it is imported.
+    pub fn add_first(&mut self, path: &Path, source: &str) {
+        let (raw, vars, var_media, scheme) = (std::mem::take(&mut self.raw), std::mem::take(&mut self.vars), std::mem::take(&mut self.var_media), std::mem::take(&mut self.scheme));
+        self.add_file(path, source);
+        self.raw.extend(raw);
+        for (name, v) in vars {
+            self.var_media.iter_mut().for_each(|m| { m.1.remove(&name); });
+            self.vars.insert(name, v);
+        }
+        for (media, v) in var_media {
+            match self.var_media.iter_mut().find(|m| m.0 == media) {
+                Some(m) => m.1.extend(v),
+                None => self.var_media.push((media, v)),
+            }
+        }
+        if scheme != 0 {
+            self.scheme = scheme;
+        }
     }
 
     pub fn add_file(&mut self, path: &Path, source: &str) {
@@ -590,6 +613,9 @@ impl Css {
         let (Some(family), Some((src, p))) = (family, src) else {
             return self.report(file, Level::Error, at, "@font-face needs both font-family and src".into(), None);
         };
+        if css == Path::new("recur/ui.css") {
+            return self.fonts.push(Font { family, weight, path: src.into() });
+        }
         let path = css.parent().unwrap_or(Path::new(".")).join(&src);
         match std::fs::read(&path) {
             Err(_) => self.report(file, Level::Error, p, format!("Cannot find the font file {src}"), None),
@@ -717,7 +743,7 @@ impl Css {
 
     pub fn emit(&self, names: &[String]) -> String {
         fn emit_compound(p: &Compound, names: &[String]) -> String {
-            let tag = p.tag.as_ref().map_or("None".to_string(), |t| format!("Some(Tag::{})", TAGS.iter().find(|x| x.0 == t).unwrap().1));
+            let tag = p.kind.or_else(|| p.tag.as_ref().map(|t| TAGS.iter().find(|x| x.0 == t).unwrap().1)).map_or("None".to_string(), |t| format!("Some(Tag::{t})"));
             let classes: Vec<String> = p.classes.iter().map(|c| names.binary_search(c).unwrap().to_string()).collect();
             let checks: Vec<String> = p.checks.iter().map(|c| match c {
                 Check::First => "Check::First".to_string(),
@@ -1074,7 +1100,23 @@ fn selectors(text: &str, base: usize) -> Res<Vec<Selector>> {
                 all.push(Selector { parts: std::mem::take(&mut parts), comb: std::mem::take(&mut comb) });
             }
             Token::Hash(n) | Token::IDHash(n) => return err_hint(at(&p), format!("#{n} is not supported yet"), "Use a class instead of an id"),
-            Token::SquareBracketBlock => return err(at(&p), "[attribute] in a selector is not supported yet"),
+            Token::SquareBracketBlock => {
+                let text = p.parse_nested_block(|p| -> Result<String, cssparser::ParseError<()>> {
+                    p.expect_ident_matching("type")?;
+                    p.expect_delim('=')?;
+                    Ok(p.expect_ident_or_string()?.to_string())
+                });
+                let kind = text.ok().and_then(|t| [("checkbox", "Checkbox"), ("radio", "Radio"), ("range", "Range")].into_iter().find(|k| k.0 == t));
+                let Some((_, kind)) = kind else {
+                    return err_hint(at(&p), "This [attribute] in a selector is not supported yet", "Available: [type=\"checkbox\"], [type=\"radio\"] and [type=\"range\"]");
+                };
+                simple(&mut cur, &mut parts, &mut comb);
+                let c = cur.as_mut().unwrap();
+                if c.tag.as_ref().is_some_and(|t| t != "input") {
+                    return err(at(&p), "Only input has this type");
+                }
+                c.kind = Some(kind);
+            }
             Token::Delim(c) => return err_hint(at(&p), format!("{c} in a selector is not supported yet"), "Available: classes, tags, space (descendant), > (child), + (next sibling) and ~ (following sibling)"),
             _ => return err(at(&p), "This selector cannot be read"),
         }
@@ -1679,7 +1721,7 @@ fn text_shadow(v: &[(V, Pos)], at: Pos) -> Res<String> {
 fn transform(v: &[(V, Pos)], at: Pos) -> Res<String> {
     if let [(V::Ident(s), _)] = v {
         if s == "none" {
-            return Ok("Decl::Transform(&Shift::NONE)".into());
+            return Ok("Decl::Transform(&Shift { x: [0.0, 0.0], y: [0.0, 0.0], scale: 1.0, turn: 0.0 })".into());
         }
     }
     // Moves are in pixels and in parts of the box; a move after `scale` is scaled too.
@@ -2264,6 +2306,7 @@ fn declaration(name: &str, at: Pos, v: &[(V, Pos)], known: &Known, warnings: &mu
             single(format!("Decl::TransitionEase(&[{}])", list.join(", ")))
         }
         "pointer-events" => single(format!("Decl::PointerEvents({})", keyword(one(v, at)?, &[("auto", "true"), ("none", "false")])?)),
+        "overscroll-behavior" => single(format!("Decl::ScrollStays({})", keyword(one(v, at)?, &[("auto", "false"), ("contain", "true"), ("none", "true")])?)),
         "user-select" => single(format!("Decl::UserSelect({})", keyword(one(v, at)?, &[("auto", "Select::Auto"), ("none", "Select::None"), ("text", "Select::Text"), ("all", "Select::All")])?)),
         "app-region" => single(format!("Decl::Region({})", keyword(one(v, at)?, &[("none", "0"), ("drag", "1"), ("no-drag", "2")])?)),
         // Only a hint for browsers; there is nothing to prepare here.

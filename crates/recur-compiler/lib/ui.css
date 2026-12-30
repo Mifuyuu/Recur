@@ -1,0 +1,145 @@
+/* import "recur/ui.css". Always comes before the CSS of the app, which can change any of it. */
+:root {
+  color-scheme: light dark;
+  --ui-page: #fbfbfc;
+  --ui-card: #ffffff;
+  --ui-ink: #17191e;
+  --ui-soft: #656a76;
+  --ui-line: #e6e7eb;
+  --ui-edge: #d3d6dd;
+  --ui-box: #8e939f;
+  --ui-hover: #f2f3f5;
+  --ui-main: #1b1d23;
+  --ui-main-hover: #353841;
+  --ui-on-main: #ffffff;
+  --ui-ring: rgba(23, 25, 30, 0.12);
+  --ui-bad: #d1293d;
+  --ui-bad-hover: #b81f32;
+  --ui-good: #0f7a4a;
+  --ui-warn: #925b00;
+  --ui-bad-ink: #c02237;
+  --ui-good-back: rgba(15, 122, 74, 0.09);
+  --ui-warn-back: rgba(180, 115, 0, 0.11);
+  --ui-bad-back: rgba(209, 41, 61, 0.08);
+  --ui-radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ui-page: #0f1013;
+    --ui-card: #17181c;
+    --ui-ink: #f3f4f6;
+    --ui-soft: #a0a5b1;
+    --ui-line: #282a31;
+    --ui-edge: #383b44;
+    --ui-box: #6d727e;
+    --ui-hover: #23252b;
+    --ui-main: #f3f4f6;
+    --ui-main-hover: #d5d8de;
+    --ui-on-main: #17191e;
+    --ui-ring: rgba(243, 244, 246, 0.18);
+    --ui-bad: #cf3347;
+    --ui-bad-hover: #b92b3e;
+    --ui-good: #5fd39b;
+    --ui-warn: #ecba5c;
+    --ui-bad-ink: #ff8d9c;
+    --ui-good-back: rgba(95, 211, 155, 0.12);
+    --ui-warn-back: rgba(236, 186, 92, 0.12);
+    --ui-bad-back: rgba(255, 141, 156, 0.12);
+  }
+}
+
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 400; src: url("plex"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 500; src: url("plex"); }
+@font-face { font-family: "IBM Plex Sans Thai"; font-weight: 600; src: url("plex"); }
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "IBM Plex Sans Thai"; background: var(--ui-page); color: var(--ui-ink); font-size: 14px; line-height: 1.5; accent-color: var(--ui-main); }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-weight: 600; }
+h1 { font-size: 24px; line-height: 1.3; }
+h2 { font-size: 17px; line-height: 1.4; }
+h3 { font-size: 15px; line-height: 1.4; }
+hr { margin: 0; border-top: 1px solid var(--ui-line); }
+label { font-weight: 500; }
+:focus-visible { outline: 2px solid var(--ui-main); outline-offset: 2px; }
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius);
+  background: var(--ui-main);
+  color: var(--ui-on-main);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+button:hover { background: var(--ui-main-hover); }
+button:disabled { background: var(--ui-main); color: var(--ui-on-main); opacity: 0.45; cursor: default; }
+.ui-outline, .ui-outline:disabled { border-color: var(--ui-edge); background: var(--ui-card); color: var(--ui-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.ui-plain, .ui-plain:disabled { background: transparent; color: var(--ui-ink); }
+.ui-outline:hover, .ui-plain:hover { background: var(--ui-hover); }
+.ui-bad, .ui-bad:disabled { background: var(--ui-bad); color: #ffffff; }
+.ui-bad:hover { background: var(--ui-bad-hover); }
+.ui-small { min-height: 28px; padding: 2px 10px; border-radius: calc(var(--ui-radius) - 2px); font-size: 13px; }
+
+input, textarea {
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-card);
+  color: var(--ui-ink);
+  font-size: 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+textarea { padding: 7px 11px; line-height: 1.5; }
+input:focus, textarea:focus { border-color: var(--ui-main); outline: none; box-shadow: 0 0 0 3px var(--ui-ring); }
+input:disabled, textarea:disabled { background: var(--ui-hover); color: var(--ui-soft); }
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; border-color: var(--ui-box); border-radius: 6px; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, box-shadow 0.14s, transform 0.14s; }
+input[type="radio"] { border-radius: 9px; }
+.ui-check:hover input:not(:disabled), input[type="checkbox"]:hover, input[type="radio"]:hover { border-color: var(--ui-main); box-shadow: 0 0 0 3px var(--ui-ring); }
+input[type="checkbox"]:active, input[type="radio"]:active { transform: scale(0.9); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { border-color: var(--ui-edge); box-shadow: none; cursor: default; transform: none; }
+input[type="checkbox"]:checked { border-color: var(--ui-main); background: var(--ui-main); color: var(--ui-on-main); }
+input[type="checkbox"]:checked:disabled { border-color: transparent; background: var(--ui-main); opacity: 0.45; }
+input[type="range"] { min-height: 18px; padding: 0; border: none; background: transparent; box-shadow: none; }
+
+.ui-card { display: flex; flex-direction: column; gap: 16px; padding: 22px; border: 1px solid var(--ui-line); border-radius: calc(var(--ui-radius) + 4px); background: var(--ui-card); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.ui-field { display: flex; flex-direction: column; gap: 6px; }
+.ui-check { display: flex; align-items: center; gap: 10px; font-weight: 400; cursor: pointer; }
+.ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ui-soft { color: var(--ui-soft); }
+
+.ui-badge { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--ui-hover); color: var(--ui-ink); font-size: 12px; font-weight: 500; }
+.ui-badge-good { background: var(--ui-good-back); color: var(--ui-good); }
+.ui-badge-warn { background: var(--ui-warn-back); color: var(--ui-warn); }
+.ui-badge-bad { background: var(--ui-bad-back); color: var(--ui-bad-ink); }
+
+.ui-window { display: flex; flex-direction: column; height: 100vh; }
+.ui-window-page { flex: 1; min-height: 0; overflow-y: auto; }
+/* Above dialogs, so that the window can always be moved and closed. */
+.ui-bar { position: relative; z-index: 110; display: flex; flex-shrink: 0; height: 36px; border-bottom: 1px solid var(--ui-line); background: var(--ui-page); app-region: drag; }
+.ui-bar-title { flex: 1; align-self: center; min-width: 0; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.ui-bar-away { color: var(--ui-soft); }
+.ui-bar-button { width: 46px; min-height: 0; padding: 0; border: none; border-radius: 0; background: transparent; color: var(--ui-ink); cursor: default; }
+.ui-bar-away .ui-bar-button { color: var(--ui-soft); }
+.ui-bar-button:hover { background: var(--ui-hover); }
+.ui-bar-close:hover { background: #c42b1c; color: #ffffff; }
+
+.ui-dialog-back { overscroll-behavior: contain; position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.45); animation: ui-appear 0.14s ease-out; }
+.ui-dialog { display: flex; flex-direction: column; gap: 8px; width: 420px; max-width: 100%; max-height: 100%; padding: 22px; overflow-y: auto; border: 1px solid var(--ui-line); border-radius: calc(var(--ui-radius) + 6px); background: var(--ui-card); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18); animation: ui-rise 0.18s ease-out; }
+.ui-dialog:focus-visible { outline: none; }
+.ui-dialog-end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.ui-dialog-edge { position: absolute; }
+@keyframes ui-appear { from { opacity: 0; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  button, input[type="checkbox"], input[type="radio"] { transition: none; }
+  .ui-dialog-back, .ui-dialog { animation: none; }
+}

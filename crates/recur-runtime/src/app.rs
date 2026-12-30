@@ -720,6 +720,9 @@ impl Session {
     fn pull_by(&self) -> Option<(u32, f32)> {
         let Some(Drag::Page(a, _)) = self.drag else { return None };
         let id = self.ui.scroller_of(self.ui.node(a.node).parent);
+        if id == ROOT && self.ui.nearest(a.node, |i| self.ui.scrolls_next(i) == NONE) != Some(ROOT) {
+            return None;
+        }
         let r = if id == ROOT { Rect { x: 0.0, y: 0.0, w: self.ui.viewport.0, h: self.ui.viewport.1 } } else { self.ui.seen_box(id) };
         let y = self.pointer.1;
         // The window's own edge cannot be passed when it fills the screen, so the last pixels count too.
@@ -1509,8 +1512,12 @@ impl Session {
     /// that can scroll.
     pub fn scroll_keys(&mut self, pages: f32, pixels: f32) {
         let mut t = if self.ui.focused != NONE { self.ui.focused } else if self.pointer.0 >= 0.0 { self.ui.hit(self.pointer.0, self.pointer.1) } else { ROOT };
+        let mut last = t;
         while t != NONE && self.ui.scroll_range(t)[1] <= 0.0 {
-            t = self.ui.node(t).parent;
+            (last, t) = (t, self.ui.scrolls_next(t));
+        }
+        if t == NONE && last != ROOT {
+            return;
         }
         if t == NONE {
             match self.first_scrollable(ROOT) { Some(i) => t = i, None => return }

@@ -269,7 +269,7 @@ Recur ใช้สัญญาอนุญาต [MIT](LICENSE-MIT) หรือ
 ### ของคนอื่นที่ใช้
 
 - ตัวติดตั้งใช้ `lzma-rust2` (Apache 2.0) แตกไฟล์
-- ฟอนต์ Sarabun และสัญลักษณ์จาก Noto ใช้สัญญาอนุญาต SIL OFL 1.1
+- ฟอนต์ Sarabun, IBM Plex Sans Thai และสัญลักษณ์จาก Noto ใช้สัญญาอนุญาต SIL OFL 1.1
 - รายการคำไทยจาก ICU ใช้สัญญาอนุญาต Unicode
 - บน Linux แอปที่ต่อเน็ตมี `ureq` (MIT หรือ Apache 2.0) `rustls` (Apache 2.0, ISC หรือ MIT) และ `ring` (Apache 2.0 กับ ISC) บน Windows ใช้ WinHTTP ของระบบแทน
 - แอปที่เปิดรูปจากข้างนอกมี `image-webp` (MIT หรือ Apache 2.0) และแอปที่อัปเดตตัวเองมี `ed25519-dalek` กับ `curve25519-dalek` (BSD 3 ข้อ) และ `sha2` (MIT หรือ Apache 2.0) ถ้าแจกแอปแบบหลัง ให้แนบ [docs/LICENSES-update.txt](docs/LICENSES-update.txt)

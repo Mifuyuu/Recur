@@ -269,7 +269,7 @@ Every app you build has parts of Recur in it, so include the text of the license
 ### Third-party components
 
 - The installer uses `lzma-rust2` (Apache 2.0) to unpack files.
-- The Sarabun font and the symbols from Noto are under the SIL OFL 1.1.
+- The Sarabun and IBM Plex Sans Thai fonts and the symbols from Noto are under the SIL OFL 1.1.
 - The Thai word list from ICU is under the Unicode license.
 - On Linux, apps that use the network include `ureq` (MIT or Apache 2.0), `rustls` (Apache 2.0, ISC or MIT) and `ring` (Apache 2.0 and ISC). On Windows they use the system's WinHTTP instead.
 - Apps that open external images include `image-webp` (MIT or Apache 2.0). Apps that update themselves include `ed25519-dalek` and `curve25519-dalek` (BSD 3-Clause) and `sha2` (MIT or Apache 2.0). If you distribute an app that updates itself, include [docs/LICENSES-update.txt](docs/LICENSES-update.txt).

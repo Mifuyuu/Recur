@@ -1,0 +1,4 @@
+/* Imported before the CSS of Recur, and still counts more. */
+:root { --ui-main: #008040; }
+.tall { height: 900px; }
+.wide { padding: 6px 40px; }

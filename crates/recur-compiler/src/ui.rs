@@ -229,7 +229,7 @@ impl<'a> Compiler<'a> {
     }
 
     pub fn files(&self) -> Vec<PathBuf> {
-        self.modules.iter().map(|m| m.path.clone()).chain(self.css_files.iter().cloned()).chain(self.css.fonts.iter().map(|f| f.path.clone())).chain(self.pictures.iter().map(|p| p.path.clone())).chain(self.drawn.iter().map(|p| p.path.clone())).collect()
+        self.modules.iter().map(|m| m.path.clone()).chain(self.css_files.iter().cloned()).chain(self.css.fonts.iter().map(|f| f.path.clone())).chain(self.pictures.iter().map(|p| p.path.clone())).chain(self.drawn.iter().map(|p| p.path.clone())).filter(|p| p.is_absolute()).collect()
     }
 
     // ---- messages ----
@@ -309,6 +309,10 @@ impl<'a> Compiler<'a> {
             return Some(i);
         }
         let text = std::fs::read_to_string(&path).ok()?;
+        Some(self.read(path, &text))
+    }
+
+    fn read(&mut self, path: PathBuf, text: &str) -> usize {
         let source: &'a str = self.arena.alloc_str(text.trim_start_matches('\u{feff}'));
         self.modules.push(Module { path: path.clone(), source, loading: true, ..Default::default() });
         let me = self.modules.len() - 1;
@@ -325,7 +329,7 @@ impl<'a> Compiler<'a> {
             self.top_level(me, s, &path);
         }
         self.modules[me].loading = false;
-        Some(me)
+        me
     }
 
     fn top_level(&mut self, me: usize, s: &'a Statement<'a>, path: &Path) {
@@ -420,6 +424,19 @@ impl<'a> Compiler<'a> {
             }
             return;
         }
+        // These are inside the compiler and have no place on the disk.
+        if from == "recur/ui.css" {
+            if !self.css_files.iter().any(|p| p == Path::new(from)) {
+                self.css_files.push(from.into());
+                self.css.add_first(Path::new(from), include_str!("../lib/ui.css"));
+            }
+            return;
+        }
+        if from == "recur/ui" {
+            let other = self.modules.iter().position(|m| m.path == Path::new(from)).unwrap_or_else(|| self.read(from.into(), include_str!("../lib/ui.tsx")));
+            self.module = me;
+            return self.take(me, from, other, specs);
+        }
         if !from.starts_with('.') {
             let hint = if from == "react" || from.starts_with("react/") { "Change \"react\" to \"recur\"" } else { "Recur does not run JavaScript, so packages from npm cannot be used" };
             return self.report(i.source.span, format!("{from} cannot be used"), Some(hint.into()));
@@ -462,6 +479,11 @@ impl<'a> Compiler<'a> {
         if self.modules[other].loading {
             return self.report(i.source.span, "These two files import each other in a circle", Some("Move what they share into a third file".into()));
         }
+        self.take(me, from, other, specs);
+    }
+
+    /// Gives a file the names that it imports from another one.
+    fn take(&mut self, me: usize, from: &str, other: usize, specs: &[ImportDeclarationSpecifier<'a>]) {
         for s in specs {
             let (name, local, span) = match s {
                 ImportDeclarationSpecifier::ImportSpecifier(x) => (x.imported.name().to_string(), x.local.name.to_string(), x.span),

@@ -238,7 +238,8 @@ pub fn compile(dir: &Path) -> Result<Output, Failure> {
     for f in &c.css.fonts {
         let i = families.iter().position(|x| x.eq_ignore_ascii_case(&f.family)).unwrap() + 1;
         let p = full_path(&f.path).unwrap_or(f.path.clone());
-        fonts += &format!("text::FontFile {{ family: {i}, weight: {}, data: include_bytes!({:?}) }}, ", f.weight, p.display().to_string());
+        let data = if f.path == Path::new("plex") { format!("text::plex({})", f.weight) } else { format!("include_bytes!({:?})", p.display().to_string()) };
+        fonts += &format!("text::FontFile {{ family: {i}, weight: {}, data: {data} }}, ", f.weight);
     }
     let mut images = String::new();
     for p in &c.pictures {

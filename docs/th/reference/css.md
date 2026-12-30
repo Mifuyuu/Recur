@@ -3,6 +3,7 @@
 ถ้าเขียนสิ่งที่ยังไม่รองรับ ตัวแปลแจ้ง error พร้อมบรรทัด ไม่ข้ามไปเงียบ ๆ
 
 - selector: แท็ก, `.class`, `*`, ช่องว่าง (ลูกหลาน), `>` (ลูกโดยตรง), `+` (พี่น้องถัดไปทันที), `~` (พี่น้องที่ตามมา), จุลภาค
+- `input[type="checkbox"]`, `input[type="radio"]` และ `input[type="range"]` ส่วน `[attribute]` แบบอื่นยังไม่รองรับ
 - สถานะและตำแหน่งลูก: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
 - ตัวแปรใน `:root` กับ `var(--x)`
 - `@font-face` กับไฟล์ `.ttf` หรือ `.otf`
@@ -24,7 +25,7 @@
 | สี | `color`, `background`, `background-color`, `background-image` (สีเดียวหรือไล่สี), `accent-color` |
 | ตัวอักษร | `font-size`, `font-weight`, `font-family`, `font-style`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration`, `text-overflow`, `white-space` (`normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line`), `overflow-wrap` |
 | รูป | `object-fit` |
-| อื่น ๆ | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `app-region` |
+| อื่น ๆ | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `overscroll-behavior`, `app-region` |
 
 ยังไม่มี: `conic-gradient`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `order`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
 

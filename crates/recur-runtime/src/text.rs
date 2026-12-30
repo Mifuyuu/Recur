@@ -18,6 +18,14 @@ pub struct FontFile {
 
 /// Arrows, check marks and other signs that interfaces use but text fonts lack.
 const SIGNS: u8 = 255;
+/// The font of `recur/ui`. Only what a program asks for gets into it.
+pub const fn plex(weight: u16) -> &'static [u8] {
+    match weight {
+        ..=400 => include_bytes!("../assets/IBMPlexSansThai-Regular.ttf"),
+        ..=500 => include_bytes!("../assets/IBMPlexSansThai-Medium.ttf"),
+        _ => include_bytes!("../assets/IBMPlexSansThai-SemiBold.ttf"),
+    }
+}
 /// Fonts found on this computer.
 const SYSTEM: u8 = 254;
 

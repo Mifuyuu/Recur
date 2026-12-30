@@ -176,7 +176,10 @@ impl Builder {
         let get = |n: &str| app.fields.iter().find(|f| matches!(&f.member, Member::Named(x) if x == n)).map(|f| &f.expr).ok_or(format!("no {n}"));
         let mut fonts = Vec::new();
         for f in rows(get("fonts")?)? {
-            fonts.push(FontFile { family: number(f, "family")? as u8, weight: number(f, "weight")? as u16, data: self.file(&included(f)?)? });
+            let weight = number(f, "weight")? as u16;
+            // What comes with Recur is in this program already.
+            let data = match included(f) { Ok(path) => self.file(&path)?, Err(_) => recur_runtime::text::plex(weight) };
+            fonts.push(FontFile { family: number(f, "family")? as u8, weight, data });
         }
         let mut images = Vec::new();
         for f in rows(get("images")?)? {

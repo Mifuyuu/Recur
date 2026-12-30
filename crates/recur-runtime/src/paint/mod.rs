@@ -7,7 +7,7 @@ use crate::select::At;
 use crate::style::{BorderPaint, BorderStyle, Color, Fit, Marker, Outer, Tag, TextAlign, TextStyle, WhiteSpace, CHECKED, DISABLED, LINE_THROUGH, UNDERLINE};
 use crate::color::Colored;
 use crate::text::{rasterize, Fonts, Mask, LEAN};
-use crate::vector::{Drawing, Filler, Ink, Map};
+use crate::vector::{Drawing, Filler, Ink, Map, Shape, Stroke};
 use shade::Blend;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -28,6 +28,10 @@ pub struct Clip {
     pub round: Option<(Pixels, [f32; 4])>,
 }
 
+static TICK: Drawing = Drawing { view: [0.0, 0.0, 16.0, 16.0], size: [16.0, 16.0], shapes: &[Shape {
+    path: b"MLL", at: &[4.3, 8.4, 6.9, 10.9, 11.8, 5.4], fill: Ink::None, even: false,
+    stroke: Some(&Stroke { ink: Ink::Current(1.0), width: 1.9, cap: 1, join: 1, miter: 4.0, dash: &[], dash_at: 0.0 }),
+}] };
 pub const SOLID_BORDERS: [BorderStyle; 4] = [BorderStyle::Solid; 4];
 
 /// A box in device pixels. Sides and corners are ordered as in CSS.
@@ -956,13 +960,13 @@ impl Walk<'_> {
         }
     }
 
-    /// The tick of a check box, drawn with the built-in sign.
+    /// The tick of a check box.
     fn tick(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, clip: &Clip) {
-        let side = w.min(h);
-        let ts = TextStyle { size: side * 0.95, weight: 700, ..self.ui.style_of(id).text };
-        let s = self.ui.fonts.shape("✓", &TextStyle { letter_spacing: 0.0, ..ts });
-        let base = self.px(y + h / 2.0 + side * 0.33);
-        self.glyphs(&s.glyphs, x + (w - s.width) / 2.0, base, &ts, clip);
+        if self.looking {
+            return;
+        }
+        let to = [x, y, w, h].map(|v| v * self.k);
+        self.drawing(&TICK, to, 0.0, (0.0, 0.0), self.ui.style_of(id).text.color, clip);
     }
 
     /// Checked state of `<input type="radio">`: accent ring and centered dot.
@@ -1229,7 +1233,7 @@ pub fn thumb_at(ui: &Ui, mut id: u32, x: f32, y: f32) -> Option<(u32, usize)> {
                 }
             }
         }
-        id = ui.node(id).parent;
+        id = ui.scrolls_next(id);
     }
     None
 }

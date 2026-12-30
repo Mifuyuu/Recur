@@ -631,7 +631,7 @@ impl Ui {
     fn matches(&self, c: &style::Compound, id: u32, own: bool) -> bool {
         let n = self.node(id);
         // The built-in rules tell text fields and check boxes apart; `input` in an app means both.
-        c.tag.map_or(true, |t| t == if own { n.tag } else { n.tag.selector() })
+        c.tag.map_or(true, |t| t == n.tag || !own && t == n.tag.selector())
             && n.state & c.states == c.states
             && c.classes.iter().all(|k| self.class_sets[n.classes as usize].contains(k))
             && c.checks.iter().all(|&k| self.matches_check(k, id))
@@ -1010,14 +1010,15 @@ impl Ui {
         }
     }
 
-    /// Everything Tab stops at, in the order it is written.
+    /// Everything Tab stops at, in the order it is written. What has the focus is always there, so that
+    /// Tab goes on from it also when it has `tabIndex={-1}`.
     pub(crate) fn tab_stops(&self) -> Vec<u32> {
         fn go(ui: &Ui, id: u32, out: &mut Vec<u32>) {
             let n = ui.node(id);
             if n.tag == Tag::Text || ui.style_of(id).layout.display == taffy::Display::None {
                 return;
             }
-            if ui.can_focus(id) && ui.more_of(id).and_then(|m| m.tab_index).map_or(true, |t| t >= 0) {
+            if ui.can_focus(id) && ui.more_of(id).and_then(|m| m.tab_index).map_or(true, |t| t >= 0 || id == ui.focused) {
                 out.push(id);
             }
             n.children.iter().for_each(|&c| go(ui, c, out));
@@ -1066,9 +1067,13 @@ impl Ui {
             if self.node(id).tag != Tag::Text && self.scroll_node(id, dx, dy) {
                 return true;
             }
-            id = self.node(id).parent;
+            id = self.scrolls_next(id);
         }
         false
+    }
+    /// The box that scrolls when this one cannot: the one around it, unless `overscroll-behavior` forbids it.
+    pub(crate) fn scrolls_next(&self, id: u32) -> u32 {
+        if self.node(id).tag != Tag::Text && self.style_of(id).scroll_stays { NONE } else { self.node(id).parent }
     }
     pub(crate) fn scroll_node(&mut self, id: u32, dx: f32, dy: f32) -> bool {
         let max = self.scroll_range(id);

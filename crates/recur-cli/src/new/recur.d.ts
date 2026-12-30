@@ -219,6 +219,13 @@ declare function clearTimeout(timer: number): void;
 declare function clearInterval(timer: number): void;
 declare const console: Record<"log" | "info" | "warn" | "error", (...parts: (string | number | boolean)[]) => void>;
 
+declare module "recur/ui" {
+  /** The whole app below a title bar of its own. Needs `"titleBar": "custom"` in recur.json. */
+  export function Window(props: { title: string; children: import("recur").ReactNode }): import("recur").ReactElement;
+  /** A window on top of the page. Esc and a click beside it close it. */
+  export function Dialog(props: { open: boolean; title: string; onClose: () => void; children: import("recur").ReactNode }): import("recur").ReactElement;
+}
+
 declare module "*.png" { const src: string; export default src }
 declare module "*.jpg" { const src: string; export default src }
 declare module "*.jpeg" { const src: string; export default src }

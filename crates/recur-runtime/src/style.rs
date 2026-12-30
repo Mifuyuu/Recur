@@ -317,7 +317,7 @@ pub enum Decl {
     AnimName(&'static [Option<&'static Keyframes>]), AnimTime(&'static [f32]), AnimDelay(&'static [f32]), AnimEase(&'static [Ease]), AnimTimes(&'static [f32]),
     AnimTurn(&'static [u8]), AnimFill(&'static [u8]), AnimPaused(&'static [bool]),
     Gradients(&'static [Gradient]),
-    PointerEvents(bool), UserSelect(Select),
+    PointerEvents(bool), UserSelect(Select), ScrollStays(bool),
     /// `app-region`: 0 none, 1 drag, 2 no-drag.
     Region(u8),
     /// Margin in letters of its own size, and letters measured by those around; only the built-in rules use them.
@@ -460,6 +460,8 @@ pub struct Computed {
     pub gradients: &'static [Gradient],
     /// Whether the pointer can meet it (`pointer-events`).
     pub hits: bool,
+    /// Scrolling that starts inside never moves a box around it (`overscroll-behavior`).
+    pub scroll_stays: bool,
     /// `app-region`: whether it moves the window.
     pub region: u8,
     pub select: Select,
@@ -1027,6 +1029,7 @@ impl Build<'_> {
             Decl::Gradients(v) => self.c.gradients = v,
             Decl::PointerEvents(v) => self.c.hits = v,
             Decl::UserSelect(v) => self.c.select = v,
+            Decl::ScrollStays(v) => self.c.scroll_stays = v,
             Decl::Region(v) => self.c.region = v,
             Decl::Ticked => {
                 self.ticked = true;
@@ -1103,6 +1106,7 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
             gradients: &[],
             region: 0,
             hits: parent.map_or(true, |p| p.hits),
+            scroll_stays: false,
             select: parent.map_or(Select::Auto, |p| p.select),
             layer: false,
             context: false,

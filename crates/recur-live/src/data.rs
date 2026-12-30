@@ -188,7 +188,7 @@ choices! {
         GridColumns(0) GridRows(0) GridAutoColumns(0) GridAutoRows(0) GridFlow(0) GridAreas(0 1 2) GridColumn(0 1) GridRow(0 1) JustifyItems(0) JustifySelf(0)
         TransitionProperty(0) TransitionTime(0) TransitionDelay(0) TransitionEase(0)
         AnimName(0) AnimTime(0) AnimDelay(0) AnimEase(0) AnimTimes(0) AnimTurn(0) AnimFill(0) AnimPaused(0)
-        Gradients(0) PointerEvents(0) UserSelect(0) Region(0) MarginEm(0 1) FontEm(0)
+        Gradients(0) PointerEvents(0) UserSelect(0) ScrollStays(0) Region(0) MarginEm(0 1) FontEm(0)
     }
 }
 impl Read for Track {
