@@ -106,7 +106,14 @@ export default function App() {
 
 ### เทียบกับ Tauri
 
-แอปเดียวกันจากไฟล์ `.tsx` และ `.css` ชุดเดียวกัน วัดด้วย Recur v0.4 บน Windows 11 เครื่องเดียว 3 รอบ ใช้ค่ากลาง ในแต่ละช่องคือ **Recur** / Tauri
+แอปเดียวกันจากไฟล์ `.tsx` และ `.css` ชุดเดียวกัน วัดด้วย Recur v0.4 บน Windows 11 เครื่องเดียว 3 รอบ ใช้ค่ากลาง
+
+<img src="docs/brand/performance.th.svg" alt="แรม เวลาเปิด เวลา CPU และเวลาตอบสนองของ Recur กับ Tauri ใน 3 แอป ตัวเลขอยู่ในตารางด้านล่าง" width="100%">
+
+<details>
+<summary>ตัวเลขแบบตาราง พร้อมจำนวนโปรเซสและขนาดโปรแกรม</summary>
+
+ในแต่ละช่องคือ **Recur** / Tauri
 
 | | ตัวนับเลข | รายการ 1,000 แถว | กระดานงาน |
 |---|---|---|---|
@@ -117,6 +124,8 @@ export default function App() {
 | เวลา CPU ตอนทำงาน (ms) | **328** / 1,359 | **1,000** / 1,328 | **1,469** / 2,641 |
 | จำนวนโปรเซส | **1** / 7 | **1** / 7 | **1** / 7 |
 | ขนาดโปรแกรม (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
+
+</details>
 
 เวลาตอบเมื่อกดเกือบเท่ากัน ต่างราว 5 ms โปรแกรม Tauri ในชุดนี้ build ด้วย mingw ไม่ใช่ MSVC และเวลา CPU ของ Tauri อาจรวมช่วงเริ่มต้นของ WebView2 วิธีวัด ข้อจำกัด และเรื่องที่ Tauri ทำได้ดีกว่า อยู่ใน [tests/compare/README.md](tests/compare/README.md)
 
@@ -133,6 +142,11 @@ export default function App() {
 
 ## ระบบที่รองรับ
 
+<img src="docs/brand/platforms.th.svg" alt="Recur บน Windows 11 24H2 และ Ubuntu 24.04 (ทดสอบแล้ว) Windows และ Linux รุ่นอื่น (น่าจะใช้ได้ ยังไม่ได้ทดสอบ) และ macOS (ยังไม่รองรับ)" width="100%">
+
+<details>
+<summary>แบบตาราง</summary>
+
 | ระบบ | สถานะ |
 |---|---|
 | Windows 11 24H2 x64 | ทดสอบแล้วบนเครื่องจริงหนึ่งเครื่อง |
@@ -140,6 +154,8 @@ export default function App() {
 | Windows 10 และ Windows 11 รุ่นอื่น x64 | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
 | Linux รุ่นอื่น x64 (X11 หรือ XWayland) | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
 | macOS | ยังไม่รองรับ |
+
+</details>
 
 บน Windows ยังไม่มีคนยืนยันด้วยมือเรื่องการเปิดและบันทึกไฟล์ข้อความ การเลื่อนรายชื่อ 100,000 แถว emoji และ Narrator รายการอยู่ใน [tests/windows/README.txt](tests/windows/README.txt) ข้อ ค ส่วนหลักฐานของแต่ละระบบอยู่ใน [docs/th/SUPPORT.md](docs/th/SUPPORT.md)
 

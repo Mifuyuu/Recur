@@ -106,7 +106,14 @@ Run any of the apps in `examples/` with `recur run`, for example `recur run exam
 
 ### Compared with Tauri
 
-The same apps, built from the same `.tsx` and `.css` files. Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds. Each cell shows **Recur** / Tauri.
+The same apps, built from the same `.tsx` and `.css` files. Measured with Recur v0.4 on one Windows 11 computer, as the median of 3 rounds.
+
+<img src="docs/brand/performance.svg" alt="Memory, start time, CPU time and click response of Recur and Tauri in three apps. The numbers are in the table below." width="100%">
+
+<details>
+<summary>The numbers as a table, with processes and program size</summary>
+
+Each cell shows **Recur** / Tauri.
 
 | | Counter | List of 1,000 rows | Task board |
 |---|---|---|---|
@@ -117,6 +124,8 @@ The same apps, built from the same `.tsx` and `.css` files. Measured with Recur 
 | CPU time during use (ms) | **328** / 1,359 | **1,000** / 1,328 | **1,469** / 2,641 |
 | Processes | **1** / 7 | **1** / 7 | **1** / 7 |
 | Program size (MB) | **2.7** / 3.4 | **2.7** / 3.4 | **2.7** / 3.4 |
+
+</details>
 
 Click response is nearly the same, about 5 ms apart. The Tauri programs were built with mingw rather than MSVC, and Tauri's CPU time may include WebView2 starting up. The method, the limits and what Tauri does better are in [tests/compare/README.md](tests/compare/README.md).
 
@@ -133,6 +142,11 @@ The full tables, the raw results and what is still inferred rather than measured
 
 ## Platform support
 
+<img src="docs/brand/platforms.svg" alt="Recur on Windows 11 24H2 and Ubuntu 24.04 (tested), other Windows and Linux versions (expected to work, not tested) and macOS (not supported yet)" width="100%">
+
+<details>
+<summary>The same as a table</summary>
+
 | Platform | Status |
 |---|---|
 | Windows 11 24H2 x64 | Tested on one real computer |
@@ -140,6 +154,8 @@ The full tables, the raw results and what is still inferred rather than measured
 | Windows 10 and other Windows 11 versions, x64 | Expected to work, not tested |
 | Other Linux distributions, x64 (X11 or XWayland) | Expected to work, not tested |
 | macOS | Not supported yet |
+
+</details>
 
 On Windows, nobody has yet confirmed these by hand: opening and saving text files, scrolling the list of 100,000 people, emoji and Narrator. They are listed in section ค of [tests/windows/README.txt](tests/windows/README.txt). The evidence for each platform is in [docs/SUPPORT.md](docs/SUPPORT.md).
 
