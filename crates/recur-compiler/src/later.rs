@@ -3,7 +3,7 @@
 //! the round before starts.
 use crate::flow::Around;
 use crate::types::Ty;
-use crate::ui::{always_returns, contains_return, Body, Compiler, FnLike, Ret, Sig, R};
+use crate::ui::{contains_return, Body, Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
 use std::collections::HashMap;
@@ -281,7 +281,7 @@ impl<'a> Compiler<'a> {
         (self.frame.st, self.frame.task) = (was.1, was.2);
         let (out, fail, code) = r?;
         if let (Body::Block(s), true) = (f.body, ret != Ty::Void) {
-            if !always_returns(s) {
+            if !self.returns_all(s) {
                 return self.fail(head, format!("This function must return {} on every path", self.show(&ret)));
             }
         }
@@ -339,7 +339,7 @@ impl<'a> Compiler<'a> {
         if !ok {
             return Err(());
         }
-        if !always_returns(s) {
+        if !self.returns_all(s) {
             out += &self.go_on(then);
         }
         Ok(out)
@@ -377,9 +377,9 @@ impl<'a> Compiler<'a> {
                 let test = c.condition(&i.test)?;
                 let (yes, no) = c.proves(&i.test);
                 // If one way ends here, what follows knows that it came the other way.
-                let after = if always_returns(std::slice::from_ref(&i.consequent)) {
+                let after = if c.returns_all(std::slice::from_ref(&i.consequent)) {
                     no.clone()
-                } else if i.alternate.as_ref().is_some_and(|e| always_returns(std::slice::from_ref(e))) {
+                } else if i.alternate.as_ref().is_some_and(|e| c.returns_all(std::slice::from_ref(e))) {
                     yes.clone()
                 } else {
                     Vec::new()
@@ -399,8 +399,8 @@ impl<'a> Compiler<'a> {
                     c.frame.loops.pop();
                     r
                 })?;
-                // No case at all is one more way through.
-                let cases = if s.cases.iter().any(|c| c.test.is_none()) { cases } else { cases.strip_suffix("{\n    }\n").unwrap().to_string() + &format!("{{\n{}    }}\n", c.go_on(k.as_deref())) };
+                // No case at all is one more way through (unless every union variant was handled).
+                let cases = if s.cases.iter().any(|c| c.test.is_none()) || c.switch_exhaustive(s) { cases } else { cases.strip_suffix("{\n    }\n").unwrap().to_string() + &format!("{{\n{}    }}\n", c.go_on(k.as_deref())) };
                 Ok(format!("{code}    {{ {cases}    }}\n"))
             }),
             Statement::ForOfStatement(f) => self.wait_for(&l.found, &mut |c| {
@@ -474,7 +474,7 @@ impl<'a> Compiler<'a> {
             }
             _ => self.wait_for(&l.found, &mut |c| {
                 let code = c.statement(x)?;
-                Ok(if always_returns(std::slice::from_ref(x)) { code } else { code + &c.steps(rest, then)? })
+                Ok(if c.returns_all(std::slice::from_ref(x)) { code } else { code + &c.steps(rest, then)? })
             }),
         }
     }

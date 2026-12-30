@@ -97,6 +97,28 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - `find`, `at` and `xs[i]` may always give `undefined`. If you are sure the value is there, you can write `xs[0]!`.
 - `null` and `undefined` are different, as in JavaScript, and `== null` checks for both.
 
+### Discriminated unions
+
+```tsx
+type LoadState =
+  | { status: "idle" }
+  | { status: "loading"; progress: number }
+  | { status: "ready"; items: string[] };
+
+function describe(s: LoadState): string {
+  switch (s.status) {
+    case "idle": return "Idle";
+    case "loading": return `${s.progress}%`;
+    case "ready": return s.items.join(", ");
+  }
+}
+```
+
+- Object unions that share a literal tag field (strings like `"idle"`, booleans like `true` / `false`, or numbers) work in state, props, `useReducer`, functions, recursive types, and alongside `| null` / `| undefined`.
+- Narrowing works with `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, early `return`, and `x?.tag === ...`.
+- A `switch` that covers every variant does not need a `default:` branch.
+- Fields that share the same name across variants must have the same type.
+
 ## The Tab key and screen readers
 
 - Tab and Shift+Tab move in the order of the code, skip disabled buttons, and show a line around where you are.

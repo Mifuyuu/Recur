@@ -97,6 +97,28 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - `find`, `at` และ `xs[i]` อาจได้ `undefined` เสมอ ถ้าแน่ใจว่ามี เขียน `xs[0]!` ได้
 - `null` กับ `undefined` ต่างกันเหมือน JavaScript และ `== null` เช็กได้ทั้งคู่
 
+### ชนิดแยกตามแท็ก (Discriminated unions)
+
+```tsx
+type LoadState =
+  | { status: "idle" }
+  | { status: "loading"; progress: number }
+  | { status: "ready"; items: string[] };
+
+function describe(s: LoadState): string {
+  switch (s.status) {
+    case "idle": return "รอเริ่ม";
+    case "loading": return `${s.progress}%`;
+    case "ready": return s.items.join(", ");
+  }
+}
+```
+
+- union ของ object ที่มีช่องแท็กเป็นค่าคงที่ต่างกันในแต่ละแบบ (ข้อความอย่าง `"idle"`, `true` / `false` หรือตัวเลข) ใช้ได้ใน state, props, `useReducer`, ฟังก์ชัน, ชนิดที่อ้างถึงตัวเอง และร่วมกับ `| null` / `| undefined`
+- ตัวแปลรู้ชนิดที่แคบลงเมื่อเช็กด้วย `switch (x.tag)`, `if (x.tag === ...)`, `if (x.ok)`, `? :`, `&&`, `||`, `return` ก่อน และ `x?.tag === ...`
+- `switch` ที่เขียนครบทุกแบบไม่ต้องมี `default:`
+- ช่องที่ชื่อซ้ำกันข้ามแบบต้องมีชนิดเดียวกัน
+
 ## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
 
 - Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน

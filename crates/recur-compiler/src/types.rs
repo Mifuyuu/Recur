@@ -75,11 +75,66 @@ pub struct FnTy {
     pub ret: Ty,
 }
 
+/// Discriminant literal value for a discriminated union variant.
+#[derive(Clone, PartialEq, Debug)]
+pub enum TagLit {
+    Str(String),
+    Bool(bool),
+    Num(f64),
+}
+
+impl TagLit {
+    pub fn ty(&self) -> Ty {
+        match self {
+            TagLit::Str(_) => Ty::Str,
+            TagLit::Bool(_) => Ty::Bool,
+            TagLit::Num(_) => Ty::Num,
+        }
+    }
+    pub fn same_kind(&self, other: &TagLit) -> bool {
+        matches!(
+            (self, other),
+            (TagLit::Str(_), TagLit::Str(_)) | (TagLit::Bool(_), TagLit::Bool(_)) | (TagLit::Num(_), TagLit::Num(_))
+        )
+    }
+    pub fn show(&self) -> String {
+        match self {
+            TagLit::Str(s) => format!("\"{s}\""),
+            TagLit::Bool(b) => b.to_string(),
+            TagLit::Num(n) => {
+                if n.fract() == 0.0 && n.abs() < 1e15 {
+                    format!("{}", *n as i64)
+                } else {
+                    n.to_string()
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct VariantInfo {
+    pub tag: TagLit,
+    /// Non-optional fields required by this variant (excluding the tag field itself).
+    pub required: Vec<String>,
+    /// Optional (`?`) fields declared on this variant.
+    pub optional: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct UnionInfo {
+    pub tag_field: String,
+    pub tag_ty: Ty,
+    pub variants: Vec<VariantInfo>,
+}
+
 pub struct ObjTy {
     pub name: Option<String>,
     pub fields: Vec<(String, Ty)>,
     /// Fields that may be left out. Their types are `Opt`.
     pub optional: Vec<String>,
+    /// Present when this struct represents a TypeScript discriminated union.
+    pub union: Option<UnionInfo>,
 }
 
 impl Ty {
@@ -125,6 +180,40 @@ pub fn key_name(k: &PropertyKey) -> Option<String> {
 /// A name that is safe in Rust. Thai names stay readable.
 pub fn ident(name: &str) -> String {
     name.replace('$', "_d_")
+}
+
+pub fn extract_tag_lit(t: &TSType) -> Option<TagLit> {
+    match t {
+        TSType::TSParenthesizedType(p) => extract_tag_lit(&p.type_annotation),
+        TSType::TSLiteralType(l) => match &l.literal {
+            TSLiteral::StringLiteral(s) => s.value.as_str().map(|x| TagLit::Str(x.to_string())),
+            TSLiteral::BooleanLiteral(b) => Some(TagLit::Bool(b.value)),
+            TSLiteral::NumericLiteral(n) => Some(TagLit::Num(n.value)),
+            TSLiteral::UnaryExpression(u) if u.operator == oxc_syntax::operator::UnaryOperator::UnaryNegation => {
+                match &u.argument {
+                    Expression::NumericLiteral(n) => Some(TagLit::Num(-n.value)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn expr_tag_lit(e: &Expression) -> Option<TagLit> {
+    match e.without_parentheses() {
+        Expression::StringLiteral(s) => s.value.as_str().map(|x| TagLit::Str(x.to_string())),
+        Expression::BooleanLiteral(b) => Some(TagLit::Bool(b.value)),
+        Expression::NumericLiteral(n) => Some(TagLit::Num(n.value)),
+        Expression::UnaryExpression(u) if u.operator == oxc_syntax::operator::UnaryOperator::UnaryNegation => {
+            match u.argument.without_parentheses() {
+                Expression::NumericLiteral(n) => Some(TagLit::Num(-n.value)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 impl<'a> Compiler<'a> {
@@ -202,7 +291,7 @@ impl<'a> Compiler<'a> {
     pub fn object_type(&mut self, name: Option<String>, fields: Vec<(String, Ty)>, optional: Vec<String>) -> Ty {
         // Two shapes with the same fields are one type, as in TypeScript.
         let same = self.objects.iter().position(|o| {
-            o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
+            o.union.is_none() && o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
         });
         if let Some(i) = same {
             if self.objects[i].name.is_none() {
@@ -210,7 +299,21 @@ impl<'a> Compiler<'a> {
             }
             return Ty::Object(i);
         }
-        self.objects.push(ObjTy { name, fields, optional });
+        self.objects.push(ObjTy { name, fields, optional, union: None });
+        Ty::Object(self.objects.len() - 1)
+    }
+
+    pub fn union_object_type(&mut self, name: Option<String>, fields: Vec<(String, Ty)>, optional: Vec<String>, union: UnionInfo) -> Ty {
+        let same = self.objects.iter().position(|o| {
+            o.union.as_ref() == Some(&union) && o.fields.len() == fields.len() && o.optional == optional && fields.iter().all(|f| o.fields.contains(f))
+        });
+        if let Some(i) = same {
+            if self.objects[i].name.is_none() {
+                self.objects[i].name = name;
+            }
+            return Ty::Object(i);
+        }
+        self.objects.push(ObjTy { name, fields, optional, union: Some(union) });
         Ty::Object(self.objects.len() - 1)
     }
 
@@ -247,14 +350,21 @@ impl<'a> Compiler<'a> {
                 _ => self.fail(span, "This type is not supported yet"),
             },
             TSType::TSUnionType(u) => {
-                let mut found: Option<Ty> = None;
                 let mut nil: Option<Nil> = None;
+                let mut non_nil: Vec<&'a TSType<'a>> = Vec::new();
                 for x in &u.types {
                     let n = match x { TSType::TSNullKeyword(_) => Some(Nil::Null), TSType::TSUndefinedKeyword(_) => Some(Nil::Undefined), _ => None };
                     if let Some(n) = n {
                         nil = Some(nil.map_or(n, |m| m.and(n)));
-                        continue;
+                    } else {
+                        non_nil.push(x);
                     }
+                }
+                if let Some(union_ty) = self.try_discriminated_union(&non_nil, span)? {
+                    return Ok(match nil { Some(n) => union_ty.opt(n), None => union_ty });
+                }
+                let mut found: Option<Ty> = None;
+                for x in non_nil {
                     let mut t = self.ty(x)?;
                     // `Name | null` where the name says so already.
                     if let Ty::Opt(inside, n) = &t {
@@ -262,7 +372,11 @@ impl<'a> Compiler<'a> {
                         t = (**inside).clone();
                     }
                     if found.as_ref().map_or(false, |f| *f != t) {
-                        return self.fail_hint(span, "A union of different types is not supported yet", "It works when every part has the same type, such as \"all\" | \"done\"");
+                        return self.fail_hint(
+                            span,
+                            "A union of different types is not supported yet",
+                            "Use a union of literals (such as \"all\" | \"done\") or a discriminated union of objects with a shared literal tag (such as { type: \"add\"; value: number } | { type: \"reset\" })",
+                        );
                     }
                     found = Some(t);
                 }
@@ -417,6 +531,169 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Checks whether a list of non-nullish union branches forms a discriminated union of objects.
+    /// Returns `Ok(Some(Ty::Object(idx)))` if so, `Ok(None)` if not an object union or no shared tag literal.
+    fn try_discriminated_union(&mut self, branches: &[&'a TSType<'a>], span: Span) -> R<Option<Ty>> {
+        if branches.len() < 2 {
+            return Ok(None);
+        }
+        let mut expanded: Vec<(usize, &'a [TSSignature<'a>])> = Vec::new();
+        for b in branches {
+            if !self.union_branch_members(b, self.module, 0, &mut expanded) {
+                return Ok(None);
+            }
+        }
+        if expanded.len() < 2 {
+            return Ok(None);
+        }
+        // Parse every branch's properties and tag literal candidates.
+        struct BranchField {
+            name: String,
+            ty: Ty,
+            optional: bool,
+            tag: Option<TagLit>,
+            span: Span,
+        }
+        let mut parsed: Vec<Vec<BranchField>> = Vec::with_capacity(expanded.len());
+        let saved_mod = self.module;
+        for (b_mod, members) in expanded {
+            self.module = b_mod;
+            let mut bfields: Vec<BranchField> = Vec::new();
+            for m in members {
+                let TSSignature::TSPropertySignature(p) = m else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let Some(key) = key_name(&p.key) else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let Some(a) = &p.type_annotation else {
+                    self.module = saved_mod;
+                    return Ok(None);
+                };
+                let tag = if p.optional { None } else { extract_tag_lit(&a.type_annotation) };
+                let t = match self.annotation(a) {
+                    Ok(t) => t,
+                    Err(()) => {
+                        self.module = saved_mod;
+                        return Err(());
+                    }
+                };
+                if t.is_event() || t == Ty::Void {
+                    self.module = saved_mod;
+                    return self.fail(a.span, format!("{} cannot be kept in a field", self.show(&t)));
+                }
+                if bfields.iter().any(|f| f.name == key) {
+                    self.module = saved_mod;
+                    return self.fail(p.span, format!("{key} is here twice"));
+                }
+                bfields.push(BranchField { name: key, ty: t, optional: p.optional, tag, span: p.span });
+            }
+            parsed.push(bfields);
+        }
+        self.module = saved_mod;
+
+        // Find the first field present as a distinct same-kind literal in every branch.
+        let mut chosen: Option<(String, Ty, Vec<TagLit>)> = None;
+        for cand in &parsed[0] {
+            let Some(first_tag) = &cand.tag else { continue };
+            let mut tags = Vec::with_capacity(parsed.len());
+            let mut ok = true;
+            for branch in &parsed {
+                let Some(f) = branch.iter().find(|f| f.name == cand.name) else { ok = false; break };
+                let Some(t) = &f.tag else { ok = false; break };
+                if !t.same_kind(first_tag) || tags.contains(t) {
+                    ok = false;
+                    break;
+                }
+                tags.push(t.clone());
+            }
+            if ok {
+                chosen = Some((cand.name.clone(), first_tag.ty(), tags));
+                break;
+            }
+        }
+        let Some((tag_field, tag_ty, tags)) = chosen else {
+            return Ok(None);
+        };
+
+        // Merge fields across all variants.
+        let mut field_order: Vec<String> = vec![tag_field.clone()];
+        for branch in &parsed {
+            for f in branch {
+                if !field_order.contains(&f.name) {
+                    field_order.push(f.name.clone());
+                }
+            }
+        }
+
+        let mut merged_fields: Vec<(String, Ty)> = Vec::with_capacity(field_order.len());
+        let mut merged_optional: Vec<String> = Vec::new();
+        for fname in &field_order {
+            if fname == &tag_field {
+                merged_fields.push((tag_field.clone(), tag_ty.clone()));
+                continue;
+            }
+            let mut base_ty: Option<Ty> = None;
+            let mut count = 0usize;
+            let mut any_opt = false;
+            for branch in &parsed {
+                if let Some(f) = branch.iter().find(|f| &f.name == fname) {
+                    count += 1;
+                    any_opt |= f.optional;
+                    let ft = match &f.ty {
+                        Ty::Opt(inner, _) if f.optional => (**inner).clone(),
+                        other => other.clone(),
+                    };
+                    if let Some(prev) = &base_ty {
+                        if *prev != ft {
+                            return self.fail_hint(
+                                f.span,
+                                format!("Field {fname} has different types ({} and {}) in this discriminated union", self.show(prev), self.show(&ft)),
+                                "Give fields with different types different names across variants",
+                            );
+                        }
+                    } else {
+                        base_ty = Some(ft);
+                    }
+                }
+            }
+            let Some(bt) = base_ty else {
+                return self.fail(span, format!("Cannot determine type of field {fname}"));
+            };
+            if count == parsed.len() && !any_opt {
+                merged_fields.push((fname.clone(), bt));
+            } else {
+                merged_optional.push(fname.clone());
+                merged_fields.push((fname.clone(), bt.opt(Nil::Undefined)));
+            }
+        }
+
+        let variants: Vec<VariantInfo> = parsed
+            .iter()
+            .zip(tags)
+            .map(|(branch, tag)| {
+                let mut required = Vec::new();
+                let mut optional = Vec::new();
+                for f in branch {
+                    if f.name == tag_field {
+                        continue;
+                    }
+                    if f.optional {
+                        optional.push(f.name.clone());
+                    } else {
+                        required.push(f.name.clone());
+                    }
+                }
+                VariantInfo { tag, required, optional }
+            })
+            .collect();
+
+        let info = UnionInfo { tag_field, tag_ty, variants };
+        Ok(Some(self.union_object_type(None, merged_fields, merged_optional, info)))
+    }
+
     /// Makes a value of one type usable as another, or reports why it cannot be.
     pub fn coerce(&mut self, code: String, from: &Ty, to: &Ty, span: Span) -> R<String> {
         if from == to {
@@ -455,6 +732,32 @@ impl<'a> Compiler<'a> {
             (Ty::Object(a), Ty::Object(b)) => {
                 let want = self.objects[*b].fields.clone();
                 let have = self.objects[*a].fields.clone();
+                if let Some(info) = self.objects[*b].union.clone() {
+                    if let Some(from_info) = self.objects[*a].union.clone() {
+                        let subset = from_info.tag_field == info.tag_field
+                            && from_info.variants.iter().all(|fv| {
+                                info.variants.iter().any(|tv| {
+                                    tv.tag == fv.tag
+                                        && tv.required.iter().all(|req| fv.required.contains(req))
+                                        && fv.required.iter().all(|f| tv.required.contains(f) || tv.optional.contains(f))
+                                        && fv.optional.iter().all(|f| tv.required.contains(f) || tv.optional.contains(f))
+                                })
+                            });
+                        if !subset {
+                            return self.fail(span, format!("{} does not match {}", self.show(from), self.show(to)));
+                        }
+                    } else {
+                        let has_tag = have.iter().any(|(n, _)| n == &info.tag_field);
+                        let matches_variant = has_tag
+                            && info.variants.iter().any(|v| {
+                                v.required.iter().all(|req| have.iter().any(|(n, _)| n == req))
+                                    && have.iter().all(|(n, _)| n == &info.tag_field || v.required.contains(n) || v.optional.contains(n))
+                            });
+                        if !matches_variant {
+                            return self.fail(span, format!("This object does not match any variant of {}", self.show(to)));
+                        }
+                    }
+                }
                 self.note_order(*b, have.iter().map(|f| f.0.clone()), span);
                 let mut out = Vec::new();
                 for (n, t) in &want {

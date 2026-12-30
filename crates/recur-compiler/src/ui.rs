@@ -1,7 +1,7 @@
 //! Files, names, functions and statements.
 use crate::css::Css;
 use crate::diag::{closest, Diag, Level};
-use crate::flow::{has_break, Around, Fact};
+use crate::flow::{Around, Fact};
 use crate::types::{ident, key_name, Nil, ObjTy, Ty};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
@@ -707,13 +707,13 @@ impl<'a> Compiler<'a> {
         }
         if self.types[i].busy {
             // A type that contains itself: give it a number now and fill it in when done.
-            if !matches!(self.types[i].item, TypeItem::Interface(_) | TypeItem::Alias(TSType::TSTypeLiteral(_))) {
+            if !matches!(self.types[i].item, TypeItem::Interface(_) | TypeItem::Alias(TSType::TSTypeLiteral(_) | TSType::TSUnionType(_))) {
                 return self.fail(at, "This type refers to itself in a circle");
             }
             let slot = match self.types[i].slot {
                 Some(s) => s,
                 None => {
-                    self.objects.push(ObjTy { name: Some(self.types[i].name.clone()), fields: vec![(format!("\u{0}{i}"), Ty::Void)], optional: Vec::new() });
+                    self.objects.push(ObjTy { name: Some(self.types[i].name.clone()), fields: vec![(format!("\u{0}{i}"), Ty::Void)], optional: Vec::new(), union: None });
                     self.objects.len() - 1
                 }
             };
@@ -728,22 +728,38 @@ impl<'a> Compiler<'a> {
             TypeItem::Alias(TSType::TSTypeLiteral(l)) => Some(&l.members[..]),
             TypeItem::Alias(_) | TypeItem::Enum(_) => None,
         };
-        let r = match (members, &self.types[i].item) {
-            (Some(m), _) => self.members(name, None, m).map(|t| match self.types[i].slot {
-                Some(slot) => {
-                    let Ty::Object(made) = t else { unreachable!() };
-                    let (fields, optional) = (self.objects[made].fields.clone(), self.objects[made].optional.clone());
-                    self.objects[slot].fields = fields;
-                    self.objects[slot].optional = optional;
-                    self.objects[made].fields = vec![(format!("unused{made}"), Ty::Bool)];
-                    self.objects[made].name = None;
+        let fill_slot = |c: &mut Self, t: Ty| match c.types[i].slot {
+            Some(slot) => {
+                if let Ty::Object(made) = t {
+                    let fields = c.objects[made].fields.clone();
+                    let optional = c.objects[made].optional.clone();
+                    let union = c.objects[made].union.clone();
+                    c.objects[slot].fields = fields;
+                    c.objects[slot].optional = optional;
+                    c.objects[slot].union = union;
+                    c.objects[made].fields = vec![(format!("unused{made}"), Ty::Bool)];
+                    c.objects[made].name = None;
+                    c.objects[made].union = None;
                     Ty::Object(slot)
+                } else {
+                    t
                 }
-                None => t,
-            }),
+            }
+            None => t,
+        };
+        let r = match (members, &self.types[i].item) {
+            (Some(m), _) => self.members(name, None, m).map(|t| fill_slot(self, t)),
             (None, TypeItem::Alias(t)) => {
                 let t: &'a TSType<'a> = t;
-                self.ty(t)
+                self.ty(t).map(|ty| {
+                    let ty = fill_slot(self, ty);
+                    if let Ty::Object(idx) = ty {
+                        if self.objects[idx].name.is_none() {
+                            self.objects[idx].name = name;
+                        }
+                    }
+                    ty
+                })
             }
             (None, TypeItem::Enum(e)) => {
                 let e: &'a TSEnumDeclaration<'a> = e;
@@ -754,6 +770,45 @@ impl<'a> Compiler<'a> {
         self.module = back;
         self.types[i].done = Some(r.clone());
         r
+    }
+
+    /// Collects object property member lists from a union branch (following parentheses, named interfaces/aliases, and nested unions).
+    pub(crate) fn union_branch_members(&self, t: &'a TSType<'a>, module: usize, depth: usize, out: &mut Vec<(usize, &'a [TSSignature<'a>])>) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        match t {
+            TSType::TSParenthesizedType(p) => self.union_branch_members(&p.type_annotation, module, depth + 1, out),
+            TSType::TSTypeLiteral(lit) => {
+                out.push((module, &lit.members));
+                true
+            }
+            TSType::TSUnionType(u) => {
+                for x in &u.types {
+                    if matches!(x, TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_)) {
+                        return false;
+                    }
+                    if !self.union_branch_members(x, module, depth + 1, out) {
+                        return false;
+                    }
+                }
+                true
+            }
+            TSType::TSTypeReference(r) if r.type_arguments.is_none() => {
+                let name = r.type_name.span().source_text(self.modules[module].source);
+                let Some(&idx) = self.modules[module].types.get(name) else { return false };
+                let target_mod = self.types[idx].module;
+                match self.types[idx].item {
+                    TypeItem::Interface(iface) => {
+                        out.push((target_mod, &iface.body.body));
+                        true
+                    }
+                    TypeItem::Alias(inner) => self.union_branch_members(inner, target_mod, depth + 1, out),
+                    TypeItem::Enum(_) => false,
+                }
+            }
+            _ => false,
+        }
     }
 
     fn enum_info(&mut self, e: &'a TSEnumDeclaration<'a>) -> R<EnumInfo> {
@@ -989,7 +1044,7 @@ impl<'a> Compiler<'a> {
         self.globals[g].sig = Some(Ok(sig.clone()));
         let body = match f.body {
             Body::Block(s) => {
-                if !always_returns(s) {
+                if !self.returns_all(s) {
                     self.report(self.globals[g].span, format!("{name} must return JSX on every path"), Some("A name that starts with a capital letter is a component. If it is not one, start it with a lowercase letter".into()));
                 }
                 self.block(s)?
@@ -1095,7 +1150,7 @@ impl<'a> Compiler<'a> {
                     Ret::Infer(t) => t.clone().unwrap_or(Ty::Void),
                     Ret::Render | Ret::Cleanup => unreachable!(),
                 };
-                if ret != Ty::Void && !always_returns(s) {
+                if ret != Ty::Void && !self.returns_all(s) {
                     return self.fail(Span::new(f.span.start, f.span.start + 1), format!("This function must return {} on every path", self.show(&ret)));
                 }
                 // Rust cannot see that an if/else chain covers everything.
@@ -1834,23 +1889,6 @@ impl<'a> Compiler<'a> {
         let v = self.bind(&id.name, Ty::Ref(std::rc::Rc::new(ty)));
         Ok(format!("    let ({v}, _) = cx.use_state::<Ref<{rt}>>({slot}, |st| Ref::new({code}));\n"))
     }
-}
-
-/// Whether nothing after these statements runs.
-pub fn always_returns(s: &[Statement]) -> bool {
-    s.iter().any(|s| match s {
-        Statement::ReturnStatement(_) | Statement::ThrowStatement(_) | Statement::BreakStatement(_) | Statement::ContinueStatement(_) => true,
-        Statement::WhileStatement(w) => matches!(w.test.without_parentheses(), Expression::BooleanLiteral(b) if b.value) && !has_break(std::slice::from_ref(&w.body)),
-        Statement::ForStatement(f) => f.test.is_none() && !has_break(std::slice::from_ref(&f.body)),
-        Statement::SwitchStatement(x) => {
-            let ends = |c: &SwitchCase| always_returns(&c.consequent) && !has_break(&c.consequent);
-            x.cases.iter().any(|c| c.test.is_none()) && x.cases.last().is_some_and(ends) && x.cases.iter().all(|c| c.consequent.is_empty() || ends(c))
-        }
-        Statement::TryStatement(t) => always_returns(&t.block.body) && t.handler.as_ref().map_or(true, |h| always_returns(&h.body.body)),
-        Statement::BlockStatement(b) => always_returns(&b.body),
-        Statement::IfStatement(i) => i.alternate.as_ref().map_or(false, |a| always_returns(std::slice::from_ref(&i.consequent)) && always_returns(std::slice::from_ref(a))),
-        _ => false,
-    })
 }
 
 pub fn contains_return(s: &Statement) -> bool {

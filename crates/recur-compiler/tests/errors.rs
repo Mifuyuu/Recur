@@ -785,3 +785,51 @@ fn clipboard_and_open_url_errors() {
     }
 }
 
+#[test]
+fn discriminated_unions_errors() {
+    let wrap = |extra: &str, body: &str| {
+        format!(
+            "import {{ useState }} from \"recur\";\n{extra}\nexport default function App() {{\n{body}\n}}\n"
+        )
+    };
+    let action_ty = "type Action = { type: \"add\"; value: number } | { type: \"reset\" };";
+    for (extra, body, words) in [
+        // Missing required variant field
+        (action_ty, "const a: Action = { type: \"add\" }; return null;", "Missing value"),
+        // Unknown tag value
+        (action_ty, "const a: Action = { type: \"remove\" }; return null;", "is not a valid type"),
+        // Non-literal tag when constructing
+        (action_ty, "const t = \"add\"; const a: Action = { type: t, value: 1 }; return null;", "must be a literal value"),
+        // Field belonging to another variant
+        (action_ty, "const a: Action = { type: \"reset\", value: 1 }; return null;", "does not exist"),
+        // Accessing variant field without narrowing
+        (action_ty, "const [a, setA] = useState<Action>({ type: \"reset\" }); return <p>{a.value + 1}</p>;", "may have no value"),
+        // Non-exhaustive switch in non-void function
+        (
+            action_ty,
+            "function f(a: Action): number { switch (a.type) { case \"add\": return a.value; } }\nreturn <p>{f({ type: \"reset\" })}</p>;",
+            "must return number on every path",
+        ),
+        // Conflicting field types across variants
+        (
+            "type Bad = { kind: \"a\"; v: number } | { kind: \"b\"; v: string };",
+            "const b: Bad = { kind: \"a\", v: 1 }; return null;",
+            "different types",
+        ),
+        // Non-discriminated object union (no literal tag)
+        (
+            "type Plain = { a: number } | { b: string };",
+            "const p: Plain = { a: 1 }; return null;",
+            "A union of different types",
+        ),
+    ] {
+        let r = run(&wrap(extra, body), "");
+        assert!(
+            r.errors.iter().any(|e| e.1.contains(words)),
+            "extra={extra}\nbody={body}\nwanted {words:?}, got {:#?}",
+            r.errors
+        );
+    }
+}
+
+

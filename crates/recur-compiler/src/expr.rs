@@ -1,7 +1,7 @@
 //! Expressions. Each becomes a Rust expression that owns its value.
 use crate::diag::closest;
 use crate::flow::{is_null, walk};
-use crate::types::{ident, key_name, Ev, Nil, Ty};
+use crate::types::{expr_tag_lit, ident, key_name, Ev, Nil, Ty};
 use crate::ui::{Compiler, FnLike, Ret, Sig, R};
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
@@ -1451,6 +1451,33 @@ impl<'a> Compiler<'a> {
             }
         }
         if let Some((b, i)) = base {
+            // If spreading a discriminated union and changing its tag, validate the new variant and clear unrelated fields.
+            if let Some(info) = self.objects[i].union.clone() {
+                if let Some(tag_prop) = o.properties.iter().find_map(|p| match p {
+                    ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_deref() == Some(info.tag_field.as_str()) => Some(p),
+                    _ => None,
+                }) {
+                    let valid: Vec<String> = info.variants.iter().map(|v| v.tag.show()).collect();
+                    let Some(lit) = expr_tag_lit(&tag_prop.value) else {
+                        return self.fail_hint(tag_prop.value.span(), format!("{} must be a literal value", info.tag_field), format!("Valid values: {}", valid.join(", ")));
+                    };
+                    let Some(variant) = info.variants.iter().find(|v| v.tag == lit) else {
+                        return self.fail_hint(tag_prop.value.span(), format!("{} is not a valid {} for {}", lit.show(), info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
+                    };
+                    for (k, _, _, sp) in &fields {
+                        if k != &info.tag_field && !variant.required.contains(k) && !variant.optional.contains(k) {
+                            return self.fail(*sp, format!("Field {k} does not exist when {} is {}", info.tag_field, lit.show()));
+                        }
+                    }
+                    for (n, t) in self.objects[i].fields.clone() {
+                        if n != info.tag_field && !variant.required.contains(&n) && !variant.optional.contains(&n) {
+                            if let Ty::Opt(ref inside, _) = t {
+                                fields.push((n, self.nothing(inside), t.clone(), o.span));
+                            }
+                        }
+                    }
+                }
+            }
             // An optional field may not have been there before, and then it goes to the end.
             let last = |n: &String| self.objects[i].optional.contains(n) && fields.iter().any(|f| f.0 == *n);
             let order: Vec<String> = self.objects[i].fields.iter().map(|f| f.0.clone()).filter(|n| !last(n)).chain(fields.iter().map(|f| f.0.clone()).filter(last)).collect();
@@ -1460,6 +1487,32 @@ impl<'a> Compiler<'a> {
         }
         let t = match want {
             Some(i) => {
+                if let Some(info) = self.objects[i].union.clone() {
+                    let valid: Vec<String> = info.variants.iter().map(|v| v.tag.show()).collect();
+                    let tag_prop = o.properties.iter().find_map(|p| match p {
+                        ObjectPropertyKind::ObjectProperty(p) if key_name(&p.key).as_deref() == Some(info.tag_field.as_str()) => Some(p),
+                        _ => None,
+                    });
+                    let Some(tag_prop) = tag_prop else {
+                        return self.fail_hint(o.span, format!("Missing {}, which {} needs", info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
+                    };
+                    let Some(lit) = expr_tag_lit(&tag_prop.value) else {
+                        return self.fail_hint(tag_prop.value.span(), format!("{} must be a literal value when creating {}", info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
+                    };
+                    let Some(variant) = info.variants.iter().find(|v| v.tag == lit) else {
+                        return self.fail_hint(tag_prop.value.span(), format!("{} is not a valid {} for {}", lit.show(), info.tag_field, self.show(&Ty::Object(i))), format!("Valid values: {}", valid.join(", ")));
+                    };
+                    for req in &variant.required {
+                        if !fields.iter().any(|f| &f.0 == req) {
+                            return self.fail(o.span, format!("Missing {req}, which {} needs when {} is {}", self.show(&Ty::Object(i)), info.tag_field, lit.show()));
+                        }
+                    }
+                    for (k, _, _, sp) in &fields {
+                        if k != &info.tag_field && !variant.required.contains(k) && !variant.optional.contains(k) {
+                            return self.fail(*sp, format!("Field {k} does not exist on {} when {} is {}", self.show(&Ty::Object(i)), info.tag_field, lit.show()));
+                        }
+                    }
+                }
                 self.note_order(i, fields.iter().map(|f| f.0.clone()), o.span);
                 let ours = self.objects[i].name.as_deref() == Some("CommandError");
                 if ours && !fields.iter().any(|f| f.0 == "status") {
