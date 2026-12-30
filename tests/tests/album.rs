@@ -27,12 +27,12 @@ fn keeps_pictures_and_finds_a_new_version() {
     let p = d.join("ทะเล.webp");
     std::fs::write(&p, file("a.webp")).unwrap();
     let q = p.clone();
-    s.engine().set_chooser(Box::new(move |_| Some(q.clone())));
+    s.engine().set_chooser(Box::new(move |_| vec![q.clone()]));
     s.click("เพิ่มรูปจากเครื่อง");
     assert!(s.wait_native(10_000));
     assert!(s.text().contains("ทะเล.webp") && !s.text().contains("..."), "{}", s.text());
     let q = d.join("หาย.webp");
-    s.engine().set_chooser(Box::new(move |_| Some(q.clone())));
+    s.engine().set_chooser(Box::new(move |_| vec![q.clone()]));
     s.click("เพิ่มรูปจากเครื่อง");
     assert!(s.wait_native(10_000));
     assert!(s.text().contains("เปิดรูปไม่ได้: The file was not found"), "{}", s.text());

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Everything besides hooks and types that can be imported from "recur".
-pub const FUNCTIONS: [&str; 28] = ["minimizeWindow", "maximizeWindow", "closeWindow", "setTheme", "openImage", "keepImage", "checkUpdate", "installUpdate", "appVersion", "fetchJson", "fetchText", "loadData", "saveData", "readText", "writeText", "deleteFile", "listFiles", "command", "startTask", "noTask", "showMenu", "openFile", "saveFile", "saveFileAs", "noFile", "readClipboard", "writeClipboard", "openUrl"];
+pub const FUNCTIONS: [&str; 33] = ["minimizeWindow", "maximizeWindow", "closeWindow", "setTheme", "openImage", "keepImage", "checkUpdate", "installUpdate", "appVersion", "fetchJson", "fetchText", "loadData", "saveData", "readText", "writeText", "deleteFile", "listFiles", "command", "startTask", "noTask", "showMenu", "openFile", "openFiles", "openFolder", "listFolder", "readFolderFile", "noFolder", "saveFile", "saveFileAs", "noFile", "readClipboard", "writeClipboard", "openUrl"];
 
 struct Command {
     name: String,
@@ -234,8 +234,9 @@ impl<'a> Compiler<'a> {
     /// `openFile`, `saveFile` and `saveFileAs`: files that somebody chooses in the system's window.
     fn chosen_file(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         let head = Span::new(c.span.start, c.callee.span().end);
-        self.need(if name == "openFile" { "dialog:open" } else { "dialog:save" }, name, head);
+        self.need(if matches!(name, "openFile" | "openFiles") { "dialog:open" } else { "dialog:save" }, name, head);
         let (need, usage) = match name {
+            "openFiles" => (0, "openFiles({ types: [\".txt\"], onDone: (files) => ..., onError: (e) => ... })"),
             "openFile" => (0, "openFile({ types: [\".txt\"], onDone: (file, text) => ..., onError: (e) => ... })"),
             "saveFile" => (2, "saveFile(file, text, { onDone: () => ..., onError: (e) => ... })"),
             _ => (2, "saveFileAs(\"suggested-name.txt\", text, { onDone: (file) => ..., onError: (e) => ... })"),
@@ -254,7 +255,8 @@ impl<'a> Compiler<'a> {
             let text = self.expr_as(args[1], &Ty::Str)?;
             lets = format!("let n = {first}; let d = {text}; ");
         }
-        let done = match name { "openFile" => vec![Ty::File, Ty::Str], "saveFile" => vec![], _ => vec![Ty::File] };
+        let opened = self.opened_type();
+        let done = match name { "openFile" => vec![Ty::File, Ty::Str], "openFiles" => vec![Ty::array(opened.clone())], "saveFile" => vec![], _ => vec![Ty::File] };
         let extra: &[&'static str] = if name == "saveFile" { &["overwrite"] } else { &["types"] };
         let error = self.error_type();
         let (f, settings) = self.options(name, head, args.get(need), &[("onDone", done.clone()), ("onError", vec![error])], extra)?;
@@ -275,11 +277,56 @@ impl<'a> Compiler<'a> {
         }
         let (st, fail) = (self.frame.st, self.fail_code("fail"));
         let (call, on_done) = match name {
-            "openFile" => (format!("open_file(&{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| f(st, p, t)) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>)"),
-            "saveFile" => (format!("save_file(n, d, {overwrite}, "), "done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>)"),
-            _ => (format!("save_file_as(n, d, &{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile| f(st, p)) as native::Done<PickedFile>)"),
+            "openFile" => (format!("open_file(&{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| f(st, p, t)) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>)".into()),
+            "openFiles" => {
+                let o = self.rust(&opened);
+                (format!("open_files(&{types:?}, "), format!("done.map(|f| Box::new(move |st: &mut Store, v: Vec<native::Opened>| f(st, Rc::new(v.into_iter().map(|x| {o} {{ f_file: x.file, f_text: x.text }}).collect()))) as native::Done<Vec<native::Opened>>)"))
+            }
+            "saveFile" => (format!("save_file(n, d, {overwrite}, "), "done.map(|f| Box::new(move |st: &mut Store, _: ()| f(st)) as native::Done<()>)".into()),
+            _ => (format!("save_file_as(n, d, &{types:?}, "), "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile| f(st, p)) as native::Done<PickedFile>)".into()),
         };
         Ok((format!("{{ {lets}let done = {}; let fail = {}; {st}.{call}{on_done}, {fail}) }}", typed(&f[0], &self.rust(&Ty::func(done, Ty::Void))), typed_fail(self, &f[1])), Ty::Task))
+    }
+
+    /// `openFolder`, `listFolder` and `readFolderFile`: a folder that somebody chose in the system's window.
+    fn chosen_folder(&mut self, name: &'static str, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        let head = Span::new(c.span.start, c.callee.span().end);
+        self.need("dialog:open", name, head);
+        let (need, usage) = match name {
+            "openFolder" => (0, "openFolder({ onDone: (folder) => ..., onError: (e) => ... })"),
+            "listFolder" => (1, "listFolder(folder, { onDone: (names) => ..., onError: (e) => ... })"),
+            _ => (2, "readFolderFile(folder, \"notes/today.txt\", { onDone: (file, text) => ..., onError: (e) => ... })"),
+        };
+        if args.len() < need || args.len() > need + 1 {
+            return self.fail_hint(c.span, format!("{name} expects {need} to {} values, but got {}", need + 1, args.len()), format!("Write {usage}"));
+        }
+        let mut lets = String::new();
+        let mut list = String::new();
+        if need > 0 {
+            let f = self.expr_as(args[0], &Ty::Folder)?;
+            lets += &format!("let n = {f}; ");
+            list += "n, ";
+        }
+        if need > 1 {
+            if let Expression::StringLiteral(s) = args[1].without_parentheses() {
+                if s.value.as_str().map_or(true, |s| recur_native::name::check_there(s).is_err()) {
+                    return self.fail_hint(args[1].span(), "This file name cannot be used", "Use a name inside the folder, such as \"notes/today.txt\", without .., not starting with / and without \\ : * ? \" < > |");
+                }
+            }
+            let t = self.expr_as(args[1], &Ty::Str)?;
+            lets += &format!("let d = {t}; ");
+            list += "d, ";
+        }
+        let done = match name { "openFolder" => vec![Ty::Folder], "listFolder" => vec![Ty::array(Ty::Str)], _ => vec![Ty::File, Ty::Str] };
+        let error = self.error_type();
+        let f = self.callbacks(name, head, args.get(need), &[("onDone", done.clone()), ("onError", vec![error])])?;
+        let (call, on_done) = match name {
+            "openFolder" => ("open_folder", "done.map(|f| Box::new(move |st: &mut Store, p: PickedFolder| f(st, p)) as native::Done<PickedFolder>)"),
+            "listFolder" => ("list_folder", "done.map(|f| Box::new(move |st: &mut Store, v: List<Str>| f(st, v)) as native::Done<List<Str>>)"),
+            _ => ("read_folder_file", "done.map(|f| Box::new(move |st: &mut Store, p: PickedFile, t: Str| f(st, p, t)) as Box<dyn FnOnce(&mut Store, PickedFile, Str)>)"),
+        };
+        let (st, fail) = (self.frame.st, self.fail_code("fail"));
+        Ok((format!("{{ {lets}let done = {}; let fail = {}; {st}.{call}({list}{on_done}, {fail}) }}", typed(&f[0], &self.rust(&Ty::func(done, Ty::Void))), typed_fail(self, &f[1])), Ty::Task))
     }
 
     // ---- pictures from outside ----
@@ -654,7 +701,7 @@ impl<'a> Compiler<'a> {
         if name == "command" {
             return self.fail_hint(c.span, "Native commands can only be declared outside of functions", "Such as export const countWords = command<{ text: string }, number>(\"words.count\")");
         }
-        if matches!(name, "noTask" | "noFile" | "appVersion") {
+        if matches!(name, "noTask" | "noFile" | "noFolder" | "appVersion") {
             return self.fail(c.span, format!("{name} is a value, not a function"));
         }
         if self.frame.drawing {
@@ -699,8 +746,11 @@ impl<'a> Compiler<'a> {
         if matches!(name, "checkUpdate" | "installUpdate") {
             return self.update(name, c, args);
         }
-        if matches!(name, "openFile" | "saveFile" | "saveFileAs") {
+        if matches!(name, "openFile" | "openFiles" | "saveFile" | "saveFileAs") {
             return self.chosen_file(name, c, args);
+        }
+        if matches!(name, "openFolder" | "listFolder" | "readFolderFile") {
+            return self.chosen_folder(name, c, args);
         }
         let head = Span::new(c.span.start, c.callee.span().end);
         self.need(if matches!(name, "loadData" | "readText" | "listFiles") { "files:read" } else { "files:write" }, name, head);

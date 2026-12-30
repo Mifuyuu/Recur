@@ -63,6 +63,7 @@ pub enum V {
     Dispatch(Dispatch<V, V>),
     Job(JobRef),
     File(PickedFile),
+    Folder(recur_runtime::native::PickedFolder),
     Event(Rc<Event>),
     /// What an `async` function gives back, and what `Promise.all` waits with.
     Later(Later<V>),
@@ -102,7 +103,7 @@ impl V {
     pub fn kind(&self) -> &'static str {
         match self {
             V::Nothing => "nothing", V::Num(_) => "number", V::Bool(_) => "bool", V::Str(_) => "text", V::Text(_) => "unfinished text", V::List(_) => "list", V::Set(_) => "set", V::Map(_) => "map", V::Date(_) => "date", V::Object(_) => "object",
-            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Dispatch(_) => "dispatch", V::Job(_) => "job", V::File(_) => "file", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
+            V::Maybe(_) => "option", V::Fn(_) => "function", V::Setter(_) => "setter", V::Dispatch(_) => "dispatch", V::Job(_) => "job", V::File(_) => "file", V::Folder(_) => "folder", V::Event(_) => "event", V::Pair(_) => "pair", V::Later(_) => "promise", V::Gate(_) => "gate", V::Turn(_) => "loop", V::Ref(_) => "ref", V::Node(_) => "ref of an element",
             V::Span(..) => "span", V::Part(..) => "part", V::Fields(_) => "fields",
         }
     }
@@ -133,6 +134,7 @@ impl PartialEq for V {
             (V::Str(a), V::Str(b)) => a == b,
             (V::Job(a), V::Job(b)) => a == b,
             (V::File(a), V::File(b)) => a == b,
+            (V::Folder(a), V::Folder(b)) => a == b,
             (V::Maybe(a), V::Maybe(b)) => match (a, b) { (Some(a), Some(b)) => **a == **b, (None, None) => true, _ => false },
             _ => false,
         }

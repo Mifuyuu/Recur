@@ -427,7 +427,7 @@ impl<'a> Compiler<'a> {
                             let n = crate::native::FUNCTIONS.iter().find(|f| **f == n).unwrap();
                             self.modules[me].hooks.insert(x.local.name.to_string(), n);
                         }
-                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" | "Ref" | "Context" => {}
+                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "PickedFolder" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" | "Ref" | "Context" => {}
                         "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" | "UIEvent" => {}
                         "forwardRef" => self.report(x.span, "forwardRef is not needed in Recur", Some("Pass ref as a regular prop instead, such as function Input({ ref }: { ref?: Ref<HTMLInputElement> })".into())),
                         n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer, useContext and useWindow".into())),

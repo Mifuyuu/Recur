@@ -94,6 +94,16 @@ declare module "recur" {
   export interface OpenedFile { file: PickedFile; text: string }
   export function openFile(options: { types?: string[] } & Ends<[file: PickedFile, text: string]>): Task;
   export function openFile(options?: { types?: string[] }): Promise<OpenedFile>;
+  export function openFiles(options: { types?: string[] } & Ends<[files: OpenedFile[]]>): Task;
+  export function openFiles(options?: { types?: string[] }): Promise<OpenedFile[]>;
+  export interface PickedFolder { readonly name: string }
+  export const noFolder: PickedFolder;
+  export function openFolder(then: Ends<[folder: PickedFolder]>): Task;
+  export function openFolder(): Promise<PickedFolder>;
+  export function listFolder(folder: PickedFolder, then: Ends<[names: string[]]>): Task;
+  export function listFolder(folder: PickedFolder): Promise<string[]>;
+  export function readFolderFile(folder: PickedFolder, name: string, then: Ends<[file: PickedFile, text: string]>): Task;
+  export function readFolderFile(folder: PickedFolder, name: string): Promise<OpenedFile>;
   export function saveFile(file: PickedFile, text: string, options: { overwrite?: boolean } & Ends<[]>): Task;
   export function saveFile(file: PickedFile, text: string, options?: { overwrite?: boolean }): Promise<void>;
   export function saveFileAs(name: string, text: string, options: { types?: string[] } & Ends<[file: PickedFile]>): Task;
