@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
         # The apps in tests/ run twice: built, and from their source as `recur dev` does it.
         part: ["--workspace", "-p recur-tests --features live --tests"]
     runs-on: ${{ matrix.os }}
