@@ -85,7 +85,7 @@ pre { overflow-x: auto; scrollbar-width: thin; }
 .says { padding: 56px var(--side) 0; }
 .says p { max-width: 30em; margin-top: 20px; color: #c3cdea; font-size: clamp(18px, 1.5vw, 21px); }
 .go { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 32px; }
-.machine { display: block; width: 100%; max-width: 600px; margin: 0 auto; padding: 16px; font-family: Sarabun, sans-serif; }
+.machine { display: block; width: 100%; max-width: 600px; margin: 0 auto; padding: 16px; overflow: visible; font-family: Sarabun, sans-serif; }
 .sheet { animation: fall 6s linear infinite backwards; }
 @keyframes fall { 0% { transform: translateY(-70px); opacity: 0; } 14% { opacity: 1; } 62% { opacity: 1; } 84%, 100% { transform: translateY(250px); opacity: 0; } }
 .pulse { stroke: #dbe4ff; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 16 200; animation: out 2s linear infinite; }
@@ -231,4 +231,6 @@ footer { padding: 28px var(--side); border-top: 1px solid var(--line); color: va
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .swap span + span { display: none; }
   .native { background-position: 50% 0; }
+  /* One above the other. While they fall this may not be set: some browsers count it and others do not. */
+  .sheet { translate: 0 var(--still); }
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 // The two parts of docs/brand/icon.svg, on a square of 100.
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
@@ -63,7 +63,7 @@ export default function Machine({ label }: { label: string }) {
         <path d={ECHO} fill="#4d79ff" />
       </g>
       {["App.tsx", "app.css", "recur.json"].map((name, i) => (
-        <g className="sheet" style={{ animationDelay: `${i * -2}s`, translate: `0 ${i * 90}px` }} key={name}>
+        <g className="sheet" style={{ animationDelay: `${i * -2}s`, "--still": `${i * 90}px` } as CSSProperties} key={name}>
           <Flat x={280} y={100}>
             <Square size={196} fill="#4d79ff14" stroke="#9db5ff" strokeWidth={1.5} />
             <text y="82" fill="#dbe4ff" fontSize="19" textAnchor="middle" className="code">
