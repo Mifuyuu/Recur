@@ -2,11 +2,11 @@
 
 If you write something that is not supported, the compiler reports an error with the line. Nothing is skipped silently.
 
-- Selectors: tags, `.class`, `*`, space (descendant), `>` (child), comma
-- States: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`
+- Selectors: tags, `.class`, `*`, space (descendant), `>` (child), `+` (next sibling), `~` (following sibling), comma
+- States and structural pseudo-classes: `:hover`, `:active`, `:disabled`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `:nth-child()`, `:nth-last-child()`, `:not()`
 - Variables in `:root`, with `var(--x)`
 - `@font-face` with `.ttf` or `.otf` files
-- Units: `px`, `%`, `rem`, `vw`, `vh`
+- Units and math: `px`, `%`, `rem`, `vw`, `vh`, and `calc()` with `+`, `-`, `*`, `/` and parentheses
 - `@media` and `@keyframes`, described below
 
 | Group | Properties |

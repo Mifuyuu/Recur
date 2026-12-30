@@ -30,7 +30,7 @@ recur-native = { path = "../recur-native" }
 png = "0.18.1"
 image-webp = { version = "0.2.5", optional = true }
 zune-jpeg = { version = "0.5.19", default-features = false, features = ["std", "x86", "neon", "scaled"] }
-taffy = { version = "0.17", default-features = false, features = ["std", "alloc", "flexbox", "block_layout", "content_size", "grid"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "alloc", "flexbox", "block_layout", "content_size", "grid", "calc"] }
 rustybuzz = "0.20"
 ab_glyph_rasterizer = "0.1.10"
 memmap2 = "0.9.12"

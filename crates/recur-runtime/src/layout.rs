@@ -151,6 +151,11 @@ impl LayoutPartialTree for Ui {
     fn compute_child_layout(&mut self, n: NodeId, i: LayoutInput) -> LayoutOutput {
         self.compute_block_child_layout(n, i, None)
     }
+    fn resolve_calc_value(&self, val: taffy::CalcHandle, basis: f32) -> f32 {
+        let idx = (val.to_bits() >> 3) as usize - 1;
+        let (px, pct) = self.calcs.borrow()[idx];
+        pct * basis + px
+    }
 }
 
 impl LayoutBlockContainer for Ui {
