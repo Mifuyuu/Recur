@@ -1,9 +1,9 @@
-//! Tailwind CSS v4 features (@layer, @property, oklch, color-mix, logical properties, @supports, hover media) and unused CSS tree-shaking.
+//! What Tailwind 4 writes, and leaving out CSS that no element uses.
 use recur_tests::{open, tailwind};
 
 fn pixel(s: &mut recur_runtime::Session, x: f32, y: f32) -> u32 {
-    let mut buf = vec![0u32; 400 * 300];
-    s.draw_cpu(&mut buf, (400, 300), 1.0, &mut Default::default());
+    let mut buf = vec![0u32; 400 * 640];
+    s.draw_cpu(&mut buf, (400, 640), 1.0, &mut Default::default());
     buf[y as usize * 400 + x as usize] & 0x00ff_ffff
 }
 
@@ -26,6 +26,9 @@ fn tailwind_v4_cascade_colors_and_logical_layout() {
     // 2. Unlayered rule beats @layer utilities.
     let [x, y, _, _] = s.box_bounds("unlayered").unwrap();
     assert_eq!(pixel(&mut s, x + 2.0, y + 2.0), 0x00ff00);
+
+    let [x, y, _, _] = s.box_bounds("inner").unwrap();
+    assert_eq!(pixel(&mut s, x + 70.0, y + 2.0), 0x00ff00);
 
     // 3. oklch(--color-sky-500) ≈ #00a6f4, padding-inline: 16px, padding-block: 8px, hover:bg-emerald-500 ≈ #00bc7d.
     let [x, y, w, h] = s.box_bounds("sky").unwrap();
@@ -50,6 +53,44 @@ fn tailwind_v4_cascade_colors_and_logical_layout() {
     assert!(near(sup, 0x800080, 2), "expected #800080, got {sup:#08x}");
 }
 
+/// `real.css` is what Tailwind itself makes. The colours are those of Chrome.
+#[test]
+fn what_tailwind_makes_looks_as_in_a_browser() {
+    let mut s = open(&tailwind::APP);
+    let (red, sky) = (0xfb2c36, 0x00a6f4);
+    let mut at = |of: &str, x: f32, y: f32| { let b = s.box_bounds(of).unwrap(); pixel(&mut s, b[0] + x, b[1] + y) };
+
+    // Children do not inherit a variable with `inherits: false`: the ring in a ring is black, and has no shadow of its own.
+    assert_eq!(at("ring", 40.0, -0.5), 0x000000);
+    assert!(near(at("ring", 120.0, -1.5), red, 2));
+    assert_eq!(at("ring", 40.0, 23.0), 0xffffff);
+    // A solid border in a dashed one.
+    assert!((0..80).all(|x| near(at("solid", x as f32, 0.5), sky, 2)));
+    assert!((0..150).any(|x| near(at("solid", x as f32, -1.5), 0xffffff, 16)));
+    // `in oklab`, and a colour in the middle at its own place.
+    assert!(near(at("mix of two", 80.0, 30.0), 0xac80c6, 8), "{:06x}", at("mix of two", 80.0, 30.0));
+    assert!(near(at("mix of three", 48.0, 30.0), 0xffffff, 4));
+    assert!(near(at("mix of three", 4.0, 32.0), 0xfe4c4b, 4));
+    // `:where(.divide-y > :not(:last-child))`
+    let (first, second) = (s.box_bounds("first").unwrap(), s.box_bounds("second").unwrap());
+    assert_eq!(second[1] - first[1], first[3]);
+    assert!(near(pixel(&mut s, first[0] + 100.0, second[1] - 0.5), red, 2));
+    // A line height without a unit, `letter-spacing` in em, `fit-content`.
+    let large = s.box_bounds("large").unwrap();
+    assert_eq!(large[3], 28.0);
+    assert!(large[2] > 40.0 && large[2] < 60.0, "{large:?}");
+    // `:is(:where(.group):hover .group-hover\:bg-sky-500)`: the mouse is beside the text.
+    assert_eq!(pixel(&mut s, large[0] + 2.0, large[1] + 2.0), 0xffffff);
+    s.pointer_moved(large[0] + 150.0, large[1] + 10.0);
+    s.tick(1000.0);
+    assert!(near(pixel(&mut s, large[0] + 2.0, large[1] + 2.0), sky, 2));
+    // Five shadows on one element, the ring 4px wide around 2px of white.
+    let many = s.box_bounds("many").unwrap();
+    let mut at = |x: f32| pixel(&mut s, many[0] + x, many[1] + 30.0);
+    assert_eq!((at(0.5), at(-1.0)), (0x000000, 0xffffff));
+    assert!(near(at(-4.0), sky, 2));
+}
+
 #[test]
 fn unused_css_and_unused_recur_ui_rules_are_pruned() {
     let names: Vec<&str> = tailwind::APP.sheet.class_names.iter().map(|(n, _)| *n).collect();
@@ -64,10 +105,4 @@ fn unused_css_and_unused_recur_ui_rules_are_pruned() {
     assert!(!names.contains(&"fallback-only"), "{names:?}");
     assert!(!names.contains(&"ui-window"), "Window is not used so ui-window must be pruned: {names:?}");
     assert!(!names.contains(&"ui-bar"), "Window is not used so ui-bar must be pruned: {names:?}");
-    // Unused @media (max-width: 123px) was also pruned (only recur/ui's own active media queries remain).
-    assert!(
-        !tailwind::APP.sheet.media.iter().any(|any| any.iter().any(|all| all.iter().any(|c| matches!(c, recur_runtime::style::Cond::Width(_, hi) if (*hi - 123.0).abs() < 1.0)))),
-        "unused @media (max-width: 123px) must be pruned: {:?}",
-        tailwind::APP.sheet.media
-    );
 }

@@ -4,7 +4,7 @@ use crate::lower::{lower, Mark, Trace};
 use crate::run::{Live, Program};
 use crate::value::{intern, V};
 use recur_compiler::{Failure, Output};
-use recur_runtime::style::{Keyframes, Rule, Sheet};
+use recur_runtime::style::{Decl, Keyframes, Rule, Sheet};
 use recur_runtime::text::FontFile;
 use recur_runtime::vector::Drawing;
 use recur_runtime::{App, Cx, ImageFile, Session};
@@ -146,7 +146,7 @@ impl Builder {
         let code = &output.code;
         // The CSS is the largest part of many apps, and most changes leave it alone.
         let (from, to) = (code.find("static RULES").ok_or("no rules")?, code.find("static SHEET").ok_or("no sheet")?);
-        let from = code.find("static KF0").filter(|k| *k < from).unwrap_or(from);
+        let from = ["static KF0", "const LONG0"].iter().filter_map(|n| code.find(n)).fold(from, usize::min);
         let to = to + code[to..].find('\n').ok_or("no sheet")?;
         let css = hash(&code[from..to]);
         let sheet = match self.sheet {
@@ -290,6 +290,9 @@ fn read_sheet(text: &str) -> R<Sheet> {
     let mut t = Tables::default();
     let mut sheet = None;
     for i in &file.items {
+        if let Item::Const(c) = i {
+            t.long.insert(c.ident.to_string(), Decl::read(&c.expr, &t)?);
+        }
         let Item::Static(s) = i else { continue };
         match s.ident.to_string() {
             n if n.starts_with("KF") => {

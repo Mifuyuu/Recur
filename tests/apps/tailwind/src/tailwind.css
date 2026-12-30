@@ -105,3 +105,11 @@
     filter: blur(8px);
   }
 }
+
+/* A layer in another comes before the rules of that one, wherever it is written. */
+@layer utilities {
+  .nested-layer { background-color: #00ff00; width: 80px; }
+  @layer inner {
+    p.nested-layer { background-color: #ff0000; }
+  }
+}

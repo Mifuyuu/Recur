@@ -19,6 +19,7 @@ pub fn unknown<T>(what: &str, e: &impl quote::ToTokens) -> R<T> {
 #[derive(Default)]
 pub struct Tables {
     pub keys: HashMap<String, &'static Keyframes>,
+    pub long: HashMap<String, Decl>,
     pub rules: &'static [Rule],
 }
 
@@ -133,7 +134,7 @@ fn at<T: Read>(a: &[&Expr], i: usize, t: &Tables) -> R<T> {
 }
 
 macro_rules! choices {
-    ($($t:ident { $($plain:ident)* $(; $($name:ident($($i:tt)*))*)? })*) => { $(
+    ($($t:ident { $($plain:ident)* $(; $($name:ident($($i:tt)*))*)? } $(| $table:ident)?)*) => { $(
         impl Read for $t {
             #[allow(unused_variables)]
             fn read(e: &Expr, t: &Tables) -> R<$t> {
@@ -141,6 +142,7 @@ macro_rules! choices {
                 match n.as_str() {
                     $(stringify!($plain) => Ok($t::$plain),)*
                     $($(stringify!($name) => Ok($t::$name($(at(&a, $i, t)?),*)),)*)?
+                    $(n if t.$table.contains_key(n) => Ok(t.$table[n]),)?
                     _ => unknown(stringify!($t), e),
                 }
             }
@@ -161,7 +163,7 @@ choices! {
     Place { Static Relative Absolute Fixed Sticky }
     Select { Auto None Text All }
     Prop { Color Background BorderColor BorderWidth Radius Outline Opacity Transform Shadow Accent Width Height MinWidth MinHeight MaxWidth MaxHeight Margin Padding Inset Gap Flex FontSize LetterSpacing LineHeight All }
-    Len { Auto; Px(0) Pct(0) Vw(0) Vh(0) Calc(0 1 2 3) }
+    Len { Auto Fit; Px(0) Pct(0) Vw(0) Vh(0) Calc(0 1 2 3) }
     Comb { Desc Child Next Later }
     Check { First Last Only Empty; Nth(0 1) NthLast(0 1) Not(0) }
     BorderPaint { Current; Rgba(0) }
@@ -182,14 +184,14 @@ choices! {
     Decl { Ticked;
         Display(0) FlexDirection(0) FlexWrap(0) JustifyContent(0) AlignItems(0) AlignContent(0) AlignSelf(0) FlexGrow(0) FlexShrink(0) FlexBasis(0)
         RowGap(0) ColumnGap(0) Width(0) Height(0) MinWidth(0) MinHeight(0) MaxWidth(0) MaxHeight(0) Margin(0 1) Padding(0 1)
-        BorderWidth(0 1) BorderStyle(0 1) BorderColor(0 1) Radius(0 1) Background(0) Color(0) FontSize(0) FontWeight(0) FontFamily(0) LineHeight(0) LetterSpacing(0)
+        BorderWidth(0 1) BorderStyle(0 1) BorderColor(0 1) Radius(0 1) Background(0) Color(0) FontSize(0) FontWeight(0) FontFamily(0) LineHeight(0) LetterSpacing(0) LetterEm(0)
         TextAlign(0) WhiteSpace(0) TextTransform(0) TextShadow(0) Ellipsis(0) OverflowX(0) OverflowY(0) BorderBox(0) Cursor(0) OutlineWidth(0) OutlineStyle(0) OutlineColor(0) OutlineOffset(0)
         ObjectFit(0) Italic(0) Decoration(0) BreakWord(0) Accent(0) AspectRatio(0) Visible(0) ListStyle(0) Position(0) Inset(0 1) ZIndex(0) Opacity(0) Transform(0) BoxShadow(0)
         GridColumns(0) GridRows(0) GridAutoColumns(0) GridAutoRows(0) GridFlow(0) GridAreas(0 1 2) GridColumn(0 1) GridRow(0 1) JustifyItems(0) JustifySelf(0)
         TransitionProperty(0) TransitionTime(0) TransitionDelay(0) TransitionEase(0)
         AnimName(0) AnimTime(0) AnimDelay(0) AnimEase(0) AnimTimes(0) AnimTurn(0) AnimFill(0) AnimPaused(0)
-        Gradients(0) PointerEvents(0) UserSelect(0) ScrollStays(0) Region(0) Order(0) SetVar(0 1) VarDecl(0 1) MarginEm(0 1) FontEm(0)
-    }
+        Gradients(0) MoreShadows(0) Stops(0) PointerEvents(0) UserSelect(0) ScrollStays(0) Region(0) Order(0) SetVar(0 1) VarDecl(0 1) MarginEm(0 1) FontEm(0)
+    } | long
 }
 impl Read for Track {
     fn read(e: &Expr, t: &Tables) -> R<Track> {
@@ -222,7 +224,7 @@ structs! {
     Shadow { inset x y blur spread color }
     TextShadow { x y blur color }
     Shift { x y scale turn }
-    Gradient { shape stops repeat }
+    Gradient { shape stops repeat oklab }
     Frame { at decls props ease }
     Keyframes { frames props }
     Compound { tag classes states checks }
