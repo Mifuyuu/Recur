@@ -23,6 +23,7 @@ const MORE: [string, string, string, string, string][] = [
 const ICONS = {
   book: "M12 6.500C10 5 7 4.500 3 4.500v14c4 0 7 .5 9 2 2-1.500 5-2 9-2v-14c-4 0-7 .5-9 2zv14",
   cap: "M12 5 2 10l10 5 10-5zM6 12.200V17c3 2.700 9 2.700 12 0v-4.800M22 10v6",
+  blocks: "M4 13h7v7H4zM4 4h7v7H4zM13 13h7v7h-7zM16.500 3 21 7.500 16.500 12 12 7.500z",
   globe: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0zM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z",
 };
 const Icon = ({ of }: { of: keyof typeof ICONS }) => (
@@ -47,7 +48,7 @@ function Commands({ t }: { t: Words }) {
 
 export default function App({ thai }: { thai: boolean }) {
   const t: Words = (en, th) => (thai ? th : en);
-  const doc = (page: string) => `${BASE}${thai ? "th/" : ""}${page}.html`;
+  const doc = (page: string) => `${BASE}${thai ? "th/" : ""}${page}${page.endsWith("/") ? "" : ".html"}`;
 
   return (
     <div className="frame">
@@ -68,6 +69,10 @@ export default function App({ thai }: { thai: boolean }) {
           <a href={doc("tutorial/1-screen")}>
             <Icon of="cap" />
             {t("Tutorial", "บทเรียน")}
+          </a>
+          <a href={doc("components/")}>
+            <Icon of="blocks" />
+            {t("Components", "คอมโพเนนต์")}
           </a>
           <a href={REPO}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
