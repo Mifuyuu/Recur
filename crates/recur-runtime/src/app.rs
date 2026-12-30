@@ -859,17 +859,24 @@ impl Session {
             let on = self.ui.node(id).state & DISABLED == 0 && !e.read_only;
             let can_paste = on && self.clipboard.get().is_some_and(|t| !t.is_empty());
             let some = !e.selection().is_empty() && !e.password;
+            let key_mod = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+            let (cut_h, copy_h, paste_h, all_h) = if key_mod == "Cmd" {
+                ("Cmd+X", "Cmd+C", "Cmd+V", "Cmd+A")
+            } else {
+                ("Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A")
+            };
             let entries = vec![
-                entry(cut, "Ctrl+X", some && on, Act::Cut), entry(copy, "Ctrl+C", some, Act::Copy), entry(paste, "Ctrl+V", can_paste, Act::Paste),
+                entry(cut, cut_h, some && on, Act::Cut), entry(copy, copy_h, some, Act::Copy), entry(paste, paste_h, can_paste, Act::Paste),
                 Entry { label: Str::EMPTY, hint: "", on: false, act: Act::Nothing },
-                entry(all, "Ctrl+A", !e.text.is_empty(), Act::All),
+                entry(all, all_h, !e.text.is_empty(), Act::All),
             ];
             return self.open_menu(entries, Some(id), at);
         }
         let some = self.ui.picked_ends().is_some();
         // Nothing to offer over plain boxes and pictures.
         if some || self.ui.node(target).tag == Tag::Text && self.ui.may_pick(target) {
-            self.open_menu(vec![entry(copy, "Ctrl+C", some, Act::Copy), entry(all, "Ctrl+A", true, Act::All)], None, at);
+            let (copy_h, all_h) = if cfg!(target_os = "macos") { ("Cmd+C", "Cmd+A") } else { ("Ctrl+C", "Ctrl+A") };
+            self.open_menu(vec![entry(copy, copy_h, some, Act::Copy), entry(all, all_h, true, Act::All)], None, at);
         }
     }
     pub(crate) fn menu_choose(&mut self, i: usize) {
@@ -908,7 +915,7 @@ impl Session {
                 Some(i) => return self.menu_choose(i),
                 None => {}
             },
-            "Shift" | "Control" | "Alt" => return,
+            "Shift" | "Control" | "Alt" | "Meta" | "Super" => return,
             _ => return self.close_menu(),
         }
         self.ui.needs_paint = true;
@@ -1381,11 +1388,15 @@ impl Session {
         let letter = p.key.chars().next().filter(|c| c.is_ascii_alphabetic() && p.key.len() == 1).or(p.letter).map(|c| c.to_ascii_lowercase());
 
         // Moving and selecting.
+        let mac_word = cfg!(target_os = "macos") && p.alt && !p.ctrl && !p.meta;
+        let mac_cmd = cfg!(target_os = "macos") && p.meta && !p.alt;
         let go = match p.key.as_str() {
-            "ArrowLeft" => Some(if command { Move::WordLeft } else { Move::Left }),
-            "ArrowRight" => Some(if command { Move::WordRight } else { Move::Right }),
+            "ArrowLeft" => Some(if mac_cmd { Move::LineStart } else if mac_word || command { Move::WordLeft } else { Move::Left }),
+            "ArrowRight" => Some(if mac_cmd { Move::LineEnd } else if mac_word || command { Move::WordRight } else { Move::Right }),
             "Home" => Some(if command { Move::Start } else { Move::LineStart }),
             "End" => Some(if command { Move::End } else { Move::LineEnd }),
+            "ArrowUp" if mac_cmd => Some(Move::Start),
+            "ArrowDown" if mac_cmd => Some(Move::End),
             "ArrowUp" if !command => Some(if multiline { Move::Up } else { Move::Start }),
             "ArrowDown" if !command => Some(if multiline { Move::Down } else { Move::End }),
             "PageUp" if multiline => Some(Move::Page(-rows)),
@@ -1398,6 +1409,20 @@ impl Session {
             self.ui.more(id).edit = Some(e);
             self.show_caret(id);
             return true;
+        }
+
+        if mac_word {
+            match p.key.as_str() {
+                "Backspace" => {
+                    self.change(id, |e| e.backspace(true));
+                    return true;
+                }
+                "Delete" => {
+                    self.change(id, |e| e.delete(true));
+                    return true;
+                }
+                _ => {}
+            }
         }
 
         if command {

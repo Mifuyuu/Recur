@@ -51,6 +51,8 @@ enum Item<'a> {
     /// `command<In, Out, Event>("name")`
     Command(&'a CallExpression<'a>),
     Enum(&'a TSEnumDeclaration<'a>),
+    /// `createContext<T>(defaultValue)`
+    Context(&'a CallExpression<'a>),
 }
 
 /// A picture file that goes into the app.
@@ -84,8 +86,12 @@ pub struct Param {
 #[derive(Clone)]
 pub enum Sig {
     Component { rust: String, props: Vec<Param> },
+    /// A custom hook (`useXxx`) that takes `cx: &mut Cx` and may call hooks.
+    Hook { rust: String, params: Vec<Param>, ret: Ty },
     Func { rust: String, params: Vec<Param>, ret: Ty },
     Const { rust: String, ty: Ty },
+    /// `createContext<T>(defaultValue)` with unique context id and default-value function.
+    Context { id: u32, rust: String, ty: Ty },
     /// A native command, by its number.
     Command(usize),
     Enum(EnumInfo),
@@ -165,6 +171,10 @@ pub struct Frame {
     pub hooks: u32,
     /// Set while the code runs as part of drawing, where state must not change.
     pub drawing: bool,
+    /// Set while compiling the top-level body of a custom hook (`useXxx`).
+    pub in_hook: bool,
+    /// Non-zero inside conditional expressions (`? :`, RHS of `&&`/`||`/`??`) where hooks are forbidden.
+    pub conditional: u32,
     pub after_return: bool,
     pub facts: Vec<Fact>,
     /// Everything that changed so far, by its path.
@@ -218,7 +228,7 @@ pub struct Compiler<'a> {
 impl Frame {
     fn new(ret: Ret) -> Frame {
         let render = matches!(ret, Ret::Render);
-        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, after_return: false, facts: Vec::new(), killed: Vec::new(), deep: 0, waits: 0, loops: Vec::new(), task: None }
+        Frame { scopes: vec![BTreeMap::new()], captures: Vec::new(), st: if render { "cx.store" } else { "st" }, ret, hooks: 0, drawing: render, in_hook: false, conditional: 0, after_return: false, facts: Vec::new(), killed: Vec::new(), deep: 0, waits: 0, loops: Vec::new(), task: None }
     }
 }
 
@@ -429,6 +439,12 @@ impl<'a> Compiler<'a> {
                         "useReducer" => {
                             self.modules[me].hooks.insert(x.local.name.to_string(), "useReducer");
                         }
+                        "useContext" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "useContext");
+                        }
+                        "createContext" => {
+                            self.modules[me].hooks.insert(x.local.name.to_string(), "createContext");
+                        }
                         "VirtualList" => {
                             self.modules[me].hooks.insert(x.local.name.to_string(), "VirtualList");
                         }
@@ -439,11 +455,12 @@ impl<'a> Compiler<'a> {
                             let n = crate::native::FUNCTIONS.iter().find(|f| **f == n).unwrap();
                             self.modules[me].hooks.insert(x.local.name.to_string(), n);
                         }
-                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" => {}
+                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "PickedFolder" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" | "Ref" | "Context" => {}
                         "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" | "UIEvent" => {}
-                        n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer and useWindow".into())),
+                        "forwardRef" => self.report(x.span, "forwardRef is not needed in Recur", Some("Pass ref as a regular prop instead, such as function Input({ ref }: { ref?: Ref<HTMLInputElement> })".into())),
+                        n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer, useContext and useWindow".into())),
                         n => {
-                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "parseJson", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useWindow"])).map(|k| format!("Did you mean {k}?"));
+                            let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "parseJson", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useContext", "createContext", "useWindow"])).map(|k| format!("Did you mean {k}?"));
                             self.report(x.span, format!("recur has no {n}"), near)
                         }
                     },
@@ -695,10 +712,14 @@ impl<'a> Compiler<'a> {
             Expression::ArrowFunctionExpression(f) => match self.arrow_like(f) { Ok(l) => Item::Func(l), Err(()) => return },
             Expression::FunctionExpression(f) => match self.fn_like(f) { Ok(l) => Item::Func(l), Err(()) => return },
             Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(i) if self.modules[me].hooks.get(i.name.as_str()) == Some(&"command")) => Item::Command(c),
+            Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(i) if self.modules[me].hooks.get(i.name.as_str()) == Some(&"createContext")) => Item::Context(c),
             _ => Item::Const(x, ann),
         };
         if let (Item::Func(_), Some(a)) = (item, ann) {
             self.report(a.span, "Put the types on the parameters of the function instead of on the variable", Some("Such as const Row = ({ name }: { name: string }) => ...".into()));
+        }
+        if let (Item::Context(_), Some(a)) = (item, ann) {
+            self.report(a.span, "Put the type on createContext instead of on the variable", Some("Such as const ThemeContext = createContext<string>(\"light\")".into()));
         }
         self.add(me, name, item, span);
     }
@@ -942,13 +963,57 @@ impl<'a> Compiler<'a> {
             }
             Item::Command(c) => self.command(&name, c),
             Item::Enum(e) => self.enum_info(e).map(Sig::Enum),
+            Item::Context(c) => self.context(g, &name, c),
             Item::Func(f) if name.starts_with(|c: char| c.is_uppercase()) => self.component(g, &name, f),
+            Item::Func(f) if is_hook_name(&name) => self.custom_hook(g, &name, f),
             Item::Func(f) => self.plain_function(g, &name, f),
         };
         self.frame = frame;
         self.module = back;
         self.globals[g].sig = Some(r.clone());
         r
+    }
+
+    fn context(&mut self, g: usize, name: &str, c: &'a CallExpression<'a>) -> R<Sig> {
+        let [arg] = &c.arguments[..] else {
+            return self.fail_hint(c.span, "createContext needs one default value", "Such as const ThemeContext = createContext(\"light\")");
+        };
+        let Some(arg) = arg.as_expression() else {
+            return self.fail(c.span, "... cannot be used here");
+        };
+        let want = match c.type_arguments.as_ref().map(|t| &t.params[..]) {
+            Some([t]) => Some(self.ty(t)?),
+            Some(_) => return self.fail(c.span, "createContext takes one type"),
+            None => None,
+        };
+        let (code, ty) = self.expr(arg, want.as_ref())?;
+        let (code, ty) = match want {
+            Some(w) => (self.coerce(code, &ty, &w, arg.span())?, w),
+            None => (code, ty),
+        };
+        if ty.is_vague() {
+            let s = self.show(&ty);
+            return if ty == Ty::EmptyArray {
+                self.fail_hint(arg.span(), "This does not say what the empty list holds", "Name the type too, such as createContext<string[]>([])")
+            } else {
+                self.fail_hint(arg.span(), format!("This does not say what the context holds other than {s}"), format!("Name the type too, such as createContext<User | {s}>({s})"))
+            };
+        }
+        if ty.is_event() || ty == Ty::Void {
+            return self.fail(arg.span(), "This value cannot be kept in a context");
+        }
+        let rust = format!("k{g}_{}", ident(name));
+        let t = self.rust(&ty);
+        let literal = matches!(arg.without_parentheses(), Expression::NumericLiteral(_) | Expression::StringLiteral(_) | Expression::BooleanLiteral(_));
+        self.out += &if literal {
+            format!("fn {rust}(st: &mut Store) -> {t} {{ {code} }}\n")
+        } else {
+            format!(
+                "fn {rust}(st: &mut Store) -> {t} {{\n    thread_local!(static V: std::cell::OnceCell<{t}> = const {{ std::cell::OnceCell::new() }});\n    \
+                 if let Some(v) = V.with(|v| v.get().cloned()) {{ return v; }}\n    let v: {t} = {code};\n    V.with(|c| {{ let _ = c.set(v.clone()); }});\n    v\n}}\n"
+            )
+        };
+        Ok(Sig::Context { id: g as u32, rust, ty })
     }
 
     fn constant(&mut self, g: usize, name: &str, x: &'a Expression<'a>, ann: Option<&'a TSTypeAnnotation<'a>>) -> R<Sig> {
@@ -1067,6 +1132,33 @@ impl<'a> Compiler<'a> {
         };
         self.out += &format!("fn {rust}(cx: &mut Cx{args}) {{\n{start}{body}}}\n");
         Ok(sig)
+    }
+
+    fn custom_hook(&mut self, g: usize, name: &str, f: FnLike<'a>) -> R<Sig> {
+        if f.is_async {
+            return self.fail_hint(
+                self.globals[g].span,
+                "A custom hook cannot be async",
+                "Call an async function inside useEffect and keep the result in useState",
+            );
+        }
+        self.frame.st = "cx.store";
+        self.frame.drawing = true;
+        self.frame.in_hook = true;
+        let rust = format!("f{g}_{}", ident(name));
+        let (params, args, start) = self.params(f, None)?;
+        let ret = f.ret.map(|r| self.annotation(r)).transpose()?;
+        if let Some(t) = &ret {
+            self.globals[g].sig = Some(Ok(Sig::Hook { rust: rust.clone(), params: params.clone(), ret: t.clone() }));
+        }
+        self.frame.ret = match &ret { Some(t) => Ret::Want(t.clone()), None => Ret::Infer(None) };
+        let (body, ret) = match f.body {
+            Body::Expr(_) => self.scoped(|c| c.fn_body(f))?,
+            Body::Block(_) => self.fn_body(f)?,
+        };
+        let t = self.rust(&ret);
+        self.out += &format!("fn {rust}(cx: &mut Cx{args}) -> {t} {{\n{start}{body}}}\n");
+        Ok(Sig::Hook { rust, params, ret })
     }
 
     fn plain_function(&mut self, g: usize, name: &str, f: FnLike<'a>) -> R<Sig> {
@@ -1511,7 +1603,19 @@ impl<'a> Compiler<'a> {
     }
 
     pub fn hooks_allowed(&self) -> bool {
-        matches!(self.frame.ret, Ret::Render) && self.frame.scopes.len() == 2 && self.frame.captures.is_empty() && !self.frame.after_return
+        (matches!(self.frame.ret, Ret::Render) || self.frame.in_hook)
+            && self.frame.scopes.len() == 2
+            && self.frame.captures.is_empty()
+            && !self.frame.after_return
+            && self.frame.conditional == 0
+    }
+
+    /// Runs `f` inside a conditional branch (`? :`, RHS of `&&`/`||`/`??`) where hooks cannot be called.
+    pub fn branched<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.frame.conditional += 1;
+        let r = f(self);
+        self.frame.conditional -= 1;
+        r
     }
 
     /// Compiles a `[a, b]` dependency list for `useEffect`, `useMemo` or `useCallback`.
@@ -1905,6 +2009,11 @@ impl<'a> Compiler<'a> {
     }
 }
 
+/// Whether a function name follows React's custom hook naming convention (`useXxx`).
+pub fn is_hook_name(name: &str) -> bool {
+    name.starts_with("use") && name[3..].starts_with(|c: char| c.is_uppercase())
+}
+
 /// Whether nothing after these statements runs.
 pub fn always_returns(s: &[Statement]) -> bool {
     s.iter().any(|s| match s {
@@ -1930,6 +2039,7 @@ pub fn contains_return(s: &Statement) -> bool {
         Statement::IfStatement(i) => contains_return(&i.consequent) || i.alternate.as_ref().map_or(false, contains_return),
         Statement::ForStatement(f) => contains_return(&f.body),
         Statement::ForOfStatement(f) => contains_return(&f.body),
+        Statement::ForInStatement(f) => contains_return(&f.body),
         Statement::WhileStatement(w) => contains_return(&w.body),
         Statement::DoWhileStatement(w) => contains_return(&w.body),
         Statement::SwitchStatement(x) => x.cases.iter().any(|c| c.consequent.iter().any(contains_return)),

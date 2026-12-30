@@ -3,14 +3,15 @@ services:
   - type: web
     name: recur-docs
     runtime: static
-    # From the root, because the site uses the font in crates/.
+    # From the root, because the site uses the fonts and recur/ui in crates/.
     buildCommand: cd docs && npm ci && npm run build
     staticPublishPath: docs/.vitepress/dist
     buildFilter:
       paths:
         - docs/**
         - Cargo.toml
-        - crates/recur-runtime/assets/Sarabun-*
+        - crates/recur-runtime/assets/*.ttf
+        - crates/recur-compiler/lib/**
         - render.yaml
     envVars:
       - key: NODE_VERSION

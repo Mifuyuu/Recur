@@ -1,0 +1,75 @@
+:root {
+  --tone: #ff0000;
+  --copy: var(--tone);
+  --accent: #ff0000;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+}
+
+.dark {
+  --tone: #0000ff;
+}
+
+.chain {
+  --derived: var(--tone);
+}
+
+.swatch {
+  width: 40px;
+  height: 40px;
+  background-color: var(--derived, var(--tone));
+}
+
+.self-var {
+  padding-inline: var(--pad);
+  --pad: 12px;
+  inline-size: 100px;
+  block-size: 30px;
+  box-sizing: border-box;
+  margin-inline-start: 10px;
+}
+
+.wheel {
+  width: 100px;
+  height: 100px;
+  background: conic-gradient(from 0deg, #ff0000 0deg 90deg, #00ff00 90deg 180deg, #0000ff 180deg 270deg, #ffff00 270deg 360deg);
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  width: 300px;
+}
+
+.item {
+  width: 50px;
+  height: 20px;
+}
+
+.first {
+  order: 2;
+}
+
+.second {
+  order: -1;
+}
+
+.flipped {
+  order: 5;
+}
+
+.button {
+  --bg: var(--accent);
+  background-color: var(--bg);
+}
+
+.danger {
+  --accent: #00ff00;
+}
+
+.copy {
+  background-color: var(--copy);
+}

@@ -717,7 +717,7 @@ impl Ui {
             if *a == c {
                 return Change::Nothing;
             }
-            let new_box = a.layout != c.layout || a.outer != c.outer;
+            let new_box = a.layout != c.layout || a.outer != c.outer || a.order != c.order;
             self.layers.stale |= a.layer != c.layer || a.context != c.context || a.z != c.z;
             self.layers.saw(&c);
             self.styles[old] = c;
@@ -739,7 +739,7 @@ impl Ui {
         }
         self.needs_paint = true;
         let (a, b) = (&self.styles[old as usize], &self.styles[index as usize]);
-        let new_box = tag != Tag::Text && (a.layout != b.layout || a.outer != b.outer || (a.text != b.text && (tag.is_edit() || self.more_of(id).map_or(false, |m| !m.runs.is_empty()))));
+        let new_box = tag != Tag::Text && (a.layout != b.layout || a.outer != b.outer || a.order != b.order || (a.text != b.text && (tag.is_edit() || self.more_of(id).map_or(false, |m| !m.runs.is_empty()))));
         let new_text = tag == Tag::Text && !a.text.same_metrics(&b.text);
         let same_layers = a.layer == b.layer && a.context == b.context && a.z == b.z;
         let change = if a.same_for_children(b) { Change::Own } else { Change::Inherited };
@@ -1173,6 +1173,10 @@ pub struct Cx<'a> {
     frames: Vec<Frame>,
     path: Vec<u64>,
     fresh: bool,
+    /// Active context provider values (`(context_id, value)`), empty unless a Provider is open.
+    pub(crate) contexts: Vec<(u32, Rc<dyn std::any::Any>)>,
+    /// How many of them are around the component that is rendering. It does not see its own.
+    around: usize,
 }
 
 fn mix(a: u64, b: u64) -> u64 {
@@ -1206,7 +1210,7 @@ impl<'a> Cx<'a> {
     pub(crate) fn render(ui: &'a mut Ui, store: &'a mut Store, app: fn(&mut Cx)) -> Vec<Task> {
         store.begin();
         ui.born = ui.serial;
-        let mut cx = Cx { ui, store, frames: Vec::new(), path: vec![0], fresh: false };
+        let mut cx = Cx { ui, store, frames: Vec::new(), path: vec![0], fresh: false, contexts: Vec::new(), around: 0 };
         cx.push(ROOT);
         app(&mut cx);
         cx.close();
@@ -1217,7 +1221,7 @@ impl<'a> Cx<'a> {
 
     /// For drawing the inside of one element. `path` is the place it is written at.
     pub(crate) fn start(ui: &'a mut Ui, store: &'a mut Store, path: u64, node: u32) -> Cx<'a> {
-        let mut cx = Cx { ui, store, frames: Vec::new(), path: vec![path], fresh: false };
+        let mut cx = Cx { ui, store, frames: Vec::new(), path: vec![path], fresh: false, contexts: Vec::new(), around: 0 };
         cx.push(node);
         cx
     }
@@ -1392,10 +1396,40 @@ impl<'a> Cx<'a> {
     /// Runs a component. `site` is the place it is written, which together with keys names its state.
     pub fn component(&mut self, site: u32, f: impl FnOnce(&mut Cx)) {
         self.scope(mix(site as u64, 3), |cx| {
+            let around = std::mem::replace(&mut cx.around, cx.contexts.len());
             f(cx);
+            cx.around = around;
             let me = *cx.path.last().unwrap();
             cx.store.rendered(me);
         })
+    }
+
+    /// Runs a custom hook call at `site`, giving its inner hooks their own isolated state and effect lifecycle.
+    pub fn hook<R>(&mut self, site: u32, f: impl FnOnce(&mut Cx) -> R) -> R {
+        let caller = *self.path.last().unwrap();
+        let p = mix(caller, mix(site as u64, 5));
+        self.path.push(p);
+        let out = f(self);
+        self.store.hand_over(p, caller);
+        self.path.pop();
+        out
+    }
+
+    /// Runs `f` with a context value active for `id`.
+    pub fn provide<T: 'static>(&mut self, id: u32, value: T, f: impl FnOnce(&mut Cx)) {
+        self.contexts.push((id, Rc::new(value)));
+        f(self);
+        self.contexts.pop();
+    }
+
+    /// Reads the innermost value for `id` provided around this component, or `None` if there is none.
+    pub fn context<T: Clone + 'static>(&self, id: u32) -> Option<T> {
+        self.contexts[..self.around]
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == id)
+            .and_then(|(_, v)| v.downcast_ref::<T>())
+            .cloned()
     }
 
     fn scope(&mut self, id: u64, f: impl FnOnce(&mut Cx)) {

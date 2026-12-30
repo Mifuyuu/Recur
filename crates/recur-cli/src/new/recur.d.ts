@@ -13,11 +13,18 @@ declare module "recur" {
   export function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initialArg: I, init: (arg: I) => S): [S, (action: A) => void];
   export interface MutableRefObject<T> { current: T }
   export interface RefObject<T> { readonly current: T | null }
+  export type Ref<T> = RefObject<T> | null | undefined;
   export function useRef<T>(first: T): MutableRefObject<T>;
   export function useRef<T extends HTMLElement>(first: null): RefObject<T>;
   export function useWindow(): { maximized: boolean; focused: boolean };
   /** Parses JSON text into `T`, or returns `null` if the text is invalid or has the wrong shape. */
   export function parseJson<T>(text: string): T | null;
+  export interface Context<T> {
+    (props: { value: T; children?: ReactNode }): JSX.Element;
+    Provider: (props: { value: T; children?: ReactNode }) => JSX.Element;
+  }
+  export function createContext<T>(defaultValue: T): Context<T>;
+  export function useContext<T>(context: Context<T>): T;
 
   /** Only makes the rows near the screen. Every row needs a `key`. */
   export function VirtualList<T>(props: JSX.Common<HTMLDivElement> & { items: readonly T[]; children: (item: T, index: number) => ReactNode }): JSX.Element;
@@ -87,6 +94,16 @@ declare module "recur" {
   export interface OpenedFile { file: PickedFile; text: string }
   export function openFile(options: { types?: string[] } & Ends<[file: PickedFile, text: string]>): Task;
   export function openFile(options?: { types?: string[] }): Promise<OpenedFile>;
+  export function openFiles(options: { types?: string[] } & Ends<[files: OpenedFile[]]>): Task;
+  export function openFiles(options?: { types?: string[] }): Promise<OpenedFile[]>;
+  export interface PickedFolder { readonly name: string }
+  export const noFolder: PickedFolder;
+  export function openFolder(then: Ends<[folder: PickedFolder]>): Task;
+  export function openFolder(): Promise<PickedFolder>;
+  export function listFolder(folder: PickedFolder, then: Ends<[names: string[]]>): Task;
+  export function listFolder(folder: PickedFolder): Promise<string[]>;
+  export function readFolderFile(folder: PickedFolder, name: string, then: Ends<[file: PickedFile, text: string]>): Task;
+  export function readFolderFile(folder: PickedFolder, name: string): Promise<OpenedFile>;
   export function saveFile(file: PickedFile, text: string, options: { overwrite?: boolean } & Ends<[]>): Task;
   export function saveFile(file: PickedFile, text: string, options?: { overwrite?: boolean }): Promise<void>;
   export function saveFileAs(name: string, text: string, options: { types?: string[] } & Ends<[file: PickedFile]>): Task;
@@ -146,7 +163,7 @@ declare namespace JSX {
   interface Common<T> {
     key?: string | number;
     id?: string;
-    ref?: import("recur").RefObject<T>;
+    ref?: import("recur").Ref<T>;
     className?: string;
     onClick?: Handler<import("recur").MouseEvent>;
     onDoubleClick?: Handler<import("recur").MouseEvent>;

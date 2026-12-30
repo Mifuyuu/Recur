@@ -5,7 +5,7 @@ If you already write React, you can use nearly everything you know. This page co
 ## What stays the same
 
 - Components, props, `children`, `key`, `<>...</>` and conditional rendering
-- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback` and `useReducer`, which run in the same order as in React
+- `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, `useReducer`, `createContext` / `useContext` and custom hooks (`useXxx`), which run in the same order as in React
 - Fields with `value` + `onChange`, and fields with `defaultValue`
 - `async` / `await`, `try` / `catch` and the commonly used parts of TypeScript
 - Flexbox, Grid, `@media`, `transition` and `@keyframes`
@@ -35,7 +35,8 @@ The compiler checks the type of every line, because your code becomes a real pro
 ## Not available yet
 
 - npm packages, because there is no JavaScript engine
-- `useContext`, custom hooks and class components
+- Class components
+- In custom hooks: type parameters (`useBox<T>`), `throw`, and returning a list of different types such as `[on, toggle] as const`. Return `{ on, toggle }` instead
 - Regular expressions, and `toLocaleDateString`. See [dates and times](guide/dates.md)
 
 The full lists are in [supported language](LANGUAGE.md) and [supported CSS](reference/css.md).

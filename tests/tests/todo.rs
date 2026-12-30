@@ -219,8 +219,8 @@ fn a_save_that_fails_is_said_and_can_be_tried_again() {
     std::fs::create_dir(file(&d, "todos.json.recur-tmp")).unwrap();
     add(&mut s, "ระหว่าง");
     s.wait_native(5000);
-    // Windows calls it a lack of rights.
-    let words = if cfg!(windows) { "ยังไม่ได้บันทึก: The system does not let the app read or write here" } else { "ยังไม่ได้บันทึก: The file could not be read or written" };
+    // Windows and macOS call it a lack of rights.
+    let words = if cfg!(any(windows, target_os = "macos")) { "ยังไม่ได้บันทึก: The system does not let the app read or write here" } else { "ยังไม่ได้บันทึก: The file could not be read or written" };
     expect(&s, &[words, "ระหว่าง"]);
     assert!(std::fs::read_to_string(file(&d, "todos.json")).unwrap().contains("ก่อน"), "the old file is whole");
     std::fs::remove_dir(file(&d, "todos.json.recur-tmp")).unwrap();
