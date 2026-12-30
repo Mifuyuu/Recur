@@ -890,6 +890,10 @@ impl<'a> Compiler<'a> {
             if !(i > 0 && ty == Ty::Void) {
                 self.portable(&ty, false, x.span())?;
             }
+            if let (true, Some(u)) = (i > 0, self.union_in(&ty, &mut Vec::new())) {
+                let s = self.show(&Ty::Object(u));
+                return self.fail_hint(x.span(), format!("{s} is a union, which a Rust command cannot give back yet, because nothing would check that the fields fit the tag"), "Give back one type where fields that may be missing have ?, such as { kind: string; value?: number }, and make the union from it in TypeScript");
+            }
             t.push(ty);
         }
         if self.native.commands.iter().any(|x| rust_name(&x.name) == rust_name(&name)) {
@@ -911,6 +915,19 @@ impl<'a> Compiler<'a> {
         let output = t.pop().unwrap();
         self.native.commands.push(Command { name, input: t.pop().unwrap(), output, event });
         Ok(Sig::Command(self.native.commands.len() - 1))
+    }
+
+    /// The first union inside a type.
+    fn union_in(&self, t: &Ty, seen: &mut Vec<usize>) -> Option<usize> {
+        match t {
+            Ty::Array(t) | Ty::Opt(t, _) => self.union_in(t, seen),
+            Ty::Object(i) if self.objects[*i].union.is_some() => Some(*i),
+            Ty::Object(i) if !seen.contains(i) => {
+                seen.push(*i);
+                self.objects[*i].fields.iter().find_map(|f| self.union_in(&f.1, seen))
+            }
+            _ => None,
+        }
     }
 
     fn start_task(&mut self, c: &'a CallExpression<'a>, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {

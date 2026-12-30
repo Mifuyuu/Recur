@@ -842,6 +842,8 @@ fn discriminated_unions_errors() {
         ),
         // What was an object while it was read, and then turned out to be one or null
         ("type Item = { next: Item } | null;", "const [i] = useState<Item>(null); return <p>{i === null ? \"none\" : \"some\"}</p>;", "refers to itself in a circle"),
+        // Nothing checks what Rust gives back
+        (&format!("import {{ command }} from \"recur\";\n{action_ty}\nconst next = command<string, Action>(\"next\");"), "return null;", "is a union, which a Rust command cannot give back yet"),
         // Field belonging to another variant
         (action_ty, "const a: Action = { type: \"reset\", value: 1 }; return null;", "does not exist"),
         // Accessing variant field without narrowing
