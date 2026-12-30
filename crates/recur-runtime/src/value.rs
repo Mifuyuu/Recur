@@ -653,6 +653,23 @@ impl<K: MapKey, V: Clone> JsMap<K, V> {
         }
         Rc::new(out)
     }
+    /// The same in the order in which JavaScript lists the keys of an object: whole numbers first, from small to large.
+    pub fn as_record(&self) -> Self {
+        let place = |e: &(K, V)| match e.0.map_key() {
+            Key::Str(s) => s.parse::<u32>().ok().filter(|n| *n < u32::MAX && n.to_string() == *s).map_or((1, 0), |n| (0, n)),
+            _ => (1, 0),
+        };
+        let mut all = self.entries_list();
+        if all.is_sorted_by_key(place) {
+            return self.clone();
+        }
+        all.sort_by_cached_key(place);
+        let m = Self::new();
+        for (k, v) in all {
+            m.set(k, v);
+        }
+        m
+    }
     pub fn entries_list(&self) -> Vec<(K, V)> {
         let inner = self.0.borrow();
         let mut out = Vec::with_capacity(inner.live);
@@ -686,13 +703,23 @@ impl<V: recur_native::Json + Clone> recur_native::Json for JsMap<Str, V> {
             m.set(k, v);
             Ok(true)
         })?;
-        Ok(m)
+        Ok(m.as_record())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_record_lists_whole_numbers_first() {
+        let m = JsMap::new();
+        for k in ["z", "4294967295", "4294967294", "01", "-1", "10", "+3", "0", "9"] {
+            m.set(Str::from(k), 1.0);
+        }
+        let keys = |m: &JsMap<Str, f64>| m.keys_list().iter().map(|k| k.to_string()).collect::<Vec<_>>().join("|");
+        assert_eq!(keys(&m), "z|4294967295|4294967294|01|-1|10|+3|0|9");
+        assert_eq!(keys(&m.as_record()), "0|9|10|4294967294|z|4294967295|01|-1|+3");
+    }
     #[test]
     fn a_walk_over_a_set_goes_on_while_it_shrinks() {
         let s = JsSet::from_list(&(0..100).map(|n| n as f64).collect::<Vec<_>>());

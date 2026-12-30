@@ -251,7 +251,7 @@ impl Raw {
                 for (k, v) in entries {
                     m.set(V::Str(k.into()), v.value());
                 }
-                V::Map(m)
+                V::Map(m.as_record())
             }
         }
     }

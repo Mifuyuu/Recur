@@ -1146,6 +1146,7 @@ pub fn method(name: &str) -> Option<One> {
         "to_list" => |v| match v { V::Set(s) => Ok(V::List(s.to_list())), v => wrong("a set", &v) },
         "keys_list" => |v| match v { V::Map(m) => Ok(V::List(m.keys_list())), v => wrong("a map", &v) },
         "values_list" => |v| match v { V::Map(m) => Ok(V::List(m.values_list())), v => wrong("a map", &v) },
+        "as_record" => |v| match v { V::Map(m) => Ok(V::Map(m.as_record())), v => wrong("a map", &v) },
         "to_uppercase" => |v| Ok(V::Str(text(v)?.to_uppercase().into())),
         "to_lowercase" => |v| Ok(V::Str(text(v)?.to_lowercase().into())),
         "trim" => |v| Ok(V::Str(text(v)?.trim().to_string().into())),
