@@ -54,19 +54,21 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
 ## Code in buttons and functions
 
-- Types: `number`, `string`, `boolean`, `T[]`, `{ ... }`, functions, `"a" | "b"`, and `type` / `interface`
+- Types: `number`, `string`, `boolean`, `T[]`, `{ ... }`, functions, `"a" | "b"`, `enum`, and `type` / `interface`
 - `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, arithmetic, comparing with `===`
+- Destructuring: `{ a, b } = obj` and `[a, b, ...rest] = xs` (including holes and default values)
 - Loops: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - Changing variables declared with `let`: `=`, `+=`, `++` and the like
 - Text such as `` `Hello ${name}` ``, and joining with `+`
 - `[...items, x]` and `{ ...item, done: true }`
 - Lists: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- Objects: `Object.keys`, `Object.values`. They go by the order of the fields in the type, and `recur check` reports an object that is written in another order. Data from files and the internet, and `props`, are listed in the order of the type too. A field that holds `undefined` is left out.
 - Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
 - Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` and `console.log`
 
-Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `enum`, `for...in`, taking lists apart with `const [a, b] = xs`, mixed types such as `number | string`, and npm packages
+Not available yet: dates with `new Date()`, `JSON`, `Map`, `Set`, regular expressions, `class`, `for...in`, mixed types such as `number | string`, and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 

@@ -344,7 +344,7 @@ impl<'a> Compiler<'a> {
         }
     }
     /// Something out of a list that may not have it.
-    fn maybe_item(&self, code: String, item: &Ty) -> (String, Ty) {
+    pub(crate) fn maybe_item(&self, code: String, item: &Ty) -> (String, Ty) {
         let t = item.clone().opt(Nil::Undefined);
         (if matches!(item, Ty::Opt(..)) { format!("{code}.flatten()") } else { code }, t)
     }
@@ -386,6 +386,10 @@ impl<'a> Compiler<'a> {
                 }
                 Sig::Component { .. } => self.fail_hint(span, format!("{name} is a component"), format!("Write it as <{name} />")),
                 Sig::Command(_) => self.fail_hint(span, format!("{name} is a native command and cannot be used as a value"), format!("Start it with startTask({name}, {{ ... }}, {{ onDone, onError }})")),
+                Sig::Enum(info) => {
+                    let first = info.members.first().map(|m| m.0.as_str()).unwrap_or("Member");
+                    self.fail_hint(span, format!("{name} is an enum and cannot be used as a value on its own"), format!("Use one of its members, such as {name}.{first}"))
+                }
             };
         }
         if self.is_hook(name, "noFile") {
@@ -520,6 +524,21 @@ impl<'a> Compiler<'a> {
                     "E" => Ok(("std::f64::consts::E".into(), Ty::Num)),
                     _ => self.fail(m.span, format!("There is no Math.{name} yet")),
                 };
+            }
+            if self.local(&i.name).is_none() {
+                if let Some(g) = self.global(&i.name) {
+                    if let Some(info) = self.enum_sig(g)? {
+                        if let Some((_, val)) = info.members.iter().find(|(k, _)| k == name) {
+                            return Ok(match val {
+                                crate::ui::EnumVal::Num(n) => (number(*n), Ty::Num),
+                                crate::ui::EnumVal::Str(s) => (literal(s), Ty::Str),
+                            });
+                        }
+                        let near = closest(name, info.members.iter().map(|m| m.0.as_str())).map(|k| format!("Did you mean {k}?"));
+                        self.report(m.property.span, format!("{} has no {name}", i.name), near);
+                        return Err(());
+                    }
+                }
             }
         }
         let (o, t) = self.expr(&m.object, None)?;
@@ -779,6 +798,7 @@ impl<'a> Compiler<'a> {
                 "Date" if free && name == "now" && args.is_empty() => return Ok(("date_now()".into(), Ty::Num)),
                 "Promise" if free => return self.promise_static(name, args, span),
                 "Array" if free && name == "from" => return self.array_from(span, args),
+                "Object" if free => return self.object_static(span, name, args),
                 "console" if free && matches!(name, "log" | "warn" | "error") => {
                     let mut parts = String::new();
                     for (i, a) in args.iter().enumerate() {
@@ -1050,6 +1070,70 @@ impl<'a> Compiler<'a> {
         Ok((format!("{{ let n = array_len({n}); let mut f = {f}; let mut out: Vec<{rr}> = Vec::with_capacity(n); for i in 0..n {{ out.push(f({st}, f64::NAN, i as f64)); }} Rc::new(out) }}"), Ty::array(r)))
     }
 
+    /// `Object.keys(o)` and `Object.values(o)`.
+    fn object_static(&mut self, span: Span, name: &str, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
+        match name {
+            "keys" => {
+                let [arg] = args else { return self.fail(span, format!("Object.keys expects 1 value, but got {}", args.len())) };
+                let (o, t) = self.expr(arg, None)?;
+                let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.keys expects an object, but got {}", self.show(&t))) };
+                self.listed.push(id);
+                let fields = Self::listed_order(self.objects[id].fields.iter().map(|f| f.0.clone()));
+                let optional = self.objects[id].optional.clone();
+                let mut body = format!("let o = {o}; let mut out: Vec<Str> = Vec::with_capacity({}); ", fields.len());
+                for f in &fields {
+                    let lit = literal(f);
+                    if optional.contains(f) {
+                        body += &format!("if o.f_{}.is_some() {{ out.push({lit}); }} ", ident(f));
+                    } else {
+                        body += &format!("out.push({lit}); ");
+                    }
+                }
+                Ok((format!("{{ {body}Rc::new(out) }}"), Ty::array(Ty::Str)))
+            }
+            "values" => {
+                let [arg] = args else { return self.fail(span, format!("Object.values expects 1 value, but got {}", args.len())) };
+                let (o, t) = self.expr(arg, None)?;
+                let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.values expects an object, but got {}", self.show(&t))) };
+                self.listed.push(id);
+                let all = self.objects[id].fields.clone();
+                let fields: Vec<(String, Ty)> = Self::listed_order(all.iter().map(|f| f.0.clone())).iter().filter_map(|n| all.iter().find(|f| f.0 == *n).cloned()).collect();
+                let optional = self.objects[id].optional.clone();
+                if fields.is_empty() {
+                    return self.fail(arg.span(), "Object.values needs an object with at least one field");
+                }
+                let mut elem = fields[0].1.clone();
+                for (_, ft) in &fields[1..] {
+                    let merged = match (&elem, ft) {
+                        (a, b) if a == b => Some(a.clone()),
+                        (Ty::Opt(a, na), Ty::Opt(b, nb)) if a == b => Some(Ty::Opt(a.clone(), na.and(*nb))),
+                        (Ty::Opt(a, na), b) if **a == *b => Some(Ty::Opt(a.clone(), *na)),
+                        (a, Ty::Opt(b, nb)) if *a == **b => Some(Ty::Opt(b.clone(), *nb)),
+                        _ => None,
+                    };
+                    let Some(m) = merged else {
+                        return self.fail_hint(arg.span(), "Object.values needs all fields of the object to have the same type", "Lists in Recur can only hold one type of value");
+                    };
+                    elem = m;
+                }
+                let re = self.rust(&elem);
+                let mut body = format!("let o = {o}; let mut out: Vec<{re}> = Vec::with_capacity({}); ", fields.len());
+                for (f, ft) in &fields {
+                    let read = format!("o.f_{}.clone()", ident(f));
+                    if optional.contains(f) {
+                        body += &format!("match {read} {{ Some(v) => {{ out.push(Some(v)); }}, None => {{}} }} ");
+                    } else {
+                        let v = self.coerce(read, ft, &elem, arg.span())?;
+                        body += &format!("out.push({v}); ");
+                    }
+                }
+                Ok((format!("{{ {body}Rc::new(out) }}"), Ty::array(elem)))
+            }
+            "assign" => self.fail_hint(span, "Object.assign is not supported", "Use { ...a, ...b } instead"),
+            _ => self.fail_hint(span, format!("There is no Object.{name} yet"), "Available: Object.keys and Object.values"),
+        }
+    }
+
     // ---- functions as values ----
 
     /// A function used right here (`map`, `filter`): a plain Rust closure, no allocation.
@@ -1222,11 +1306,16 @@ impl<'a> Compiler<'a> {
             }
         }
         if let Some((b, i)) = base {
+            // An optional field may not have been there before, and then it goes to the end.
+            let last = |n: &String| self.objects[i].optional.contains(n) && fields.iter().any(|f| f.0 == *n);
+            let order: Vec<String> = self.objects[i].fields.iter().map(|f| f.0.clone()).filter(|n| !last(n)).chain(fields.iter().map(|f| f.0.clone()).filter(last)).collect();
+            self.note_order(i, order.into_iter(), o.span);
             let sets: String = fields.iter().map(|(n, c, ..)| format!("let v = {c}; o.f_{} = v; ", ident(n))).collect();
             return Ok((format!("{{ let mut o = {b}; {sets}o }}"), Ty::Object(i)));
         }
         let t = match want {
             Some(i) => {
+                self.note_order(i, fields.iter().map(|f| f.0.clone()), o.span);
                 let ours = self.objects[i].name.as_deref() == Some("CommandError");
                 if ours && !fields.iter().any(|f| f.0 == "status") {
                     fields.push(("status".into(), "0f64".into(), Ty::Num, o.span));
@@ -1242,7 +1331,13 @@ impl<'a> Compiler<'a> {
                 }
                 Ty::Object(i)
             }
-            None => self.object_type(None, fields.iter().map(|f| (f.0.clone(), f.2.clone())).collect(), Vec::new()),
+            None => {
+                let t = self.object_type(None, fields.iter().map(|f| (f.0.clone(), f.2.clone())).collect(), Vec::new());
+                if let Ty::Object(i) = t {
+                    self.note_order(i, fields.iter().map(|f| f.0.clone()), o.span);
+                }
+                t
+            }
         };
         let list: Vec<String> = fields.iter().map(|(n, c, ..)| format!("f_{}: {c}", ident(n))).collect();
         let Ty::Object(i) = t else { unreachable!() };

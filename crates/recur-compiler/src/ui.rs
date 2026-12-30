@@ -28,6 +28,18 @@ pub enum Body<'a> {
     Expr(&'a Expression<'a>),
 }
 
+#[derive(Clone, Debug)]
+pub enum EnumVal {
+    Num(f64),
+    Str(String),
+}
+
+#[derive(Clone)]
+pub struct EnumInfo {
+    pub ty: Ty,
+    pub members: Vec<(String, EnumVal)>,
+}
+
 #[derive(Clone, Copy)]
 enum Item<'a> {
     Func(FnLike<'a>),
@@ -38,6 +50,7 @@ enum Item<'a> {
     Drawn(usize),
     /// `command<In, Out, Event>("name")`
     Command(&'a CallExpression<'a>),
+    Enum(&'a TSEnumDeclaration<'a>),
 }
 
 /// A picture file that goes into the app.
@@ -75,6 +88,7 @@ pub enum Sig {
     Const { rust: String, ty: Ty },
     /// A native command, by its number.
     Command(usize),
+    Enum(EnumInfo),
 }
 
 struct Global<'a> {
@@ -89,6 +103,7 @@ struct Global<'a> {
 enum TypeItem<'a> {
     Alias(&'a TSType<'a>),
     Interface(&'a TSInterfaceDeclaration<'a>),
+    Enum(&'a TSEnumDeclaration<'a>),
 }
 struct NamedType<'a> {
     module: usize,
@@ -169,6 +184,10 @@ pub struct Compiler<'a> {
     globals: Vec<Global<'a>>,
     types: Vec<NamedType<'a>>,
     pub(crate) objects: Vec<ObjTy>,
+    /// Objects whose fields JavaScript would list in another order than their type: the type, the file and the place.
+    pub(crate) reordered: Vec<(usize, usize, Span)>,
+    /// The types that `Object.keys` or `Object.values` is used on.
+    pub(crate) listed: Vec<usize>,
     pub(crate) frame: Frame,
     out: String,
     pub(crate) counter: u32,
@@ -203,7 +222,7 @@ impl Frame {
 impl<'a> Compiler<'a> {
     pub fn new(arena: &'a Allocator) -> Self {
         Compiler {
-            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), frame: Frame::new(Ret::Infer(None)),
+            arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
             css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
@@ -270,6 +289,7 @@ impl<'a> Compiler<'a> {
             self.module = self.types[t].module;
             let _ = self.named_type(t, Span::new(0, 0));
         }
+        self.check_order();
         self.module = m;
         let span = self.globals[root].span;
         match root_sig? {
@@ -629,6 +649,16 @@ impl<'a> Compiler<'a> {
                 self.add_type(me, &t.id, TypeItem::Interface(t));
                 names.push(t.id.name.to_string());
             }
+            Declaration::TSEnumDeclaration(e) => {
+                if e.declare {
+                    self.report(e.span, "declare enum is not supported yet", None);
+                    return names;
+                }
+                let name = e.id.name.to_string();
+                self.add(me, &name, Item::Enum(e), e.id.span);
+                self.add_type(me, &e.id, TypeItem::Enum(e));
+                names.push(name);
+            }
             Declaration::ClassDeclaration(c) => self.report(Span::new(c.span.start, c.span.start + 5), "class is not supported", Some("Write it as a function component".into())),
             _ => self.report(d.span(), "This kind of declaration is not supported yet", None),
         }
@@ -671,7 +701,7 @@ impl<'a> Compiler<'a> {
         let members = match self.types[i].item {
             TypeItem::Interface(t) => Some(&t.body.body[..]),
             TypeItem::Alias(TSType::TSTypeLiteral(l)) => Some(&l.members[..]),
-            TypeItem::Alias(_) => None,
+            TypeItem::Alias(_) | TypeItem::Enum(_) => None,
         };
         let r = match (members, &self.types[i].item) {
             (Some(m), _) => self.members(name, None, m).map(|t| match self.types[i].slot {
@@ -690,11 +720,84 @@ impl<'a> Compiler<'a> {
                 let t: &'a TSType<'a> = t;
                 self.ty(t)
             }
+            (None, TypeItem::Enum(e)) => {
+                let e: &'a TSEnumDeclaration<'a> = e;
+                self.enum_info(e).map(|info| info.ty)
+            }
             _ => unreachable!(),
         };
         self.module = back;
         self.types[i].done = Some(r.clone());
         r
+    }
+
+    fn enum_info(&mut self, e: &'a TSEnumDeclaration<'a>) -> R<EnumInfo> {
+        if e.body.members.is_empty() {
+            return self.fail(e.span, "An enum must have at least one member");
+        }
+        let mut members: Vec<(String, EnumVal)> = Vec::new();
+        let mut next_num: Option<f64> = Some(0.0);
+        let mut kind: Option<Ty> = None;
+        for m in &e.body.members {
+            let name = match &m.id {
+                TSEnumMemberName::Identifier(i) => i.name.to_string(),
+                TSEnumMemberName::String(s) => s.value.as_str().unwrap_or("").to_string(),
+                _ => return self.fail(m.span, "Enum member name must be a plain word or string"),
+            };
+            if members.iter().any(|x| x.0 == name) {
+                return self.fail(m.span, format!("Enum member {name} is declared twice"));
+            }
+            let val = match &m.initializer {
+                None => match next_num {
+                    Some(n) => {
+                        next_num = Some(n + 1.0);
+                        EnumVal::Num(n)
+                    }
+                    None => return self.fail_hint(m.span, format!("Enum member {name} needs a value after a string member"), format!("Write {name} = \"...\"")),
+                },
+                Some(init) => match init.without_parentheses() {
+                    Expression::NumericLiteral(n) => {
+                        next_num = Some(n.value + 1.0);
+                        EnumVal::Num(n.value)
+                    }
+                    Expression::UnaryExpression(u) if matches!(u.operator, UnaryOperator::UnaryNegation | UnaryOperator::UnaryPlus) => match u.argument.without_parentheses() {
+                        Expression::NumericLiteral(n) => {
+                            let v = if u.operator == UnaryOperator::UnaryNegation { -n.value } else { n.value };
+                            next_num = Some(v + 1.0);
+                            EnumVal::Num(v)
+                        }
+                        _ => return self.fail(init.span(), "Enum values must be plain string or number literals"),
+                    },
+                    Expression::StringLiteral(s) => {
+                        next_num = None;
+                        EnumVal::Str(s.value.as_str().unwrap_or("").to_string())
+                    }
+                    Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
+                        next_num = None;
+                        let text = t.quasis.first().and_then(|q| q.value.cooked.as_ref().and_then(|c| c.as_str())).unwrap_or("");
+                        EnumVal::Str(text.to_string())
+                    }
+                    _ => return self.fail(init.span(), "Enum values must be plain string or number literals"),
+                },
+            };
+            let this = match val { EnumVal::Num(_) => Ty::Num, EnumVal::Str(_) => Ty::Str };
+            if kind.as_ref().is_some_and(|k| *k != this) {
+                return self.fail_hint(m.span, "An enum cannot mix strings and numbers", "Make every member either a string or a number");
+            }
+            kind = Some(this);
+            members.push((name, val));
+        }
+        Ok(EnumInfo { ty: kind.unwrap_or(Ty::Num), members })
+    }
+
+    pub fn enum_sig(&mut self, g: usize) -> R<Option<EnumInfo>> {
+        if !matches!(self.globals[g].item, Item::Enum(_)) {
+            return Ok(None);
+        }
+        match self.signature(g)? {
+            Sig::Enum(info) => Ok(Some(info)),
+            _ => Ok(None),
+        }
     }
 
     // ---- top-level items ----
@@ -744,6 +847,7 @@ impl<'a> Compiler<'a> {
                 Ok(Sig::Const { rust, ty: Ty::Str })
             }
             Item::Command(c) => self.command(&name, c),
+            Item::Enum(e) => self.enum_info(e).map(Sig::Enum),
             Item::Func(f) if name.starts_with(|c: char| c.is_uppercase()) => self.component(g, &name, f),
             Item::Func(f) => self.plain_function(g, &name, f),
         };
@@ -1031,9 +1135,23 @@ impl<'a> Compiler<'a> {
         r
     }
 
-    /// `let` lines for a name or a `{ a, b }` pattern.
+    /// `let` lines for a name, `{ a, b }`, or `[a, b]` pattern.
     pub fn pattern(&mut self, p: &'a BindingPattern<'a>, value: String, ty: &Ty) -> R<String> {
+        self.pattern_with(p, value, ty, false)
+    }
+
+    /// The same, for names that may be made to change.
+    pub fn declared(&mut self, p: &'a BindingPattern<'a>, kind: VariableDeclarationKind, value: String, ty: &Ty) -> R<String> {
+        self.pattern_with(p, value, ty, kind == VariableDeclarationKind::Let)
+    }
+
+    fn pattern_with(&mut self, p: &'a BindingPattern<'a>, value: String, ty: &Ty, mutable: bool) -> R<String> {
         match p {
+            BindingPattern::BindingIdentifier(i) if mutable && !ty.is_event() => {
+                let l = self.bind(&i.name, ty.clone());
+                self.frame.scopes.last_mut().unwrap().get_mut(i.name.as_str()).unwrap().cell = true;
+                Ok(format!("    let mut {l} = Ref::new({value});\n"))
+            }
             BindingPattern::BindingIdentifier(i) => {
                 let l = self.bind(&i.name, ty.clone());
                 Ok(format!("    let {l} = {value};\n"))
@@ -1043,17 +1161,16 @@ impl<'a> Compiler<'a> {
                 let mut out = format!("    let {tmp} = {value};\n");
                 for x in &o.properties {
                     let key = key_name(&x.key).unwrap_or_default();
-                    let BindingPattern::BindingIdentifier(i) = &x.value else { return self.fail(x.span, "Taking values apart like this is not supported yet") };
+                    let BindingPattern::BindingIdentifier(_) = &x.value else { return self.fail(x.span, "Taking values apart like this is not supported yet") };
                     let (code, t) = self.event_field(&tmp, ty, &key, x.span)?;
-                    let l = self.bind(&i.name, t);
-                    out += &format!("    let {l} = {code};\n");
+                    out += &self.pattern_with(&x.value, code, &t, mutable)?;
                 }
                 Ok(out)
             }
             BindingPattern::ObjectPattern(o) => {
                 let Ty::Object(id) = ty else { return self.fail(o.span, format!("{{ }} cannot take {} apart", self.show(ty))) };
                 if let Some(r) = &o.rest {
-                    return self.fail(r.span, "...rest is not supported yet");
+                    return self.fail(r.span, "...rest in object destructuring is not supported yet");
                 }
                 let tmp = format!("o{}", self.next());
                 let mut out = format!("    let {tmp} = {value};\n");
@@ -1062,37 +1179,47 @@ impl<'a> Compiler<'a> {
                     let Some(t) = self.objects[*id].fields.iter().find(|f| f.0 == key).map(|f| f.1.clone()) else {
                         return self.fail(x.span, format!("{} has no {key}", self.show(ty)));
                     };
-                    let mut code = format!("{tmp}.f_{}.clone()", ident(&key));
-                    let (i, t) = match &x.value {
-                        BindingPattern::BindingIdentifier(i) => (i, t),
-                        BindingPattern::AssignmentPattern(a) => match &a.left {
-                            BindingPattern::BindingIdentifier(i) if matches!(t, Ty::Opt(..)) => {
-                                let (c, t) = self.or_default(code, &t, &a.right)?;
-                                code = c;
-                                (i, t)
+                    let code = format!("{tmp}.f_{}.clone()", ident(&key));
+                    match &x.value {
+                        BindingPattern::AssignmentPattern(a) => {
+                            if !matches!(t, Ty::Opt(..)) {
+                                return self.fail(x.span, "A default value only works on an optional field (?)");
                             }
-                            _ => return self.fail(x.span, "A default value only works on an optional field (?)"),
-                        },
-                        _ => return self.fail(x.span, "Taking values apart like this is not supported yet"),
-                    };
-                    let l = self.bind(&i.name, t);
-                    out += &format!("    let {l} = {code};\n");
+                            let (c, t) = self.or_default(code, &t, &a.right)?;
+                            out += &self.pattern_with(&a.left, c, &t, mutable)?;
+                        }
+                        other => out += &self.pattern_with(other, code, &t, mutable)?,
+                    }
+                }
+                Ok(out)
+            }
+            BindingPattern::ArrayPattern(a) => {
+                let item = match ty {
+                    Ty::Array(item) => (**item).clone(),
+                    Ty::EmptyArray => return self.fail_hint(a.span, "This does not say what the empty list holds", "Name the type too, such as const [a] = [] as string[]"),
+                    _ => return self.fail(a.span, format!("[ ] cannot take {} apart", self.show(ty))),
+                };
+                let tmp = format!("a{}", self.next());
+                let mut out = format!("    let {tmp} = {value};\n");
+                for (idx, el) in a.elements.iter().enumerate() {
+                    let Some(el) = el else { continue };
+                    let (raw, raw_ty) = self.maybe_item(format!("item_from(&{tmp}, {idx}f64)"), &item);
+                    match el {
+                        BindingPattern::AssignmentPattern(ap) => {
+                            let (c, t) = self.or_default(raw, &raw_ty, &ap.right)?;
+                            out += &self.pattern_with(&ap.left, c, &t, mutable)?;
+                        }
+                        other => out += &self.pattern_with(other, raw, &raw_ty, mutable)?,
+                    }
+                }
+                if let Some(rest) = &a.rest {
+                    let n = a.elements.len();
+                    let code = format!("{{ let r = slice_range({tmp}.len(), Some({n}f64), None); Rc::new({tmp}[r].to_vec()) }}");
+                    out += &self.pattern_with(&rest.argument, code, ty, mutable)?;
                 }
                 Ok(out)
             }
             _ => self.fail(p.span(), "Taking values apart like this is not supported yet"),
-        }
-    }
-
-    /// The same, for names that may be made to change.
-    pub fn declared(&mut self, p: &'a BindingPattern<'a>, kind: VariableDeclarationKind, value: String, ty: &Ty) -> R<String> {
-        match p {
-            BindingPattern::BindingIdentifier(i) if kind == VariableDeclarationKind::Let && !ty.is_event() => {
-                let l = self.bind(&i.name, ty.clone());
-                self.frame.scopes.last_mut().unwrap().get_mut(i.name.as_str()).unwrap().cell = true;
-                Ok(format!("    let mut {l} = Ref::new({value});\n"))
-            }
-            _ => self.pattern(p, value, ty),
         }
     }
 

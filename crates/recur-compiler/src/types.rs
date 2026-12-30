@@ -354,6 +354,36 @@ impl<'a> Compiler<'a> {
         Ok(self.object_type(name, fields, optional))
     }
 
+    /// The names of the fields the way JavaScript lists them: those that look like numbers come first.
+    pub fn listed_order(names: impl Iterator<Item = String>) -> Vec<String> {
+        let mut v: Vec<String> = names.collect();
+        v.sort_by_key(|n| n.parse::<u32>().ok().filter(|i| i.to_string() == *n).map_or((1, 0), |i| (0, i)));
+        v
+    }
+
+    /// Remembers a place that makes an object of type `i` with its fields in another order than the type,
+    /// or with more of them. It is only wrong if something lists them, which `check_order` knows.
+    pub fn note_order(&mut self, i: usize, written: impl Iterator<Item = String>, span: Span) {
+        let written = Self::listed_order(written);
+        let ours = Self::listed_order(self.objects[i].fields.iter().map(|f| f.0.clone()).filter(|n| written.contains(n)));
+        if written != ours {
+            self.reordered.push((i, self.module, span));
+        }
+    }
+
+    /// `Object.keys` goes by the type, so every object of that type must be written that way.
+    pub fn check_order(&mut self) {
+        let mut wrong = std::mem::take(&mut self.reordered);
+        wrong.retain(|w| self.listed.contains(&w.0));
+        wrong.dedup();
+        for (i, module, span) in wrong {
+            self.module = module;
+            let order = Self::listed_order(self.objects[i].fields.iter().map(|f| f.0.clone())).join(", ");
+            let of = self.show(&Ty::Object(i));
+            self.report(span, format!("Object.keys or Object.values is used on {of}, and JavaScript would list the fields of this one differently"), Some(format!("Give it these fields in this order: {order}. In the type, put fields that are added later last")));
+        }
+    }
+
     /// Makes a value of one type usable as another, or reports why it cannot be.
     pub fn coerce(&mut self, code: String, from: &Ty, to: &Ty, span: Span) -> R<String> {
         if from == to {
@@ -392,6 +422,7 @@ impl<'a> Compiler<'a> {
             (Ty::Object(a), Ty::Object(b)) => {
                 let want = self.objects[*b].fields.clone();
                 let have = self.objects[*a].fields.clone();
+                self.note_order(*b, have.iter().map(|f| f.0.clone()), span);
                 let mut out = Vec::new();
                 for (n, t) in &want {
                     let Some((_, h)) = have.iter().find(|h| h.0 == *n) else {

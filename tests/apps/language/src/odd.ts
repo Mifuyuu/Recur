@@ -141,6 +141,23 @@ function truths(s: string, n: number, t: string | null, m: number | undefined): 
 const LIMITS: { low: number | null; high?: number } = { low: null };
 const ORDER: { b: string; a: number } = { a: 1, b: "two" };
 
+function destructuring(): string {
+  const [first, , third = 99, ...rest] = [10, 20, 30, 40, 50];
+  const [a = "fallback", b = "none"] = ["only"];
+  let [x = 1, y = 2] = [7];
+  x += y;
+  const pairs = [[1, 2], [3, 4]];
+  let pairSum = 0;
+  for (const [p = 0, q = 0] of pairs) pairSum += p * 10 + q;
+  const scores = { math: 9, art: 7, sci: 8 };
+  const keys = Object.keys(scores).join(",");
+  const vals = Object.values(scores).reduce((s, n) => s + n, 0);
+  const opt: { a: number; b?: number } = { a: 4 };
+  const optKeys = Object.keys(opt).join(",");
+  const numbered = Object.keys({ b: 1, "10": 2, "9": 3, "01": 4 }).join() + Object.values({ z: 1, "3": 2 }).join();
+  return `${numbered}|${first ?? 0}:${third}:${rest.join("-")}|${a}:${b}|${x}|${pairSum}|${keys}=${vals}|${optKeys}`;
+}
+
 export function odd(): string[] {
   const tree = [5, 2, 8, 1, 9, 3].reduce((t: Tree | null, n) => insert(t, n), null);
   let log = "";
@@ -165,5 +182,6 @@ export function odd(): string[] {
     truths("", 0, null, undefined) + " " + truths("a", 0 / 0, "", 0) + " " + truths("a", -1, "bc", 2),
     [ifs(5, "x"), ifs(1, "xx"), ifs(null, "q"), ifs(null, undefined), ifs(2, undefined), ifs(-2, undefined)].join("|"),
     `${LIMITS.low ?? "open"} ${LIMITS.high ?? "open"} ${ORDER.a}${ORDER.b} ${log}`,
+    destructuring(),
   ];
 }

@@ -155,6 +155,16 @@ fn components_and_files() {
     error("let x = 1;\nexport default function App() {\n  return null;\n}", "", 1, "const");
     error("function f(n: number) {\n  return n > 1 ? f(n - 1) : 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "in a circle");
     error("function f(n: number) {\n  if (n > 1) return 1;\n}\nexport default function App() {\n  return null;\n}", "", 1, "on every path");
+    error("enum Empty {}\nexport default function App() {\n  const x: Empty = 0;\n  return <p>{x}</p>;\n}", "", 1, "at least one member");
+    error("enum Mix { A = 1, B = \"two\" }\nexport default function App() {\n  return <p>{Mix.A}</p>;\n}", "", 1, "cannot mix strings and numbers");
+    error("enum Role { Admin = \"a\", User = \"u\" }\nexport default function App() {\n  return <p>{Role.Admn}</p>;\n}", "", 3, "Did you mean Admin");
+    error("enum Role { Admin = \"a\" }\nexport default function App() {\n  const r = Role;\n  return null;\n}", "", 3, "is an enum and cannot be used as a value");
+    // Object.keys goes by the type, so an object that JavaScript would list differently is refused.
+    let keys = |made: &str| format!("type P = {{ a: number; b?: number; c: number }};\ntype Q = {{ b: number; a: number; c: number }};\nfunction names(p: P) {{\n  return Object.keys(p).join();\n}}\nexport default function App() {{\n  const q: Q = {{ b: 1, a: 2, c: 3 }};\n  const p: P = {{ a: 1, c: 3 }};\n  return <p>{{names({made})}}{{q.a}}{{p.a}}</p>;\n}}");
+    for made in ["{ c: 1, a: 2 }", "q", "{ ...p, b: 2 }"] {
+        error(&keys(made), "", 9, "list the fields of this one differently");
+    }
+    error("export default function App() {\n  const xs = Object.values({ a: 1, b: \"x\" });\n  return <p>{xs.length}</p>;\n}", "", 2, "same type");
 }
 
 #[test]

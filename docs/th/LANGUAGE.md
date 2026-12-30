@@ -54,19 +54,21 @@
 
 ## โค้ดในปุ่มและฟังก์ชัน
 
-- ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"` และ `type` / `interface`
+- ชนิด: `number`, `string`, `boolean`, `T[]`, `{ ... }`, ฟังก์ชัน, `"a" | "b"`, `enum` และ `type` / `interface`
 - `const`, `let`, `if` / `else`, `switch`, `return`, `? :`, `&&`, `||`, `??`, `?.`, `!`, คำนวณ, เทียบด้วย `===`
+- แกะค่า: `{ a, b } = obj` และ `[a, b, ...rest] = xs` (รวมถึงการข้ามช่องและค่าเริ่มต้น)
 - วนซ้ำ: `for (const x of xs)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
 - ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
 - `[...items, x]` และ `{ ...item, done: true }`
 - รายการ: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
+- ออบเจกต์: `Object.keys`, `Object.values` เรียงตามลำดับช่องในชนิด ถ้ามีออบเจกต์ที่เขียนไว้คนละลำดับ `recur check` จะแจ้งให้แก้ ส่วนข้อมูลจากไฟล์ อินเทอร์เน็ต และ `props` ก็เรียงตามชนิดเช่นกัน และช่องที่เป็น `undefined` จะไม่ถูกนับ
 - ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
 - ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`
 - `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
 
-ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `enum`, `for...in`, แกะรายการแบบ `const [a, b] = xs`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
+ยังไม่มี: วันที่แบบ `new Date()`, `JSON`, `Map`, `Set`, regular expression, `class`, `for...in`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 
