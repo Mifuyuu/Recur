@@ -270,6 +270,8 @@ struct Program<'a> {
     resources: Option<&'a resource::Resources>,
     /// What went wrong if Cargo says so.
     blame: &'a dyn Fn(&str) -> &'static str,
+    /// Their Rust code may be in folders outside of the app.
+    packages: &'a [recur_compiler::packages::Package],
 }
 
 /// Runs Cargo. Returns the finished file, where Cargo put it.
@@ -303,7 +305,7 @@ fn cargo(o: &Options, p: &Program) -> PathBuf {
     let flags: Vec<String> = folders.into_iter().filter_map(|(from, to)| Some(format!("\"{}\"", short(from?, to).replace('\\', "\\\\").replace('"', "\\\"")))).collect();
     c.arg("--config").arg(format!("target.'cfg(all())'.rustflags = [{}]", flags.join(", ")));
     // Only for the app itself: apps that share a target folder also share the parts made with the flags above.
-    c.arg("--").arg(short(o.dir.clone(), "app"));
+    c.arg("--").arg(short(o.dir.clone(), "app")).args(p.packages.iter().map(|p| short(p.dir.clone(), &p.name)));
     if let Some(r) = p.resources {
         let msvc = o.target.as_ref().map_or(cfg!(target_env = "msvc"), |t| t.contains("msvc"));
         let bytes = if msvc { r.res() } else { r.object() };
@@ -406,6 +408,7 @@ fn program(o: &Options, out: &recur_compiler::Output, name: &str) -> PathBuf {
     cargo(
         o,
         &Program {
+            packages: &out.config.packages,
             from: &work,
             name,
             features: &o.painter,
