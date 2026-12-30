@@ -173,7 +173,7 @@ On Windows, nobody has yet confirmed these by hand: opening and saving text file
 
 **Recur does not protect against these**
 
-- The app's own Rust code in `native/`, which can do anything a normal program can
+- The app's own Rust code in `native/` and the crates it uses, which can do anything a normal program can
 - Other programs running under the same account that change the app's folder at the same moment
 - A leaked private key, or a server that hides a new version (see [docs/UPDATE.md](docs/UPDATE.md))
 - On Windows, a real vulnerability in the image decoder: the separate process could still read files or use the network, but it cannot write to your files
