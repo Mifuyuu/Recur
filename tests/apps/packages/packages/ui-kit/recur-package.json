@@ -1,0 +1,6 @@
+{
+  "name": "ui-kit",
+  "version": "0.1.0",
+  "entry": "src/index.tsx",
+  "css": "src/kit.css"
+}

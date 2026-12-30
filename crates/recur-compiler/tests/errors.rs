@@ -796,6 +796,111 @@ fn clipboard_and_open_url_errors() {
     }
 }
 
+/// An app folder with extra files, written as (path, text).
+fn run_files(json: &str, app: &str, files: &[(&str, &str)]) -> Report {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir: PathBuf = std::env::temp_dir().join(format!("recur-pkg-errors-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("recur.json"), json).unwrap();
+    std::fs::write(dir.join("src/App.tsx"), app).unwrap();
+    for (p, t) in files {
+        let f = dir.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, t).unwrap();
+    }
+    let diags = match compile(&dir) {
+        Ok(o) => o.warnings,
+        Err(f) => f.diags,
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    let (errors, warnings): (Vec<_>, Vec<_>) = diags.into_iter().partition(|d| d.level == Level::Error);
+    let [errors, warnings] = [errors, warnings].map(|l| l.into_iter().map(|d| (0, format!("{} {}", d.message, d.hint.unwrap_or_default()))).collect());
+    Report { errors, warnings }
+}
+
+#[test]
+fn package_errors() {
+    let app = "import { A } from \"kit\";\nexport default function App() {\n  return <A />;\n}\n";
+    let ok_index = ("pk/kit/src/index.tsx", "export function A() { return <p>a</p>; }\n");
+    let cases: Vec<(&str, Vec<(&str, &str)>, &str)> = vec![
+        (r#"{"packages":{"Bad Name":"./pk/kit"}}"#, vec![ok_index], "cannot be used"),
+        (r#"{"packages":{"kit":"./pk/nowhere"}}"#, vec![ok_index], "Cannot find the folder"),
+        (r#"{"packages":{"kit":{"path":"./pk/kit","version":"2.0.0"}}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"version":"1.0.0"}"#)], "requires"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"permissions":["clipboard:read"]}"#)], "needs the permission"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"bogus":1}"#)], "bogus"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/recur-package.json", r#"{"entry":"../x.tsx"}"#)], "Cannot find the entry"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/readme.txt", "x")], "no entry file"),
+        (r#"{"packages":{"kit":{"version":"1.0.0"}}}"#, vec![ok_index], "needs a path"),
+        (r#"{}"#, vec![], "packages"),
+        (r#"{"packages":{"kit":"."}}"#, vec![], "has the app itself in it"),
+        (r#"{"packages":{"kit":"./pk/kit","two":"./pk/../pk/kit"}}"#, vec![ok_index], "are the same folder"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/index.tsx", "export { A } from \"./a\";\n"), ("pk/kit/a.tsx", ok_index.1)], "export ... from is not supported yet"),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![ok_index, ("pk/kit/native/Cargo.toml", "")], "cannot bring Rust crates yet"),
+        // A package has no way out of its folder.
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/index.tsx", "import { s } from \"../../src/s\";\nexport function A() { return <p>{s}</p>; }\n"), ("src/s.ts", "export const s = \"s\";\n")], "../../src/s is outside of the package \"kit\""),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/index.tsx", "import \"../../src/s.css\";\nexport function A() { return <p>a</p>; }\n"), ("src/s.css", "")], "../../src/s.css is outside of the package \"kit\""),
+        (r#"{"packages":{"kit":"./pk/kit"}}"#, vec![("pk/kit/index.tsx", "import s from \"../s.svg\";\nexport function A() { return <img src={s} />; }\n"), ("pk/s.svg", "<svg/>")], "../s.svg is outside of the package \"kit\""),
+    ];
+    for (json, files, words) in cases {
+        let r = run_files(json, app, &files);
+        assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json} wanted {words:?}, got {:#?}", r.errors);
+    }
+    let r = run_files(r#"{"packages":{"kit":"./pk/kit"}}"#, "import { A } from \"kit/a\";\nimport d from \"kit/d.json\";\nexport default function App() { return null; }\n", &[ok_index, ("pk/kit/d.json", "{}")]);
+    assert!(r.errors[0].1.contains("Cannot find the file kit/a") && r.errors[1].1.contains("This kind of file cannot be imported yet"), "{:#?}", r.errors);
+}
+
+#[test]
+fn a_package_can_do_only_what_it_lists() {
+    let button = |call: &str| format!("import {{ readClipboard, fetchText, openUrl, readText, useState }} from \"recur\";\nexport function A() {{\n  const [u] = useState(\"https://b.com/x\");\n  return <button onClick={{() => {call}}}>a</button>;\n}}\n");
+    let ends = "{ onDone: () => {}, onError: () => {} }";
+    let command = "import { command } from \"recur\";\nexport const c = command<{ n: number }, { n: number }>(\"a.b\");\nexport function A() { return null; }\n".to_string();
+    let image = "import { useState } from \"recur\";\nexport function A() { const [u] = useState(\"\"); return <img src={u} />; }\n".to_string();
+    // The app may do all of this, the package none of it until it says so.
+    let json = r#"{"id":"my-app","permissions":["clipboard:read","files:read","command:a.b","open:https://b.com","network:https://b.com"],"packages":{"kit":"./pk/kit"}}"#;
+    for (code, needs) in [
+        (button(&format!("readClipboard({ends})")), &["clipboard:read"][..]),
+        (button(&format!("readText(\"x.txt\", {ends})")), &["files:read"]),
+        (button(&format!("fetchText(\"https://b.com/x\", {ends})")), &["network:https://b.com"]),
+        // Nobody can tell which address this will be.
+        (button(&format!("fetchText(u, {ends})")), &["network:https://b.com"]),
+        (button(&format!("openUrl(u, {ends})")), &["open:https://b.com"]),
+        (image, &["files:read", "network:https://b.com"]),
+        (command, &["command:a.b"]),
+    ] {
+        // However the app gets to the file, it is a part of the package.
+        for from in ["kit", "../pk/kit/index"] {
+            let app = format!("import {{ A }} from \"{from}\";\nexport default function App() {{ return <A />; }}\n");
+            let native = ("pk/kit/native/mod.rs", "pub fn a_b(");
+            let r = run_files(json, &app, &[("pk/kit/index.tsx", &code), native]);
+            assert_eq!(r.errors.len(), needs.len(), "{code}: {:#?}", r.errors);
+            for (e, p) in r.errors.iter().zip(needs) {
+                assert!(e.1.contains(&format!("needs the permission {p}, but the package \"kit\" does not list it")), "{code}: {e:?}");
+            }
+            let list = format!("{{\"permissions\":{needs:?}}}");
+            let r = run_files(json, &app, &[("pk/kit/index.tsx", &code), native, ("pk/kit/recur-package.json", &list)]);
+            assert!(r.errors.is_empty(), "{code}: {:#?}", r.errors);
+        }
+    }
+    // What the app hands over is still code of the app.
+    let app = "import { A } from \"kit\";\nimport { useState } from \"recur\";\nexport default function App() {\n  const [u] = useState(\"\");\n  return <A><img src={u} /></A>;\n}\n";
+    let r = run_files(json, app, &[("pk/kit/index.tsx", "import { type ReactNode } from \"recur\";\nexport function A({ children }: { children: ReactNode }) { return <div>{children}</div>; }\n")]);
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+    // Taking it out of recur.json alone would only bring the next error.
+    let r = run_files(r#"{"permissions":["clipboard:read"],"packages":{"kit":"./pk/kit"}}"#, "export default function App() { return null; }\n", &[("pk/kit/index.tsx", ""), ("pk/kit/recur-package.json", r#"{"permissions":["clipboard:read"]}"#)]);
+    assert!(r.errors.is_empty() && r.warnings[0].1.contains("The package \"kit\" lists it"), "{:?}", r.warnings);
+}
+
+#[test]
+fn two_commands_cannot_have_one_name() {
+    let code = "import { command } from \"recur\";\nexport const c = command<{ n: number }, { n: number }>(\"a.b\");\n";
+    let list = r#"{"permissions":["command:a.b"]}"#;
+    let app = "import { c } from \"kit\";\nimport { c as d } from \"two\";\nexport default function App() { return null; }\n";
+    let r = run_files(r#"{"permissions":["command:a.b"],"packages":{"kit":"./kit","two":"./two"}}"#, app, &[
+        ("kit/index.ts", code), ("kit/recur-package.json", list), ("kit/native/mod.rs", "pub fn a_b("), ("two/index.ts", code), ("two/recur-package.json", list), ("two/native/mod.rs", "pub fn a_b("),
+    ]);
+    assert!(r.errors.len() == 1 && r.errors[0].1.contains("There is already a command a.b in the package \"kit\""), "{:?}", r.errors);
+}
+
 #[test]
 fn context_and_custom_hooks_errors() {
     let cases = [

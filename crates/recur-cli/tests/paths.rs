@@ -15,6 +15,20 @@ fn programs_do_not_name_the_folders_they_were_made_from() {
     }
     let code = std::fs::read_to_string(app.join("native/mod.rs")).unwrap();
     std::fs::write(app.join("native/mod.rs"), format!("{code}\n#[used]\nstatic HERE: &str = file!();\n")).unwrap();
+    // A package with Rust code and a picture, in a folder of its own.
+    std::fs::create_dir_all(work.join("kit/native")).unwrap();
+    std::fs::write(
+        work.join("kit/index.tsx"),
+        "import { command, startTask } from \"recur\";\nimport mark from \"./mark.svg\";\nconst hello = command<{ n: number }, { n: number }>(\"kit.hello\");\n\
+         export function Kit() { return <button onClick={() => startTask(hello, { n: 1 }, { onError: () => {} })}><img src={mark} alt=\"\" /></button>; }\n",
+    ).unwrap();
+    std::fs::write(work.join("kit/mark.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\" viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8z\"/></svg>").unwrap();
+    std::fs::write(work.join("kit/recur-package.json"), r#"{ "permissions": ["command:kit.hello"] }"#).unwrap();
+    std::fs::write(work.join("kit/native/mod.rs"), "use super::commands::*;\npub fn kit_hello(_: KitHelloInput, _: &Job<KitHelloEvent>) -> Result<KitHelloOutput, Failure> { panic!() }\n").unwrap();
+    let json = std::fs::read_to_string(app.join("recur.json")).unwrap();
+    std::fs::write(app.join("recur.json"), json.replace("\"permissions\": [", "\"packages\": { \"kit\": \"../kit\" }, \"permissions\": [\"command:kit.hello\", ")).unwrap();
+    let code = std::fs::read_to_string(app.join("src/App.tsx")).unwrap();
+    std::fs::write(app.join("src/App.tsx"), format!("import {{ Kit }} from \"kit\";\n{}", code.replace("<Bar ", "<Kit /><Bar "))).unwrap();
     let made = work.join("made");
     // Quick to make, and with less left out than usual.
     let out = Command::new(env!("CARGO_BIN_EXE_recur"))
@@ -38,5 +52,5 @@ fn programs_do_not_name_the_folders_they_were_made_from() {
             }
         }
     }
-    assert!(all[0].contains("app/native/mod.rs"), "the places in the code are still there, by their short names");
+    assert!(all[0].contains("app/native/mod.rs") && all[0].contains("kit/native/mod.rs"), "the places in the code are still there, by their short names");
 }

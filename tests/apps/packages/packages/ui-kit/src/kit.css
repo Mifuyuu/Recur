@@ -1,0 +1,15 @@
+:root {
+  --kit-accent: #ff0000;
+}
+.kit-card {
+  padding: 8px;
+  background-color: var(--kit-accent);
+}
+.kit-badge {
+  color: #111111;
+}
+.ui-badge,
+.turn,
+.mine {
+  color: #111111;
+}

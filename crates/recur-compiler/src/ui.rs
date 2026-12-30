@@ -131,6 +131,8 @@ struct Module<'a> {
     /// Local names for `useState`, `loadData` and everything else that comes from "recur".
     hooks: BTreeMap<String, &'static str>,
     loading: bool,
+    /// Index into `Compiler::packages` if this module belongs to a local package.
+    package: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -205,6 +207,8 @@ pub struct Compiler<'a> {
     pub class_names: Vec<String>,
     pub diags: Vec<Diag>,
     css_files: Vec<PathBuf>,
+    /// CSS of the app itself, until everything is loaded.
+    own_css: Vec<(PathBuf, String)>,
     pub pictures: Vec<PictureFile>,
     /// Shapes of every `<svg>`, as Rust, each once.
     pub drawings: Vec<String>,
@@ -212,6 +216,7 @@ pub struct Compiler<'a> {
     /// Most memory pictures may use, in bytes, and the folder of the app.
     pub image_memory: usize,
     pub root: PathBuf,
+    pub packages: Vec<crate::packages::Package>,
     pub native: crate::native::Native,
     /// Values that `?.` has looked at, by where they are written.
     pub given: Vec<(Span, String)>,
@@ -234,12 +239,16 @@ impl<'a> Compiler<'a> {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), diags: Vec::new(),
-            css_files: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
+            css_files: Vec::new(), own_css: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(),
         }
     }
 
     pub fn files(&self) -> Vec<PathBuf> {
         self.modules.iter().map(|m| m.path.clone()).chain(self.css_files.iter().cloned()).chain(self.css.fonts.iter().map(|f| f.path.clone())).chain(self.pictures.iter().map(|p| p.path.clone())).chain(self.drawn.iter().map(|p| p.path.clone())).filter(|p| p.is_absolute()).collect()
+    }
+
+    pub(crate) fn current_package(&self) -> Option<usize> {
+        self.modules.get(self.module).and_then(|m| m.package)
     }
 
     // ---- messages ----
@@ -279,6 +288,9 @@ impl<'a> Compiler<'a> {
                 return Err(());
             }
         };
+        for (p, text) in std::mem::take(&mut self.own_css) {
+            self.css.add_file(&p, &text);
+        }
         self.css.finish();
         self.class_names = self.css.class_names();
         if self.diags.iter().any(|d| d.level == Level::Error) {
@@ -324,7 +336,8 @@ impl<'a> Compiler<'a> {
 
     fn read(&mut self, path: PathBuf, text: &str) -> usize {
         let source: &'a str = self.arena.alloc_str(text.trim_start_matches('\u{feff}'));
-        self.modules.push(Module { path: path.clone(), source, loading: true, ..Default::default() });
+        let package = crate::packages::owner(&self.packages, &path);
+        self.modules.push(Module { path: path.clone(), source, loading: true, package, ..Default::default() });
         let me = self.modules.len() - 1;
         self.module = me;
         let parsed = Parser::new(self.arena, source, SourceType::tsx()).parse();
@@ -340,6 +353,24 @@ impl<'a> Compiler<'a> {
         }
         self.modules[me].loading = false;
         me
+    }
+
+    /// CSS of packages counts from here on. That of the app waits, so that it comes last and can override the packages.
+    fn style(&mut self, base: &Path, from: &str, span: Span) {
+        let (Some(p), Ok(text)) = (crate::full_path(base), std::fs::read_to_string(base)) else {
+            return self.report(span, format!("Cannot find the file {from}"), None);
+        };
+        if self.css_files.contains(&p) {
+            return;
+        }
+        self.css_files.push(p.clone());
+        let Some(package) = crate::packages::owner(&self.packages, &p) else { return self.own_css.push((p, text)) };
+        let fonts = self.css.fonts.len();
+        self.css.add_file(&p, &text);
+        let dir = &self.packages[package].dir;
+        if self.css.fonts[fonts..].iter().any(|f| !crate::full_path(&f.path).is_some_and(|f| f.starts_with(dir))) {
+            self.report(span, format!("{from} uses a font file outside of the package {:?}", self.packages[package].name), Some("Put a copy of the font into the folder of the package".into()));
+        }
     }
 
     fn top_level(&mut self, me: usize, s: &'a Statement<'a>, path: &Path) {
@@ -374,6 +405,7 @@ impl<'a> Compiler<'a> {
                 }
             }
             Statement::EmptyStatement(_) => {}
+            Statement::ExportFromDeclaration(_) | Statement::ExportAllDeclaration(_) => self.report(s.span(), "export ... from is not supported yet", Some("Write import { Badge } from \"./badge\" and then export { Badge }".into())),
             _ => match s.as_declaration() {
                 Some(d) => {
                     self.declare(me, d);
@@ -454,27 +486,36 @@ impl<'a> Compiler<'a> {
             self.module = me;
             return self.take(me, from, other, specs);
         }
-        if !from.starts_with('.') {
-            let hint = if from == "react" || from.starts_with("react/") { "Change \"react\" to \"recur\"" } else { "Recur does not run JavaScript, so packages from npm cannot be used" };
-            return self.report(i.source.span, format!("{from} cannot be used"), Some(hint.into()));
+        let mut css = None;
+        let base = if from.starts_with('.') {
+            path.parent().unwrap().join(from)
+        } else {
+            match crate::packages::resolve(&self.packages, from) {
+                Some(Ok((file, style))) => {
+                    css = style;
+                    file
+                }
+                Some(Err(hint)) => return self.report(i.source.span, format!("Cannot find the file {from}"), Some(hint)),
+                None => {
+                    let hint = if from == "react" || from.starts_with("react/") { "Change \"react\" to \"recur\"" } else { "Recur does not run JavaScript, so packages from npm cannot be used. For a local Recur package, add it under \"packages\" in recur.json" };
+                    return self.report(i.source.span, format!("{from} cannot be used"), Some(hint.into()));
+                }
+            }
+        };
+        let tries = [base.clone(), PathBuf::from(format!("{}.tsx", base.display())), PathBuf::from(format!("{}.ts", base.display())), base.join("index.tsx")];
+        let file = tries.iter().find(|p| p.is_file());
+        if let (true, Some(p), Some(f)) = (from.starts_with('.'), self.modules[me].package, file.and_then(|f| crate::full_path(f))) {
+            if crate::packages::owner(&self.packages, &f) != Some(p) {
+                return self.report(i.source.span, format!("{from} is outside of the package {:?}", self.packages[p].name), Some("A package can import only its own files this way. Import another package by its name, and let the app hand over anything else in props".into()));
+            }
         }
-        let base = path.parent().unwrap().join(from);
         if from.ends_with(".css") {
             if !specs.is_empty() {
                 return self.report(i.span, "CSS modules are not supported yet", Some(format!("Write just import \"{from}\" and use the name of the class in className")));
             }
-            match (crate::full_path(&base), std::fs::read_to_string(&base)) {
-                (Some(p), Ok(text)) => {
-                    self.css.add_file(&p, &text);
-                    if !self.css_files.contains(&p) {
-                        self.css_files.push(p);
-                    }
-                }
-                _ => self.report(i.source.span, format!("Cannot find the file {from}"), None),
-            }
-            return;
+            return self.style(&base, from, i.source.span);
         }
-        let ending = from.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let ending = base.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         if matches!(ending.as_str(), "png" | "jpg" | "jpeg") {
             return self.picture(me, i, from, &base, specs);
         }
@@ -484,12 +525,14 @@ impl<'a> Compiler<'a> {
         if matches!(ending.as_str(), "gif" | "webp" | "bmp" | "ico" | "avif") {
             return self.report(i.source.span, format!(".{ending} images are not supported yet"), Some("Convert it to .png or .jpg first".into()));
         }
-        let tries = [base.clone(), PathBuf::from(format!("{}.tsx", base.display())), PathBuf::from(format!("{}.ts", base.display())), base.join("index.tsx")];
-        let Some(file) = tries.iter().find(|p| p.is_file()) else {
+        let Some(file) = file else {
             return self.report(i.source.span, format!("Cannot find the file {from}"), None);
         };
         if !matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "ts")) {
             return self.report(i.source.span, format!("This kind of file cannot be imported yet: {from}"), Some("Available: .tsx, .ts, .css, .png, .jpg and .svg".into()));
+        }
+        if let Some(p) = css {
+            self.style(&p, from, i.source.span);
         }
         let Some(other) = self.load(file) else { return self.report(i.source.span, format!("Cannot read the file {from}"), None) };
         self.module = me;
@@ -528,6 +571,14 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// What `src` holds for a picture. This is in the finished program, so it never says where a folder is on this computer.
+    fn picture_name(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.root) {
+            Ok(p) => p.display().to_string().replace('\\', "/"),
+            Err(_) => format!("../{}/{}", self.pictures.len() + self.drawn.len(), path.file_name().unwrap_or_default().to_string_lossy()),
+        }
+    }
+
     /// `import photo from "./photo.jpg"`
     fn picture(&mut self, me: usize, i: &'a ImportDeclaration<'a>, from: &str, base: &Path, specs: &[ImportDeclarationSpecifier<'a>]) {
         let [ImportDeclarationSpecifier::ImportDefaultSpecifier(x)] = specs else {
@@ -551,7 +602,7 @@ impl<'a> Compiler<'a> {
                         Some(format!("Make it smaller, save it as a plain JPEG (not progressive), or set \"imageMemory\": {} in recur.json", mb(p.needs * 2))),
                     );
                 }
-                let name = path.strip_prefix(&self.root).unwrap_or(&path).display().to_string().replace('\\', "/");
+                let name = self.picture_name(&path);
                 self.pictures.push(PictureFile { path, name, width: p.width, height: p.height, turn: p.turn });
                 self.pictures.len() - 1
             }
@@ -583,7 +634,7 @@ impl<'a> Compiler<'a> {
                     self.diags.push(Diag { level: Level::Warning, file: path.clone(), span: (0, 0), message: "This file does not say its width and height, so the size comes from viewBox".into(), hint: Some("Set width or height on the <img> or in CSS to get another size".into()) });
                 }
                 let drawing = self.drawing(done.code);
-                let name = path.strip_prefix(&self.root).unwrap_or(&path).display().to_string().replace('\\', "/");
+                let name = self.picture_name(&path);
                 self.drawn.push(DrawnFile { path, name, drawing });
                 self.drawn.len() - 1
             }
@@ -716,6 +767,13 @@ impl<'a> Compiler<'a> {
         if self.modules[me].types.insert(id.name.to_string(), self.types.len() - 1).is_some() {
             self.report(id.span, format!("The type {} is already declared in this file", id.name), None);
         }
+    }
+
+    /// What a package, or the app, calls a type. Types with the same fields are one, and its name may come from elsewhere.
+    pub fn name_in(&self, package: Option<usize>, object: usize) -> Option<&String> {
+        let known = self.objects[object].name.as_ref();
+        let own = || self.types.iter().filter(|t| self.modules[t.module].package == package && t.done == Some(Ok(Ty::Object(object)))).map(|t| &t.name);
+        own().find(|n| Some(*n) == known).or_else(|| own().next()).or(known)
     }
 
     pub fn type_named(&self, name: &str) -> Option<usize> {
