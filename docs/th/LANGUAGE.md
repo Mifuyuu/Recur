@@ -64,9 +64,9 @@
 - วนซ้ำ: `for (const x of xs)`, `for (const k in obj)`, `for (let i = 0; ...)`, `while`, `do ... while`, `break`, `continue`
 - เปลี่ยนค่าตัวแปรที่ประกาศด้วย `let`: `=`, `+=`, `++` และเพื่อน
 - ข้อความแบบ `` `สวัสดี ${name}` `` และการต่อด้วย `+`
-- `[...items, x]` และ `{ ...item, done: true }`
+- `[...items, x]`, `{ ...item, done: true }` และ `{ ...item, ...changes }`
 - รายการ: `xs[i]`, `map filter reduce some every find findIndex flatMap forEach includes indexOf at concat slice join toSorted toReversed length`
-- ออบเจกต์: `Object.keys`, `Object.values` เรียงตามลำดับช่องในชนิด ถ้ามีออบเจกต์ที่เขียนไว้คนละลำดับ `recur check` จะแจ้งให้แก้ ส่วนข้อมูลจากไฟล์ อินเทอร์เน็ต และ `props` ก็เรียงตามชนิดเช่นกัน และช่องที่เป็น `undefined` จะไม่ถูกนับ
+- ออบเจกต์: `Object.keys`, `Object.values` และ `Object.entries` ใน `for...of` เรียงตามลำดับช่องในชนิด ถ้ามีออบเจกต์ที่เขียนไว้คนละลำดับ `recur check` จะแจ้งให้แก้ ส่วนข้อมูลจากไฟล์ อินเทอร์เน็ต และ `props` ก็เรียงตามชนิดเช่นกัน และช่องที่เป็น `undefined` จะไม่ถูกนับ
 - คอลเลกชัน: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
 - JSON: `JSON.stringify(value)` ซึ่งเขียนช่องตามลำดับในชนิด และ `parseJson<T>(text)` จาก `"recur"` ซึ่งได้ `null` ถ้าข้อความเขียนผิดหรือไม่ตรงกับ `T` ส่วน `JSON.parse` ใช้ไม่ได้ เพราะไม่มีอะไรดักข้อผิดพลาดของมันได้
 - ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
@@ -111,8 +111,36 @@ type Scores = Record<string, number>;
 ```
 
 - รองรับ `Partial<T>`, `Required<T>`, `Readonly<T>`, `Pick<T, K>`, `Omit<T, K>`, `NonNullable<T>`, `Record<K, V>` และ `keyof T`
-- `Record<K, V>` ที่คีย์เป็นค่าคงที่ (หรือ string `enum` / `keyof T`) สร้าง object แบบคงที่และอ่านด้วย `obj[key]` ได้
-- `Record<string, V>` ใช้เป็นพจนานุกรมที่เพิ่มคีย์ตามชื่อได้ด้วย `{ [key]: value }`, `{ ...dict, key: value }`, อ่านด้วย `dict[key]` (ได้ `V | undefined`), `Object.keys`, `Object.values`, `for (const [k, v] of Object.entries(dict))`, `JSON.stringify` และ `parseJson`
+- ต้องใช้กับชนิดที่รู้ช่องครบแล้ว จึงใช้ `Partial<Person>` ข้างในตัว `Person` เองไม่ได้
+
+**`Record` ที่รู้คีย์แล้ว** เช่น `Labels` ข้างบน, string `enum` หรือ `keyof T` คือออบเจกต์ที่มีช่องเท่านั้นพอดี:
+
+- `labels.home` และ `labels["home"]` ได้ข้อความออกมา ถ้าคีย์นั้นไม่มีจะเป็น error
+- `labels[tab]` ที่ใช้ตัวแปร ได้ `string | undefined` เพราะตอนแอปทำงาน `tab` เป็นข้อความอะไรก็ได้ ให้เขียน `labels[tab] ?? "..."` หรือ `labels[tab]!` ถ้าแน่ใจว่ามี ใช้ได้กับทุกออบเจกต์ที่ทุกช่องเป็นชนิดเดียวกัน
+
+**`Record<string, V>`** มีคีย์อะไรก็ได้:
+
+```tsx
+const [scores, setScores] = useState<Scores>({});
+
+setScores({ ...scores, [name]: (scores[name] ?? 0) + 1 });
+for (const [name, score] of Object.entries(scores)) { ... }
+return <ul>{Object.keys(scores).map((name) => <li key={name}>{name}: {scores[name]}</li>)}</ul>;
+```
+
+- `scores[name]` ได้ `number | undefined` ถ้าอยากรู้ว่ามีคีย์นั้นไหม ให้เทียบกับ `undefined`
+- ใช้ `Object.keys`, `Object.values`, `for (const name in scores)`, `JSON.stringify` และ `parseJson` ได้ด้วย ส่วน `Object.entries` ใช้ได้เฉพาะใน `for...of` ทั้งกับออบเจกต์และ Record
+- แก้ในที่เดิมไม่ได้เหมือนรายการ ถ้าจะเอาคีย์ออก ให้สร้างใหม่ที่ไม่มีคีย์นั้น:
+
+```tsx
+const rest = Object.keys(scores)
+  .filter((k) => k !== name)
+  .reduce<Scores>((all, k) => ({ ...all, [k]: scores[k]! }), {});
+```
+
+- คีย์ที่เป็นจำนวนเต็มมาก่อน เรียงจากน้อยไปมาก เหมือน JavaScript: `{ b: 1, "10": 2, "2": 3 }` ได้ลำดับ `2, 10, b` ถ้าลำดับสำคัญ ให้ใช้รายการหรือ `Map`
+
+**เปลี่ยนบางช่อง** ด้วย `{ ...person, ...changes }` ได้เมื่อ `changes` เป็น `Partial<Person>`: เปลี่ยนเฉพาะช่องที่มีอยู่ในนั้น Recur แยกช่องที่ไม่ได้ใส่กับช่องที่เป็น `undefined` ไม่ออก ตัวแปลจึงแจ้งจุดที่เขียน `undefined` ลงในออบเจกต์แบบนี้ และช่องอย่าง `boss?: string | null` ให้เขียนช่องนั้นตรง ๆ แทน: `{ ...person, boss: newBoss }`
 
 ## ปุ่ม Tab และโปรแกรมอ่านหน้าจอ
 
