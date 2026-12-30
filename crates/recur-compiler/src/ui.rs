@@ -427,8 +427,9 @@ impl<'a> Compiler<'a> {
                             let n = crate::native::FUNCTIONS.iter().find(|f| **f == n).unwrap();
                             self.modules[me].hooks.insert(x.local.name.to_string(), n);
                         }
-                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" | "Context" => {}
+                        "Task" | "CommandError" | "FileInfo" | "PickedFile" | "Reply" | "Header" | "PickedImage" | "Update" | "OpenedFile" | "RefObject" | "MutableRefObject" | "Ref" | "Context" => {}
                         "ReactNode" | "ReactElement" | "MouseEvent" | "ChangeEvent" | "KeyboardEvent" | "FocusEvent" | "FormEvent" | "UIEvent" => {}
+                        "forwardRef" => self.report(x.span, "forwardRef is not needed in Recur", Some("Pass ref as a regular prop instead, such as function Input({ ref }: { ref?: Ref<HTMLInputElement> })".into())),
                         n if n.starts_with("use") => self.report(x.span, format!("There is no {n} yet"), Some("Available: useState, useEffect, useRef, useMemo, useCallback, useReducer, useContext and useWindow".into())),
                         n => {
                             let near = closest(n, crate::native::FUNCTIONS.into_iter().chain(["VirtualList", "parseJson", "useState", "useEffect", "useRef", "useMemo", "useCallback", "useReducer", "useContext", "createContext", "useWindow"])).map(|k| format!("Did you mean {k}?"));
@@ -1969,6 +1970,7 @@ pub fn contains_return(s: &Statement) -> bool {
         Statement::IfStatement(i) => contains_return(&i.consequent) || i.alternate.as_ref().map_or(false, contains_return),
         Statement::ForStatement(f) => contains_return(&f.body),
         Statement::ForOfStatement(f) => contains_return(&f.body),
+        Statement::ForInStatement(f) => contains_return(&f.body),
         Statement::WhileStatement(w) => contains_return(&w.body),
         Statement::DoWhileStatement(w) => contains_return(&w.body),
         Statement::SwitchStatement(x) => x.cases.iter().any(|c| c.consequent.iter().any(contains_return)),

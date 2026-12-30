@@ -329,6 +329,10 @@ impl<'a> Compiler<'a> {
                     ("RefObject" | "MutableRefObject" | "React.RefObject" | "React.MutableRefObject", [t]) => {
                         if self.is_element(t) { Ok(Ty::NodeRef) } else { Ok(Ty::Ref(Rc::new(self.ty(t)?))) }
                     }
+                    ("Ref" | "React.Ref", [t]) => {
+                        let inner = if self.is_element(t) { Ty::NodeRef } else { Ty::Ref(Rc::new(self.ty(t)?)) };
+                        Ok(inner.opt(Nil::Both))
+                    }
                     _ => {
                         if let Some(i) = self.type_named(&name) {
                             return self.named_type(i, span);

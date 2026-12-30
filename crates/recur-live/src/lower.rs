@@ -691,6 +691,7 @@ impl Reader<'_> {
             // One that can hold itself.
             ("", n, [x]) if type_number(n).is_some() => return self.expr(x),
             ("Later", "all", [x]) => Op::Do(Do::All, vec![self.expr(x)?]),
+            ("Later", "race", [x]) => Op::Do(Do::Race, vec![self.expr(x)?]),
             ("Vec", "new" | "with_capacity", _) => Op::List(Vec::new()),
             ("String", "new", _) => Op::One(new_text, Box::new(Op::Fixed(Fixed::Nothing))),
             ("Str", "from", [x]) => Op::One(finish, self.boxed(x)?),

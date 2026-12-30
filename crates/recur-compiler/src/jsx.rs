@@ -483,11 +483,19 @@ impl<'a> Compiler<'a> {
                 "windowButton" => return self.fail_hint(a.span, format!("windowButton cannot be used on <{tag}>"), "It only works on <button>"),
                 "ref" => {
                     let (c, t) = self.attribute_value(a, None)?;
-                    if t != Ty::NodeRef {
-                        let s = self.show(&t);
-                        return self.fail_hint(a.span, format!("ref must come from useRef<HTMLElement>(null), but this is {s}"), "Such as const box = useRef<HTMLInputElement>(null), then ref={box}");
+                    match &t {
+                        Ty::NodeRef => {
+                            let _ = write!(rest, "{{ let r = {c}; cx.mark(r); }}\n");
+                        }
+                        Ty::Opt(inner, _) if **inner == Ty::NodeRef => {
+                            let _ = write!(rest, "match {c} {{ Some(r) => {{ cx.mark(r); }} None => {{}} }}\n");
+                        }
+                        Ty::Nil(_) => {}
+                        _ => {
+                            let s = self.show(&t);
+                            return self.fail_hint(a.span, format!("ref must come from useRef<HTMLElement>(null), but this is {s}"), "Such as const box = useRef<HTMLInputElement>(null), then ref={box}");
+                        }
                     }
-                    let _ = write!(rest, "{{ let r = {c}; cx.mark(r); }}\n");
                 }
                 "tabIndex" => {
                     let c = self.number(a)?;

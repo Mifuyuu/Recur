@@ -879,7 +879,7 @@ impl<'a> Compiler<'a> {
                 }
                 "Date" if free && name == "now" && args.is_empty() => return Ok(("date_now()".into(), Ty::Num)),
                 "Date" if free => return self.fail_hint(span, format!("There is no Date.{name} yet"), "Available: Date.now() and new Date(...), such as new Date(text).getTime()"),
-                "Promise" if free => return self.promise_static(name, args, span),
+                "Promise" if free => return self.promise_static(name, args, span, want),
                 "Array" if free && name == "from" => return self.array_from(span, args),
                 "Object" if free => return self.object_static(span, name, args),
                 "JSON" if free => return self.json_static(span, name, args, want),
@@ -1237,25 +1237,30 @@ impl<'a> Compiler<'a> {
     }
 
     /// `Object.keys(o)` and `Object.values(o)`.
+    /// Builds a `List<Str>` of an object's present field names in JS key order.
+    pub fn object_keys_code(&mut self, o: String, id: usize) -> String {
+        self.listed.push(id);
+        let fields = Self::listed_order(self.objects[id].fields.iter().map(|f| f.0.clone()));
+        let optional = self.objects[id].optional.clone();
+        let mut body = format!("let o = {o}; let mut out: Vec<Str> = Vec::with_capacity({}); ", fields.len());
+        for f in &fields {
+            let lit = literal(f);
+            if optional.contains(f) {
+                body += &format!("if o.f_{}.is_some() {{ out.push({lit}); }} ", ident(f));
+            } else {
+                body += &format!("out.push({lit}); ");
+            }
+        }
+        format!("{{ {body}Rc::new(out) }}")
+    }
+
     fn object_static(&mut self, span: Span, name: &str, args: &[&'a Expression<'a>]) -> R<(String, Ty)> {
         match name {
             "keys" => {
                 let [arg] = args else { return self.fail(span, format!("Object.keys expects 1 value, but got {}", args.len())) };
                 let (o, t) = self.expr(arg, None)?;
                 let Ty::Object(id) = t else { return self.fail(arg.span(), format!("Object.keys expects an object, but got {}", self.show(&t))) };
-                self.listed.push(id);
-                let fields = Self::listed_order(self.objects[id].fields.iter().map(|f| f.0.clone()));
-                let optional = self.objects[id].optional.clone();
-                let mut body = format!("let o = {o}; let mut out: Vec<Str> = Vec::with_capacity({}); ", fields.len());
-                for f in &fields {
-                    let lit = literal(f);
-                    if optional.contains(f) {
-                        body += &format!("if o.f_{}.is_some() {{ out.push({lit}); }} ", ident(f));
-                    } else {
-                        body += &format!("out.push({lit}); ");
-                    }
-                }
-                Ok((format!("{{ {body}Rc::new(out) }}"), Ty::array(Ty::Str)))
+                Ok((self.object_keys_code(o, id), Ty::array(Ty::Str)))
             }
             "values" => {
                 let [arg] = args else { return self.fail(span, format!("Object.values expects 1 value, but got {}", args.len())) };
@@ -1406,6 +1411,27 @@ impl<'a> Compiler<'a> {
             Ok((args, start, body, params, ret))
         })?;
         let t = Ty::func(params, ret.clone());
+        let (rt, rr) = (self.rust(&t), self.rust(&ret));
+        Ok((format!("{{ {clones}let f: {rt} = Rc::new(move |st: &mut Store{args}| -> {rr} {{ {start}{body} }}); f }}"), t))
+    }
+
+    /// Like `closure`, with known parameter types while inferring the return type unless `want_ret` is given.
+    pub fn closure_with_params(&mut self, f: FnLike<'a>, known_params: &[Ty], want_ret: Option<&Ty>) -> R<(String, Ty)> {
+        let ret = match (f.ret, want_ret) {
+            (Some(a), _) => Some(self.annotation(a)?),
+            (None, Some(w)) => Some(w.clone()),
+            _ => None,
+        };
+        let mode = match ret { Some(t) => Ret::Want(t), None => Ret::Infer(None) };
+        let (clones, (args, start, body, ret)) = self.owning("st", mode, false, |c| {
+            let (ps, args, start) = c.params(f, Some(known_params))?;
+            if let Some(p) = ps.iter().position(|p| p.optional) {
+                return c.fail(f.params.items[p].span, "Optional parameters only work in functions declared outside of a component");
+            }
+            let (body, ret) = c.fn_body(f)?;
+            Ok((args, start, body, ret))
+        })?;
+        let t = Ty::func(known_params.to_vec(), ret.clone());
         let (rt, rr) = (self.rust(&t), self.rust(&ret));
         Ok((format!("{{ {clones}let f: {rt} = Rc::new(move |st: &mut Store{args}| -> {rr} {{ {start}{body} }}); f }}"), t))
     }
