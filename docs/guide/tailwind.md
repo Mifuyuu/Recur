@@ -82,8 +82,8 @@ Tailwind also takes ordinary words for classes. If you write "blur" in a text, i
 @source not inline("blur");
 ```
 
-## Together with `recur/ui`
+## Together with `recur/ui` and packages
 
-Import what you need from `recur/ui` as usual. If your CSS has an `@layer`, all of `recur/ui` counts as a layer before yours. So every Tailwind class can change how a button or a `Dialog` looks.
+Import what you need from `recur/ui` as usual. If your CSS has an `@layer`, all of `recur/ui` counts as a layer before yours, and so does the CSS of [packages](packages.md). So every Tailwind class can change how a button or a `Dialog` looks.
 
-What you do not import from `recur/ui`, such as `Window`, is left out too, if the source says what every `className` can be.
+What you do not import from `recur/ui` or a package, such as `Window`, is left out too, if the source says what every `className` can be.
