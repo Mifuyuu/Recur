@@ -4,13 +4,18 @@ import { Progress } from "recur/ui";
 export default function App() {
   const [done, setDone] = useState(30);
   return (
-    <div className="ui-page">
-      <Progress label="Copying" value={done} />
-      <Progress label="Looking for files" />
-      <div className="ui-row">
-        <button className="ui-outline ui-small" onClick={() => setDone(done >= 100 ? 0 : done + 20)}>Go on</button>
-        <span className="ui-soft">{done}%</span>
+    <div className="ui-card">
+      <div className="ui-field">
+        <div className="ui-ends">
+          Copying photos <span className="ui-soft">{done}%</span>
+        </div>
+        <Progress label="Copying photos" value={done} />
       </div>
+      <div className="ui-field">
+        Looking for more
+        <Progress label="Looking for more" />
+      </div>
+      <button className="ui-outline" onClick={() => setDone(done >= 100 ? 0 : done + 10)}>Go on</button>
     </div>
   );
 }

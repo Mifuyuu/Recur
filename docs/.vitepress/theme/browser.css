@@ -13,11 +13,24 @@ input[type="checkbox"]:checked::before {
 }
 input[type="radio"]:checked { border-color: var(--ui-main) !important; }
 input[type="radio"]:checked::before { content: ""; width: 9.4px; height: 9.4px; border-radius: 50%; background: var(--ui-main); }
-input[type="radio"]:checked:disabled { border-color: #9ca3af !important; }
-input[type="radio"]:checked:disabled::before { background: #9ca3af; }
+input[type="radio"]:checked:disabled { border-color: #a3a3a3 !important; }
+input[type="radio"]:checked:disabled::before { background: #a3a3a3; }
+/* The same for a slider. preview.ts writes how far it is. */
+input[type="range"] { appearance: none; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ui-main) var(--at), light-dark(#d4d4d4, #525252) var(--at)); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 1.5px solid #ffffff; border-radius: 50%; background: var(--ui-main); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: light-dark(#d4d4d4, #525252); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--ui-main); }
+input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border: 1.5px solid #ffffff; border-radius: 50%; background: var(--ui-main); }
 
 :root { interpolate-size: allow-keywords; }
-* { scrollbar-width: thin; }
+* { scrollbar-width: thin; scrollbar-color: #8f8f8f80 transparent; }
+/* Where these exist, there are no arrows at the ends. */
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: #8f8f8f80 content-box; }
+}
 button { text-align: center; user-select: none; }
 
 body { display: flex; min-height: 100vh; align-items: center; justify-content: center; }

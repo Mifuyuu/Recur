@@ -2,7 +2,7 @@
 
 A small panel beside a button, for a few fields or a longer explanation.
 
-<Example name="popover" :height="220" top>
+<Example name="popover" :over="330">
 
 <<< ./examples/popover.tsx
 

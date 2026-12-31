@@ -11,6 +11,9 @@ const LEFT = "M10 4l-4 4 4 4";
 const UP_DOWN = "M5 6l3-3 3 3M5 10l3 3 3-3";
 const SEARCH = "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.5 10.5l3 3";
 const DATE = "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3";
+const DOTS = "M6 4v.01M10 4v.01M6 8v.01M10 8v.01M6 12v.01M10 12v.01";
+const DOTS_DOWN = "M4 6h.01M4 10h.01M8 6h.01M8 10h.01M12 6h.01M12 10h.01";
+const RING = "M8 14.2a6.2 6.2 0 1 0 0-12.4 6.2 6.2 0 0 0 0 12.4z";
 
 /** A line drawing on a square of 16. */
 function Icon({ d }: { d: string }) {
@@ -78,7 +81,7 @@ export function AlertDialog({ open, title, text, action, cancel = "Cancel", bad 
   if (!open) return null;
   return (
     <Layer place="ask" title={title} onClose={onClose}>
-      <h2>{title}</h2>
+      <h2 className="ui-ask-title">{bad && <Mark kind="warn" />}{title}</h2>
       <p className="ui-soft">{text}</p>
       <div className="ui-dialog-end">
         <button type="button" className="ui-outline" onClick={onClose}>{cancel}</button>
@@ -117,7 +120,7 @@ export function Drawer({ open, title, onClose, children }: DialogProps) {
       <div className="ui-drawer" style={{ top: by }}>
         <div className="ui-drawer-grip" onMouseDown={(e) => setFrom(e.clientY)}><div className="ui-drawer-bar" /></div>
         <div className="ui-drawer-page">
-          <h2>{title}</h2>
+          <h2 className="ui-drawer-title">{title}</h2>
           {children}
         </div>
       </div>
@@ -145,10 +148,14 @@ function useRoom(cover: RefObject<HTMLElement>): { width: number; height: number
   return room;
 }
 
-/** Opens under `from`, or above it where there is more room, and never out of the window on the right. */
+/** Opens under `from`, or above it where there is more room, and never out of the window. */
 function Near({ from, room, label, wide, onClose, children }: { from: Area; room: { width: number; height: number }; label: string; wide: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  const [own, setOwn] = useState(0);
   useEffect(() => { if (wide) box.current?.focus(); }, []);
+  useEffect(() => setOwn(box.current?.getBoundingClientRect().width ?? 0), [room.width]);
+  // As far as it can go before it touches the other side of the window. It opens at 0.97 of its size.
+  const most = room.width > 0 && own > 0 ? Math.max(0, room.width - own / 0.97 - 8) : Infinity;
   const up = room.height > 0 && from.bottom > room.height * 0.6;
   const end = room.width > 0 && from.left > room.width * 0.6;
   return (
@@ -161,11 +168,11 @@ function Near({ from, room, label, wide, onClose, children }: { from: Area; room
         role="group"
         aria-label={label}
         style={{
-          left: end ? "auto" : from.left,
-          right: end ? room.width - from.right : "auto",
+          left: end ? "auto" : Math.min(from.left, most),
+          right: end ? Math.min(room.width - from.right, most) : "auto",
           top: up ? "auto" : from.bottom + 5,
           bottom: up ? room.height - from.top + 5 : "auto",
-          minWidth: from.width,
+          minWidth: wide ? 0 : from.width,
         }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
@@ -206,7 +213,6 @@ function Rows({ items, label, list = false, onPick, onSide }: { items: Entry[]; 
   const row = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (at < 0) box.current?.focus(); else row.current?.focus(); }, [at]);
-  const ticks = items.some((x) => x.checked !== undefined);
   return (
     <div
       className="ui-rows"
@@ -238,10 +244,10 @@ function Rows({ items, label, list = false, onPick, onSide }: { items: Entry[]; 
             onMouseEnter={() => { if (!x.disabled) setAt(i); }}
             onClick={() => onPick(i)}
           >
-            {ticks && <span className="ui-entry-tick">{x.checked && <Icon d={TICK} />}</span>}
             {x.icon}
             <span className="ui-entry-text">{x.label}</span>
             {x.hint !== undefined && <span className="ui-entry-hint">{x.hint}</span>}
+            {x.checked && <span className="ui-entry-tick"><Icon d={TICK} /></span>}
           </button>
         </div>
       ))}
@@ -324,7 +330,7 @@ export function Menubar({ menus }: { menus: { label: string; items: Entry[] }[] 
         </button>
       ))}
       {at >= 0 && from && (
-        <Pop from={from} label={menus[at]?.label ?? ""} onClose={close}>
+        <Pop from={{ ...from, bottom: from.bottom + 4 }} label={menus[at]?.label ?? ""} onClose={close}>
           <Rows key={at} items={items} label={menus[at]?.label ?? ""} onPick={(i) => { close(); items[i]?.onSelect?.(); }} onSide={(by) => setAt((at + by + menus.length) % menus.length)} />
         </Pop>
       )}
@@ -422,9 +428,11 @@ function Card({ from, children }: { from: Area; children: ReactNode }) {
   const room = useRoom(cover);
   const up = room.height > 0 && from.bottom > room.height * 0.6;
   const end = room.width > 0 && from.left > room.width * 0.6;
+  // The card is 300 wide.
+  const most = room.width > 0 ? Math.max(0, room.width - 308) : Infinity;
   return (
     <div className="ui-tooltip-back" ref={cover}>
-      <div className="ui-pop ui-pop-page ui-hover-card" style={{ left: end ? "auto" : from.left, right: end ? room.width - from.right : "auto", top: up ? "auto" : from.bottom + 5, bottom: up ? room.height - from.top + 5 : "auto" }}>{children}</div>
+      <div className="ui-pop ui-pop-page ui-hover-card" style={{ left: end ? "auto" : Math.min(from.left, most), right: end ? Math.min(room.width - from.right, most) : "auto", top: up ? "auto" : from.bottom + 5, bottom: up ? room.height - from.top + 5 : "auto" }}>{children}</div>
     </div>
   );
 }
@@ -490,7 +498,6 @@ function Finder({ items, label, placeholder, empty, focus, onPick }: { items: En
   const byKeys = useRef(false);
   useEffect(() => { if (byKeys.current) row.current?.scrollIntoView(); byKeys.current = false; }, [at]);
   const found = items.map((_, i) => i).filter((i) => clean(`${items[i]?.label ?? ""} ${items[i]?.group ?? ""}`).includes(clean(text)));
-  const ticks = items.some((x) => x.checked !== undefined);
   const pick = (i: number) => { if (items[i] && !items[i]?.disabled) onPick(i); };
   return (
     <div
@@ -521,10 +528,10 @@ function Finder({ items, label, placeholder, empty, focus, onPick }: { items: En
               onMouseMove={() => { if (n !== at) setAt(n); }}
               onClick={() => pick(i)}
             >
-              {ticks && <span className="ui-entry-tick">{items[i]?.checked && <Icon d={TICK} />}</span>}
               {items[i]?.icon}
               <span className="ui-entry-text">{items[i]?.label}</span>
               {items[i]?.hint !== undefined && <span className="ui-entry-hint">{items[i]?.hint}</span>}
+              {items[i]?.checked && <span className="ui-entry-tick"><Icon d={TICK} /></span>}
             </div>
           </div>
         ))}
@@ -597,7 +604,7 @@ export function InputOTP({ value, onChange, length = 6, label, letters = false }
   return (
     <div className="ui-otp">
       {Array.from({ length }, (_, i) => (
-        <span key={i} className={typing && i === at ? "ui-otp-box ui-otp-at" : "ui-otp-box"}>
+        <span key={i} className={`ui-otp-box ${i === 0 ? "ui-otp-first" : i === length - 1 ? "ui-otp-last" : ""} ${typing && i === at ? "ui-otp-at" : ""}`}>
           {value.slice(i, i + 1)}
           {typing && i === value.length && <span className="ui-otp-caret" />}
         </span>
@@ -835,7 +842,7 @@ export function Resizable({ first, second, start = 50, least = 15, down = false 
           if (by !== 0) { e.preventDefault(); setPart(within(part + by, least, 100 - least)); }
         }}
       >
-        <div className="ui-parts-grip" />
+        <div className="ui-parts-grip"><Icon d={down ? DOTS_DOWN : DOTS} /></div>
       </div>
       <div className="ui-part ui-part-rest">{second}</div>
       {held && <div className={down ? "ui-hold ui-hold-down" : "ui-hold ui-hold-across"} onMouseMove={(e) => move(e.clientX, e.clientY)} onMouseUp={() => setHeld(false)} />}
@@ -872,6 +879,11 @@ export function Sidebar({ items, value, onChange, head, foot, small = false }: {
 type Kind = "good" | "warn" | "bad";
 export type Toast = { title: string; text?: string; kind?: Kind; action?: string; onAction?: () => void };
 
+/** The sign of each kind, since there are no colors to tell them apart. */
+function Mark({ kind }: { kind: Kind }) {
+  return <span className="ui-mark"><Icon d={kind === "good" ? `${RING}M5.4 8.2l1.8 1.8 3.4-3.8` : kind === "warn" ? "M8 2.3l6.2 11H1.8zM8 6.6v3M8 11.4v.01" : `${RING}M8 4.9v3.6M8 10.9v.01`} /></span>;
+}
+
 const ToastContext = createContext<(toast: Toast) => void>(() => {});
 /** Gives the function that shows a short message. Needs `<Toaster>` around the app. */
 export function useToast(): (toast: Toast) => void {
@@ -888,7 +900,7 @@ function ToastCard({ toast, onGone }: { toast: Toast; onGone: () => void }) {
   }, [held, away]);
   return (
     <div className={away ? "ui-toast ui-toast-away" : "ui-toast"} role="status" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
-      {toast.kind && <span className={toast.kind === "good" ? "ui-dot ui-dot-good" : toast.kind === "warn" ? "ui-dot ui-dot-warn" : "ui-dot ui-dot-bad"} />}
+      {toast.kind && <Mark kind={toast.kind} />}
       <div className="ui-toast-words">
         <p className="ui-toast-title">{toast.title}</p>
         {toast.text !== undefined && <p className="ui-soft">{toast.text}</p>}
@@ -922,7 +934,7 @@ export function Toaster({ children }: { children: ReactNode }) {
 export function Alert({ title, kind, icon, children }: { title: string; kind?: Kind; icon?: ReactNode; children?: ReactNode }) {
   return (
     <div className={kind === "good" ? "ui-alert ui-alert-good" : kind === "warn" ? "ui-alert ui-alert-warn" : kind === "bad" ? "ui-alert ui-alert-bad" : "ui-alert"} role="alert">
-      {icon}
+      {icon ? <span className="ui-mark">{icon}</span> : kind && <Mark kind={kind} />}
       <div className="ui-alert-words">
         <p className="ui-alert-title">{title}</p>
         {children && <div className="ui-alert-text">{children}</div>}
@@ -1080,6 +1092,8 @@ export type Series = { name: string; values: number[] };
 export type Part = { name: string; value: number };
 
 const COLORS = ["ui-chart-1", "ui-chart-2", "ui-chart-3", "ui-chart-4", "ui-chart-5"];
+/** The same from dark to light, for parts that go around in a circle. */
+const RAMP = ["ui-chart-1", "ui-chart-5", "ui-chart-2", "ui-chart-3", "ui-chart-4"];
 
 /** 12345.6 as 12,345.6 */
 function commas(v: number): string {
@@ -1344,7 +1358,7 @@ export function PieChart({ label, parts, size = 200, hole = 0.62, title, text, f
   return (
     <div className="ui-pie" role="img" aria-label={`${label}. ${parts.map((p) => `${p.name} ${format(p.value)}`).join(", ")}`}>
       <div className="ui-pie-box" ref={box} style={{ width: size, height: size }} onMouseMove={(e) => look(e.clientX, e.clientY)} onMouseLeave={() => setAt(-1)}>
-        {parts.map((p, i) => <svg key={p.name} className={`ui-chart-draw ${COLORS[i] ?? "ui-chart-more"}`} viewBox="0 0 100 100"><path d={slice(i)} fill="currentColor" /></svg>)}
+        {parts.map((p, i) => <svg key={p.name} className={`ui-chart-draw ${RAMP[i] ?? "ui-chart-more"}`} viewBox="0 0 100 100"><path d={slice(i)} fill="currentColor" /></svg>)}
         {hole > 0 && (chosen !== undefined || title !== undefined) && (
           <div className="ui-pie-middle">
             <span className="ui-pie-title">{chosen ? format(chosen.value) : title}</span>
@@ -1353,7 +1367,7 @@ export function PieChart({ label, parts, size = 200, hole = 0.62, title, text, f
         )}
       </div>
       <div className="ui-pie-list">
-        {parts.map((p, i) => <div key={p.name} className={i === at ? "ui-pie-row ui-pie-row-on" : "ui-pie-row"} onMouseEnter={() => setAt(i)} onMouseLeave={() => setAt(-1)}><span className={`ui-legend-mark ui-chart-fill ${COLORS[i] ?? "ui-chart-more"}`} /><span className="ui-pie-name">{p.name}</span><b>{format(p.value)}</b></div>)}
+        {parts.map((p, i) => <div key={p.name} className={i === at ? "ui-pie-row ui-pie-row-on" : "ui-pie-row"} onMouseEnter={() => setAt(i)} onMouseLeave={() => setAt(-1)}><span className={`ui-legend-mark ui-chart-fill ${RAMP[i] ?? "ui-chart-more"}`} /><span className="ui-pie-name">{p.name}</span><b>{format(p.value)}</b></div>)}
       </div>
     </div>
   );
@@ -1366,21 +1380,23 @@ export function RadarChart({ label, labels, series, size = 260, format = commas 
   const now = useGrow(series.flatMap((s) => labels.map((_, i) => s.values[i] ?? 0)));
   const most = scaleOf(series.flatMap((s) => s.values)).high;
   const web = (far: (i: number) => number) => `M${labels.map((_, i) => around(i / count, far(i))).join("L")}Z`;
+  // Names go outwards from the corners, so that long ones do not cover the web.
   const spot = (i: number) => around(i / count, 45).split(" ").map((v) => Number(v));
+  const side = (i: number) => { const x = spot(i)[0] ?? 0; return x > 55 ? "ui-radar-right" : x < 45 ? "ui-radar-left" : ""; };
   return (
     <div className="ui-chart" role="img" aria-label={`${label}. ${labels.map((l, i) => `${l}: ${series.map((s) => `${s.name} ${format(s.values[i] ?? 0)}`).join(", ")}`).join(". ")}`}>
       <div className="ui-radar" style={{ width: size, height: size }} onMouseLeave={() => setAt(-1)}>
         <svg className="ui-chart-draw ui-radar-web" viewBox="0 0 100 100">
-          <path d={[0.25, 0.5, 0.75, 1].map((k) => web(() => 36 * k)).join("")} fill="none" stroke="currentColor" strokeWidth="0.4" />
-          <path d={labels.map((_, i) => `M50 50L${around(i / count, 36)}`).join("")} fill="none" stroke="currentColor" strokeWidth="0.4" />
+          <path d={[0.25, 0.5, 0.75, 1].map((k) => web(() => 39 * k)).join("")} fill="none" stroke="currentColor" strokeWidth="0.4" />
+          <path d={labels.map((_, i) => `M50 50L${around(i / count, 39)}`).join("")} fill="none" stroke="currentColor" strokeWidth="0.4" />
         </svg>
         {series.map((s, n) => (
           <svg key={s.name} className={`ui-chart-draw ${COLORS[n] ?? "ui-chart-more"}`} viewBox="0 0 100 100">
-            <path d={web((i) => (Math.max(0, now[n * count + i] ?? 0) / most) * 36)} fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="0.8" strokeLinejoin="round" />
+            <path d={web((i) => (Math.max(0, now[n * count + i] ?? 0) / most) * 39)} fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="0.8" strokeLinejoin="round" />
           </svg>
         ))}
         {labels.map((l, i) => (
-          <span key={l} className={i === at ? "ui-radar-name ui-radar-here" : "ui-radar-name"} style={{ left: `${(spot(i)[0] ?? 0) - 15}%`, top: `${(spot(i)[1] ?? 0) - 5}%` }} onMouseEnter={() => setAt(i)}>{l}</span>
+          <span key={l} className={`ui-radar-name ${side(i)} ${i === at ? "ui-radar-here" : ""}`} style={{ left: `${(spot(i)[0] ?? 0) - (side(i) === "" ? 15 : side(i) === "ui-radar-left" ? 27 : 3)}%`, top: `${(spot(i)[1] ?? 0) - 5}%` }} onMouseEnter={() => setAt(i)}>{l}</span>
         ))}
         {at >= 0 && (
           <div className="ui-chart-tip ui-radar-tip">

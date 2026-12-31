@@ -3,6 +3,10 @@ import { BarChart } from "recur/ui";
 export default function App() {
   return (
     <div className="ui-card">
+      <div>
+        <h3>ใช้จ่ายเดือนนี้</h3>
+        <p className="ui-soft">หน่วยเป็นบาท</p>
+      </div>
       <BarChart
         across
         label="ใช้จ่ายเดือนนี้"

@@ -2,7 +2,7 @@
 
 ที่ต่าง ๆ ของแอป เรียงลงมาด้านข้าง `small` ให้เหลือแต่ไอคอน
 
-<Example name="sidebar" :height="320" :width="520">
+<Example name="sidebar" :height="384" :width="520">
 
 <<< ./examples/sidebar.tsx
 

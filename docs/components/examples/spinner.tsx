@@ -8,9 +8,13 @@ export default function App() {
     setTimeout(() => setBusy(false), 2000);
   };
   return (
-    <button disabled={busy} onClick={save}>
-      {busy && <Spinner />}
-      {busy ? "Saving" : "Save"}
-    </button>
+    <div className="ui-row">
+      <Spinner /> Looking for files
+      <span className="ui-upright" />
+      <button disabled={busy} onClick={save}>
+        {busy && <Spinner />}
+        {busy ? "Saving" : "Save"}
+      </button>
+    </div>
   );
 }

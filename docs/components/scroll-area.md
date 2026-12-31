@@ -2,7 +2,7 @@
 
 Give a box a height and `ui-scroll`. The page behind it stays where it is.
 
-<Example name="scroll-area" :height="240" :width="220">
+<Example name="scroll-area" :height="284" :width="220">
 
 <<< ./examples/scroll-area.tsx
 

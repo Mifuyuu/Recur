@@ -2,7 +2,7 @@
 
 ช่องสำหรับเลือกวัน กดแล้วเปิด [Calendar](calendar.md)
 
-<Example name="date-picker" :height="420" :width="240" top>
+<Example name="date-picker" :width="240" :over="480">
 
 <<< ./examples/date-picker.tsx
 

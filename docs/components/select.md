@@ -2,7 +2,7 @@
 
 For one of a few. For more than about fifteen, use a [Combobox](combobox.md), where people can type.
 
-<Example name="select" :height="290" :width="240" top>
+<Example name="select" :width="240" :over="290">
 
 <<< ./examples/select.tsx
 

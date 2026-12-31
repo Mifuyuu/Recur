@@ -11,7 +11,7 @@ A short message in the corner that goes away after five seconds. Put `Toaster` a
 | Prop | What it is |
 |---|---|
 | `title`, `text` | What happened |
-| `kind` | `good`, `warn` or `bad`, for a colored dot |
+| `kind` | `good`, `warn` or `bad`, for a sign before the text |
 | `action`, `onAction` | A button in it, and what it does |
 
 - It waits while the mouse is on it. At most three are shown at once.

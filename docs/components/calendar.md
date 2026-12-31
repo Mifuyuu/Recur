@@ -2,7 +2,7 @@
 
 Shows a month, and gives your app a `Date`.
 
-<Example name="calendar" :height="330">
+<Example name="calendar" :height="370">
 
 <<< ./examples/calendar.tsx
 

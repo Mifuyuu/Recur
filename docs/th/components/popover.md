@@ -2,7 +2,7 @@
 
 แผงเล็กข้างปุ่ม สำหรับช่องกรอกไม่กี่ช่องหรือคำอธิบายที่ยาวขึ้น
 
-<Example name="popover" :height="220" top>
+<Example name="popover" :over="330">
 
 <<< ./examples/popover.tsx
 

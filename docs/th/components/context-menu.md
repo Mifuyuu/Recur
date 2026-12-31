@@ -2,7 +2,7 @@
 
 เปิดตรงที่คลิกขวาบนสิ่งที่อยู่ข้างใน
 
-<Example name="context-menu" :height="300" :width="300">
+<Example name="context-menu" :height="160" :width="300" :over="320">
 
 <<< ./examples/context-menu.tsx
 

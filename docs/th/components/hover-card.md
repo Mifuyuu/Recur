@@ -2,7 +2,7 @@
 
 แสดงข้อมูลเพิ่มของชื่อหรือลิงก์ก่อนที่จะคลิก
 
-<Example name="hover-card" :height="190" top>
+<Example name="hover-card" :over="230">
 
 <<< ./examples/hover-card.tsx
 

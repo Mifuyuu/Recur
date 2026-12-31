@@ -5,7 +5,10 @@ const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
 export default function App() {
   return (
     <div className="ui-card">
-      <h3>อุณหภูมิในสวน</h3>
+      <div>
+        <h3>อุณหภูมิในสวน</h3>
+        <p className="ui-soft">ค่าเฉลี่ยของแต่ละเดือน</p>
+      </div>
       <LineChart
         label="อุณหภูมิในสวน"
         labels={months}

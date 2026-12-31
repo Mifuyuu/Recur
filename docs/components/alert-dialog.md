@@ -14,4 +14,4 @@ Asks before something important. People have to answer, so a click beside it doe
 | `title`, `text` | The question, and what happens then |
 | `action`, `onAction` | The button that does it, and what it does |
 | `cancel` | The other button. `Cancel` if left out |
-| `bad` | Makes the button red |
+| `bad` | For an answer that deletes something. Adds a warning sign before the title |

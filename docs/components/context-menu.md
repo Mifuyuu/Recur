@@ -2,7 +2,7 @@
 
 Opens where the right mouse button is pressed on what is in it.
 
-<Example name="context-menu" :height="300" :width="300">
+<Example name="context-menu" :height="160" :width="300" :over="320">
 
 <<< ./examples/context-menu.tsx
 

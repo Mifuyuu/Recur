@@ -980,7 +980,7 @@ impl Walk<'_> {
         }
         let st = self.ui.style_of(id);
         let disabled = self.ui.node(id).state & DISABLED != 0;
-        let accent = if disabled { 0xff9ca3af } else { st.accent };
+        let accent = if disabled { 0xffa3a3a3 } else { st.accent };
         if border.iter().any(|&b| b > 0.0) {
             let q = Quad { rect: *rect, radius: fit_corners(rect, [999.0 * self.k; 4]), border: *border, border_style: SOLID_BORDERS, fill: 0, border_color: [accent; 4] };
             self.p.quad(&q, clip);
@@ -1004,8 +1004,8 @@ impl Walk<'_> {
         let frac = self.ui.range(id).map_or(0.5, |r| r.fraction());
         let st = self.ui.style_of(id);
         let disabled = self.ui.node(id).state & DISABLED != 0;
-        let accent = if disabled { 0xff9ca3af } else { st.accent };
-        let track_bg = if self.ui.is_dark() { 0xff4b5563 } else { 0xffd1d5db };
+        let accent = if disabled { 0xffa3a3a3 } else { st.accent };
+        let track_bg = if self.ui.is_dark() { 0xff525252 } else { 0xffd4d4d4 };
         let thumb_d = h.min(14.0).max(8.0);
         let thumb_r = thumb_d / 2.0;
         let track_h = 4.0f32.min(h);

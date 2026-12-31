@@ -2,7 +2,7 @@
 
 แถวของเมนูแบบที่อยู่ด้านบนของหลายโปรแกรม ใช้ลูกศรซ้ายขวาเลื่อนไปเมนูข้าง ๆ
 
-<Example name="menubar" :height="230" top>
+<Example name="menubar" :over="300">
 
 <<< ./examples/menubar.tsx
 

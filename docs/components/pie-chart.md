@@ -19,4 +19,4 @@ Shows the parts of a whole. Put the mouse on one to see its number in the middle
 
 - When the numbers change, the chart moves from the old ones to the new ones. It does not if the computer is set to less movement.
 - With more than five parts, put the small ones together as "Other".
-- The colors are `--ui-chart-1` to `--ui-chart-5`. People who see colors differently can tell them apart, so check yours if you change them. See [your own colors](start.md#your-own-colors).
+- The greys are `--ui-chart-1` to `--ui-chart-5`, far enough apart to tell one from the next. To use colors, set these. See [your own colors](start.md#your-own-colors).

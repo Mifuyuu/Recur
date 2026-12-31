@@ -82,7 +82,7 @@ nav a:hover { color: var(--vp-c-text-1); text-decoration: underline; text-underl
 /* Below the name, which would touch what fills its place. */
 .sheet section:not(.window) { padding-top: 24px; }
 /* As high as what is in it, or as its place. */
-section :deep(.example > *) { min-height: 100%; }
+section :deep(.stage) { flex: 1; min-height: 100%; }
 .window :deep(.example) { margin: 52px 32px 32px; border: 1px solid var(--vp-c-divider); border-radius: 10px; }
 
 @media (max-width: 860px) {

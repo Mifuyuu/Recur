@@ -2,7 +2,7 @@
 
 Like a [Select](select.md) with a search field, for long lists.
 
-<Example name="combobox" :height="350" :width="240" top>
+<Example name="combobox" :width="240" :over="380">
 
 <<< ./examples/combobox.tsx
 

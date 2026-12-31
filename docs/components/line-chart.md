@@ -19,4 +19,4 @@ Shows how something changes over time. Put the mouse on it, or select it and use
 
 - When the numbers change, the chart moves from the old ones to the new ones. It does not if the computer is set to less movement.
 - The numbers up the side always have 0 among them.
-- The colors are `--ui-chart-1` to `--ui-chart-5`. People who see colors differently can tell them apart, so check yours if you change them. See [your own colors](start.md#your-own-colors).
+- The greys are `--ui-chart-1` to `--ui-chart-5`, far enough apart to tell one from the next. To use colors, set these. See [your own colors](start.md#your-own-colors).

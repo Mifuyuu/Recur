@@ -2,7 +2,7 @@
 
 A row of menus, as at the top of many programs. The left and right arrow keys go from one to the next.
 
-<Example name="menubar" :height="230" top>
+<Example name="menubar" :over="300">
 
 <<< ./examples/menubar.tsx
 

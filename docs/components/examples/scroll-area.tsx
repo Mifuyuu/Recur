@@ -4,8 +4,11 @@ const versions = Array.from({ length: 30 }, (_, i) => `v1.${30 - i}`);
 
 export default function App() {
   return (
-    <div className="ui-scroll" style={{ height: 180 }}>
-      {versions.map((v) => <p key={v} className="ui-rows-title">{v}</p>)}
+    <div className="ui-scroll" style={{ height: 220 }}>
+      <div className="ui-field">
+        <h3>Versions</h3>
+        {versions.map((v) => <div key={v} className="ui-field"><p>{v}</p><hr /></div>)}
+      </div>
     </div>
   );
 }

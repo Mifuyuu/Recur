@@ -1,5 +1,5 @@
 import { useState } from "recur";
-import { Accordion, AlertDialog, BarChart, Calendar, Combobox, DataTable, DropdownMenu, InputOTP, PieChart, Select, Switch, Tabs, Toaster, useToast } from "recur/ui";
+import { Accordion, AlertDialog, BarChart, Calendar, Combobox, DataTable, DropdownMenu, InputOTP, NavigationMenu, PieChart, Select, Switch, Tabs, Toaster, useToast } from "recur/ui";
 
 const fruit = [
   { value: "a", label: "Apple" },
@@ -50,6 +50,7 @@ export default function App() {
           <button onClick={() => setAsk(true)}>Ask</button>
           <Save />
           <Switch checked={loud} onChange={setLoud}>Sounds</Switch>
+          <NavigationMenu items={[{ label: "Places", links: [{ label: "Notes", onSelect: () => setLast("notes") }, { label: "Budget", onSelect: () => setLast("budget") }] }]} />
         </div>
         <Select label="Fruit" value={one} options={fruit} onChange={setOne} />
         <Combobox label="Town" value={town} options={["Bangkok", "Krabi", "Phuket"].map((t) => ({ value: t, label: t }))} onChange={setTown} />

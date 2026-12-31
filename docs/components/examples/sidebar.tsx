@@ -1,27 +1,35 @@
 import { useState } from "recur";
-import { Sidebar } from "recur/ui";
+import { Avatar, Sidebar } from "recur/ui";
 
 const box = <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.5 9.5h3l1 2h3l1-2h3M3.5 3h9l1 6.5V13h-11V9.5z" fill="none" stroke="currentColor" /></svg>;
 const star = <svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z" fill="none" stroke="currentColor" /></svg>;
 const gear = <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 5h7M12 5h2M2 11h2M7 11h7M10.5 3.5v3M5.5 9.5v3" fill="none" stroke="currentColor" /></svg>;
+const panel = <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 3h12v10H2zM6 3v10" fill="none" stroke="currentColor" /></svg>;
+
+const places = [
+  { value: "inbox", label: "Inbox", icon: box, group: "Mail", badge: "3" },
+  { value: "starred", label: "Starred", icon: star, group: "Mail" },
+  { value: "settings", label: "Settings", icon: gear, group: "App" },
+];
 
 export default function App() {
   const [at, setAt] = useState("inbox");
   const [small, setSmall] = useState(false);
   return (
-    <div className="ui-beside" style={{ height: 300 }}>
+    <div className="ui-frame ui-beside" style={{ height: 320 }}>
       <Sidebar
         small={small}
         value={at}
         onChange={setAt}
-        items={[
-          { value: "inbox", label: "Inbox", icon: box, group: "Mail", badge: "3" },
-          { value: "starred", label: "Starred", icon: star, group: "Mail" },
-          { value: "settings", label: "Settings", icon: gear, group: "App" },
-        ]}
+        items={places}
+        foot={<div className="ui-row"><Avatar name="Ann Lee" />{!small && "Ann Lee"}</div>}
       />
       <div className="ui-page">
-        <button className="ui-outline ui-small" onClick={() => setSmall(!small)}>Fold the side bar</button>
+        <div className="ui-row">
+          <button className="ui-plain ui-square" aria-label="Fold the side bar" onClick={() => setSmall(!small)}>{panel}</button>
+          <h3>{places.find((p) => p.value === at)?.label}</h3>
+        </div>
+        <p className="ui-soft">What is in it goes here.</p>
       </div>
     </div>
   );

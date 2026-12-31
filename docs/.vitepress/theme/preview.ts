@@ -9,8 +9,13 @@ import browser from "./browser.css?raw";
 const apps = import.meta.glob<ComponentType>(["../../components/examples/*.tsx", "../../th/components/examples/*.tsx"], { import: "default" });
 const fonts = [regular, medium, semiBold];
 
-/** Runs an example inside `frame`, with the same recur/ui that apps get. `width` 0 fills the frame, without a margin. */
-export async function show(frame: HTMLIFrameElement, example: string, least: number, width?: number, top?: boolean) {
+type Size = { height: number; width?: number; top?: boolean; over?: number };
+
+/**
+ * Runs an example inside `frame`, with the same recur/ui that apps get. `width` 0 fills the frame, without a margin.
+ * With `over` the frame is that high, but only its stage can be seen until something opens on top of the page.
+ */
+export async function show(frame: HTMLIFrameElement, example: string, { height: least, width, top, over }: Size) {
   const App = await apps[`../../${example}`]();
   const page = frame.contentDocument;
   if (!page) return; // The reader left while this was loading.
@@ -22,13 +27,27 @@ export async function show(frame: HTMLIFrameElement, example: string, least: num
   if (width !== undefined) app.style.width = width ? `${width}px` : "100%";
   const margin = width === 0 ? 0 : 32;
   app.style.margin = `${margin}px`;
-  page.body.classList.toggle("top", !!top);
+  page.body.classList.toggle("top", !!top || !!over);
+  if (over) page.body.style.background = "transparent";
   page.body.append(app);
   const root = createRoot(app);
   root.render(createElement(App));
 
-  const size = new ResizeObserver(() => (frame.style.height = `${Math.max(least, app.offsetHeight + 2 * margin)}px`));
+  const slide = () => page.querySelectorAll<HTMLInputElement>("input[type=range]").forEach((r) => {
+    const part = (Number(r.value) - Number(r.min)) / (Number(r.max) - Number(r.min));
+    r.style.setProperty("--at", `calc(7px + (100% - 14px) * ${part})`);
+  });
+  page.addEventListener("input", slide);
+  const stage = frame.parentElement!;
+  const size = new ResizeObserver(() => {
+    const high = Math.max(least, app.offsetHeight + 2 * margin);
+    stage.style.height = `${high}px`;
+    if (over) app.style.marginTop = `${(high - app.offsetHeight) / 2}px`;
+    slide();
+  });
   size.observe(app);
+  const open = new MutationObserver(() => stage.classList.toggle("open", !!page.querySelector(".ui-pop-back, .ui-tooltip-back")));
+  if (over) open.observe(app, { childList: true, subtree: true });
   // The site has a switch of its own, so what the computer prefers does not count.
   const darkRules = [...style.sheet!.cssRules].map((r) => (r as CSSMediaRule).media).filter((m) => m?.mediaText.includes("color-scheme"));
   return {
@@ -38,6 +57,7 @@ export async function show(frame: HTMLIFrameElement, example: string, least: num
     },
     stop() {
       size.disconnect();
+      open.disconnect();
       root.unmount();
     },
   };

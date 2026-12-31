@@ -2,7 +2,7 @@ import { Avatar, HoverCard } from "recur/ui";
 
 export default function App() {
   return (
-    <HoverCard trigger={<b>@ann</b>}>
+    <HoverCard trigger={<button className="ui-link">@ann</button>}>
       <div className="ui-row">
         <Avatar name="Ann Lee" />
         <div>

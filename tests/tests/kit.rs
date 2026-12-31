@@ -52,6 +52,20 @@ fn what_opens_stays_beside_its_button() {
     assert!(s.bounds("Loud").unwrap()[1] < y, "{:?}", s.bounds("Loud"));
 }
 
+/// The panel is 442 wide, so it has to move to the left of its button.
+#[test]
+fn what_opens_stays_in_the_window() {
+    let mut s = start();
+    s.resize((600.0, 700.0));
+    s.click("Places");
+    s.tick(500.0);
+    // Its second column is 210 wide.
+    let x = s.box_bounds("Budget").unwrap()[0];
+    assert!(x > 300.0 && x + 200.0 < 600.0, "{x} {:?}", s.box_bounds("Places"));
+    s.click("Budget");
+    assert!(has(&s, "Last: budget"));
+}
+
 #[test]
 fn a_list_chooses() {
     let mut s = start();

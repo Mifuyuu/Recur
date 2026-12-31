@@ -2,7 +2,7 @@
 
 ที่หลัก ๆ ของแอป แถวที่มี `links` จะเปิดแผงที่มีคำอธิบายของแต่ละที่
 
-<Example name="navigation-menu" :height="230" :width="470" top>
+<Example name="navigation-menu" :over="330">
 
 <<< ./examples/navigation-menu.tsx
 

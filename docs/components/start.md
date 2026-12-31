@@ -25,10 +25,16 @@ You can try every example here. The code below each one is a whole `src/App.tsx`
 
 ## Your own colors
 
-Your CSS always comes after `recur/ui.css`, so you can change anything. To change a color everywhere, set its variable in `src/app.css`:
+Everything comes in black, white and greys, so that it goes with any app. Your CSS always comes after `recur/ui.css`, so you can change anything. To change a color everywhere, set its variable in `src/app.css`:
 
 ```css
 :root { --ui-main: #1f6feb; --ui-main-hover: #1a5fcc; --ui-on-main: #ffffff; --ui-radius: 6px; }
+```
+
+This one brings back red for what is bad, and colors for the charts:
+
+```css
+:root { --ui-bad: #c02626; --ui-bad-back: #c02626; --ui-chart-1: #2a78d6; --ui-chart-2: #eb6834; }
 ```
 
 A variable that you set counts in light and in dark. For two different values, add a [dark mode](../guide/dark-mode.md) block of your own.
@@ -40,8 +46,9 @@ A variable that you set counts in light and in dark. For two different values, a
 | `--ui-ink`, `--ui-soft` | Text, and quieter text |
 | `--ui-line`, `--ui-edge`, `--ui-box` | Lines, the edges of fields, and the edges of checkboxes |
 | `--ui-hover`, `--ui-ring` | Under the mouse, and around a field that is being typed in |
-| `--ui-good`, `--ui-warn`, `--ui-bad` | Good, warning and bad. Each has a `-back` for behind badges |
-| `--ui-chart-1` to `--ui-chart-5` | The colors of the [charts](bar-chart.md), in this order |
+| `--ui-fill`, `--ui-lift` | Stronger than under the mouse, for [pictures of people](avatar.md), [bars](progress.md) and what is [still loading](skeleton.md), and behind the [tab](tabs.md) that is open |
+| `--ui-good`, `--ui-warn`, `--ui-bad` | Good, warning and bad. Each has a `-back` for behind badges and alerts, and `--ui-bad-ink` is the text on `--ui-bad-back` |
+| `--ui-chart-1` to `--ui-chart-5` | The greys of the [charts](bar-chart.md), in this order |
 | `--ui-radius` | How round the corners are |
 
 ## Small helpers
@@ -50,8 +57,10 @@ A variable that you set counts in light and in dark. For two different values, a
 |---|---|
 | `ui-page` | Space around the whole screen, and between the parts of it |
 | `ui-row` | Puts things side by side, and on a new line when there is no room |
+| `ui-ends` | Puts one thing at each end of a line |
 | `ui-field` | Puts a label, a field and a hint under each other |
 | `ui-beside` | Puts a [side bar](sidebar.md) next to the page |
+| `ui-frame` | A line around something, without space inside |
 | `ui-soft` | Quieter text, one of the classes for [text](typography.md) |
 
 ## Good to know

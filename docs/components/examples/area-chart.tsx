@@ -5,7 +5,10 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 export default function App() {
   return (
     <div className="ui-card">
-      <h3>Listeners</h3>
+      <div>
+        <h3>Listeners</h3>
+        <p className="ui-soft">January to June</p>
+      </div>
       <AreaChart
         stacked
         label="Listeners"

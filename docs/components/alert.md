@@ -11,5 +11,5 @@ Says something important within the page, and stays there.
 | Prop | What it is |
 |---|---|
 | `title`, `children` | What happened, and what to do about it |
-| `kind` | `good`, `warn` or `bad`. Neutral if left out |
-| `icon` | An `<svg>` before the text |
+| `kind` | `good`, `warn` or `bad`. Each has a sign of its own, and the darker it is, the more urgent |
+| `icon` | An `<svg>` before the text, in place of the sign of its `kind` |

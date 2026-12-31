@@ -2,7 +2,7 @@
 
 Everything an app can do in one list that is found by typing.
 
-<Example name="command" :height="380" :width="420">
+<Example name="command" :height="360" :width="420">
 
 <<< ./examples/command.tsx
 

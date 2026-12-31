@@ -11,8 +11,11 @@ export default function App() {
   const [year, setYear] = useState(0);
   return (
     <div className="ui-card">
-      <div className="ui-row">
-        <h3>Visitors</h3>
+      <div className="ui-ends">
+        <div>
+          <h3>Visitors</h3>
+          <p className="ui-soft">January to June</p>
+        </div>
         <button className="ui-outline ui-small" onClick={() => setYear(1 - year)}>{year === 0 ? "2025" : "2026"}</button>
       </div>
       <BarChart label="Visitors" labels={months} series={years[year] ?? []} />

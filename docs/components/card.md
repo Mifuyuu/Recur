@@ -10,7 +10,7 @@
 
 ## With lines between
 
-`<hr />` draws a thin line. `ui-row` puts the text and the [badge](badge.md) side by side.
+`<hr />` draws a thin line. `ui-ends` puts the text at one end and the [badge](badge.md) at the other.
 
 <Example name="card-list" :width="340" :height="300">
 

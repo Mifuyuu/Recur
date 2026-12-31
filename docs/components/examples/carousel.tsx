@@ -8,8 +8,10 @@ export default function App() {
       label="Tips"
       slides={tips.map((t, i) => (
         <div key={i} className="ui-card">
-          <h3>Tip {i + 1}</h3>
-          <p className="ui-soft">{t}</p>
+          <div>
+            <h3>Tip {i + 1}</h3>
+            <p className="ui-soft">{t}</p>
+          </div>
         </div>
       ))}
     />

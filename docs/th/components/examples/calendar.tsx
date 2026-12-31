@@ -8,5 +8,9 @@ const thai = {
 
 export default function App() {
   const [day, setDay] = useState<Date | null>(new Date());
-  return <Calendar value={day} onChange={setDay} names={thai} />;
+  return (
+    <div className="ui-card">
+      <Calendar value={day} onChange={setDay} names={thai} />
+    </div>
+  );
 }

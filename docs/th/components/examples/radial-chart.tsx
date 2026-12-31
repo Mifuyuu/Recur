@@ -5,6 +5,13 @@ export default function App() {
   const [walked, setWalked] = useState(62);
   return (
     <div className="ui-card">
+      <div className="ui-ends">
+        <div>
+          <h3>วันนี้</h3>
+          <p className="ui-soft">ทำแต่ละเป้าหมายไปแล้วเท่าไร</p>
+        </div>
+        <button className="ui-outline ui-small" onClick={() => setWalked(walked >= 100 ? 10 : Math.min(100, walked + 15))}>เดิน</button>
+      </div>
       <RadialChart
         label="วันนี้"
         most={100}
@@ -17,7 +24,6 @@ export default function App() {
           { name: "นอน", value: 48 },
         ]}
       />
-      <button className="ui-outline" onClick={() => setWalked(walked >= 100 ? 10 : Math.min(100, walked + 15))}>เดินอีกหน่อย</button>
     </div>
   );
 }

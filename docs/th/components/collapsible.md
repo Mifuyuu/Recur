@@ -2,7 +2,7 @@
 
 หัวข้อเดียวที่แสดงและซ่อนของข้างใต้
 
-<Example name="collapsible" :height="280" :width="320" top>
+<Example name="collapsible" :height="310" :width="320" top>
 
 <<< ./examples/collapsible.tsx
 

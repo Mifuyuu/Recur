@@ -9,7 +9,7 @@ export default function App() {
         ["Power", <span className="ui-badge ui-badge-warn">Due</span>, "1,240"],
         ["Phone", <span className="ui-badge ui-badge-good">Paid</span>, "399"],
       ]}
-      foot={["Together", "", "10,239"]}
+      foot={["Total", "", "10,239"]}
     />
   );
 }

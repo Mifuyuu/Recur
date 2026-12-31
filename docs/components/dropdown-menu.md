@@ -2,7 +2,7 @@
 
 A button with a list of things to do.
 
-<Example name="dropdown-menu" :height="290" top>
+<Example name="dropdown-menu" :over="330">
 
 <<< ./examples/dropdown-menu.tsx
 
@@ -24,8 +24,8 @@ A button with a list of things to do.
 | `icon` | Before the text |
 | `group` | A heading above the first of each group |
 | `line` | A line above it |
-| `checked` | A tick before it, or room for one |
-| `bad`, `disabled` | Red, and cannot be chosen |
+| `checked` | A tick at its end |
+| `bad`, `disabled` | For what deletes something, which turns dark under the mouse, and for what cannot be chosen |
 
 - Arrow keys move, Enter chooses, and Esc closes the menu.
 - `hint` only shows the keys. Your app has to listen for them itself.

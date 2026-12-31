@@ -2,7 +2,7 @@
 
 One title that shows and hides what is under it.
 
-<Example name="collapsible" :height="280" :width="320" top>
+<Example name="collapsible" :height="310" :width="320" top>
 
 <<< ./examples/collapsible.tsx
 

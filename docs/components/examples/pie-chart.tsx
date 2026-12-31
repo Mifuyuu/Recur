@@ -3,6 +3,10 @@ import { PieChart } from "recur/ui";
 export default function App() {
   return (
     <div className="ui-card">
+      <div>
+        <h3>Where the time went</h3>
+        <p className="ui-soft">This week</p>
+      </div>
       <PieChart
         label="Where the time went"
         title="40"

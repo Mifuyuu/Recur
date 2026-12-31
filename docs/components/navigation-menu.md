@@ -2,7 +2,7 @@
 
 The main places of an app. An entry with `links` opens a panel with a few words about each.
 
-<Example name="navigation-menu" :height="230" :width="470" top>
+<Example name="navigation-menu" :over="330">
 
 <<< ./examples/navigation-menu.tsx
 

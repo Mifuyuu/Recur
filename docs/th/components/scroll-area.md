@@ -2,7 +2,7 @@
 
 ใส่ความสูงกับ `ui-scroll` ให้กล่อง หน้าด้านหลังจะอยู่ที่เดิม
 
-<Example name="scroll-area" :height="240" :width="220">
+<Example name="scroll-area" :height="284" :width="220">
 
 <<< ./examples/scroll-area.tsx
 

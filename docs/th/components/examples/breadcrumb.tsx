@@ -13,7 +13,7 @@ export default function App() {
           onSelect: i < at ? () => setAt(i) : undefined,
         }))}
       />
-      <button className="ui-outline ui-small" disabled={at === 2} onClick={() => setAt(2)}>เข้าไปอีกครั้ง</button>
+      {at < 2 && <button className="ui-outline ui-small" onClick={() => setAt(2)}>เปิด {way[2]}</button>}
     </div>
   );
 }

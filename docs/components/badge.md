@@ -1,6 +1,6 @@
 # Badge
 
-A badge says in a word or two how something is doing. Add a color only when it means something.
+A badge says in a word or two how something is doing. The more urgent it is, the darker the badge.
 
 <Example name="badge">
 
@@ -15,4 +15,4 @@ A badge says in a word or two how something is doing. Add a color only when it m
 | `ui-badge ui-badge-warn` | Needs attention soon |
 | `ui-badge ui-badge-bad` | Late, failed, stopped |
 
-Always write the state in words. Not everybody can tell the colors apart. [Card](card.md#with-lines-between) shows badges in a list.
+Always write the state in words. The shade alone does not say what it means. [Card](card.md#with-lines-between) shows badges in a list.

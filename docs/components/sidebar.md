@@ -2,7 +2,7 @@
 
 The places of an app, down its side. `small` leaves only the icons.
 
-<Example name="sidebar" :height="320" :width="520">
+<Example name="sidebar" :height="384" :width="520">
 
 <<< ./examples/sidebar.tsx
 

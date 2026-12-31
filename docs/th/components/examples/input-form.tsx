@@ -13,6 +13,7 @@ export default function App() {
       <div className="ui-row">
         <input
           id="task"
+          style={{ flexGrow: 1 }}
           value={task}
           onChange={(e) => setTask(e.target.value)}
         />

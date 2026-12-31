@@ -2,13 +2,13 @@ import { Avatar } from "recur/ui";
 
 export default function App() {
   return (
-    <div className="ui-row">
+    <div className="ui-ends">
       <Avatar name="Ann Lee" />
-      <span className="ui-upright" />
       <span className="ui-avatars">
         <Avatar name="Bo Chan" />
         <Avatar name="Cy Dunn" />
         <Avatar name="Eve Frost" />
+        <Avatar name="อีกสี่คน">+4</Avatar>
       </span>
     </div>
   );

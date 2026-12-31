@@ -2,7 +2,7 @@
 
 Shows more about a name or a link before people click it.
 
-<Example name="hover-card" :height="190" top>
+<Example name="hover-card" :over="230">
 
 <<< ./examples/hover-card.tsx
 

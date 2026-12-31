@@ -5,6 +5,10 @@ const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
 export default function App() {
   return (
     <div className="ui-card">
+      <div>
+        <h3>พลังงาน</h3>
+        <p className="ui-soft">มาจากไหนบ้าง</p>
+      </div>
       <BarChart
         stacked
         label="พลังงาน"

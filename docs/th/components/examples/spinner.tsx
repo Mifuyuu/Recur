@@ -8,9 +8,13 @@ export default function App() {
     setTimeout(() => setBusy(false), 2000);
   };
   return (
-    <button disabled={busy} onClick={save}>
-      {busy && <Spinner />}
-      {busy ? "กำลังบันทึก" : "บันทึก"}
-    </button>
+    <div className="ui-row">
+      <Spinner /> กำลังหาไฟล์
+      <span className="ui-upright" />
+      <button disabled={busy} onClick={save}>
+        {busy && <Spinner />}
+        {busy ? "กำลังบันทึก" : "บันทึก"}
+      </button>
+    </div>
   );
 }

@@ -13,7 +13,8 @@ A plain `<button>` is the main button. Use one on a screen, for what people came
 | none | The main action |
 | `ui-outline` | Other actions |
 | `ui-plain` | Cancel, close and the like |
-| `ui-bad` | Deletes something, or cannot be undone |
+| `ui-bad` | Deletes something, or cannot be undone. It turns dark under the mouse |
+| `ui-link` | A few words within a text |
 
 ## Small
 

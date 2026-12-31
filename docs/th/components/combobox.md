@@ -2,7 +2,7 @@
 
 เหมือน [Select](select.md) ที่มีช่องค้นหา สำหรับรายการยาว
 
-<Example name="combobox" :height="350" :width="240" top>
+<Example name="combobox" :width="240" :over="380">
 
 <<< ./examples/combobox.tsx
 

@@ -2,7 +2,7 @@
 
 แสดงหนึ่งเดือน และให้ `Date` แก่แอปของคุณ
 
-<Example name="calendar" :height="330">
+<Example name="calendar" :height="370">
 
 <<< ./examples/calendar.tsx
 

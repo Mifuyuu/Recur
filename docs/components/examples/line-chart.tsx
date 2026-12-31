@@ -5,7 +5,10 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 export default function App() {
   return (
     <div className="ui-card">
-      <h3>Warmth in the garden</h3>
+      <div>
+        <h3>Warmth in the garden</h3>
+        <p className="ui-soft">Average of each month</p>
+      </div>
       <LineChart
         label="Warmth in the garden"
         labels={months}

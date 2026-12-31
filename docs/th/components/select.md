@@ -2,7 +2,7 @@
 
 สำหรับเลือกหนึ่งอย่างจากไม่กี่อย่าง ถ้าเกินราวสิบห้า ให้ใช้ [Combobox](combobox.md) ที่พิมพ์ค้นหาได้
 
-<Example name="select" :height="290" :width="240" top>
+<Example name="select" :width="240" :over="290">
 
 <<< ./examples/select.tsx
 

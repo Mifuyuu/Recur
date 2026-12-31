@@ -2,7 +2,7 @@
 
 ทุกอย่างที่แอปทำได้ รวมในรายการเดียวที่พิมพ์ค้นหาได้
 
-<Example name="command" :height="380" :width="420">
+<Example name="command" :height="360" :width="420">
 
 <<< ./examples/command.tsx
 
