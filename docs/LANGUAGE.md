@@ -38,7 +38,7 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 
 | Used on | What there is |
 |---|---|
-| All tags | `id`, `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `aria-label`, `aria-live` |
+| All tags | `id`, `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `style`, `role`, `aria-label`, `aria-live`, `aria-checked`, `aria-pressed`, `aria-selected`, `aria-expanded`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax` |
 | `label` | `htmlFor` (links to a control's `id`) |
 | `input` | `type` (text, search, email, url, tel, password, checkbox, radio, range), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `autoFocus` |
 | Checkboxes | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
@@ -48,8 +48,9 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 | `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` (see [custom title bars](WINDOW.md)) |
 | `form` | `onSubmit` |
 | `img` | `src`, `alt`, `width`, `height`, `onLoad`, `onError` |
-| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` and the like, `aria-hidden` |
+| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` and the like, `preserveAspectRatio`, `aria-hidden` |
 
+- `style={{ ... }}` sets [sizes, places and colors from values](reference/css.md#values-from-your-code). Everything else goes into a class.
 - `email`, `url` and `tel` accept text just like `text`, but do not check that it is well formed.
 - Events have `preventDefault()` and `stopPropagation()`.
 - Mouse events (`MouseEvent`) have `clientX`, `clientY`, `button` (0 left, 1 middle, 2 right), `shiftKey`, `ctrlKey`, `altKey`, `metaKey`.
@@ -99,6 +100,15 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **Check them before use** with `if`, `? :`, `&&`, `?.` or `??`. If you forget, the compiler reports an error instead of letting the app fail while someone uses it.
 - `find`, `at` and `xs[i]` may always give `undefined`. If you are sure the value is there, you can write `xs[0]!`.
 - `null` and `undefined` are different, as in JavaScript, and `== null` checks for both.
+
+### Types put together with `&`
+
+```tsx
+type Common = { label: string; disabled?: boolean };
+type SliderProps = Common & { value: number };
+```
+
+- Both sides have to be object types whose fields are known, and the same field cannot be in both.
 
 ### Utility types and `Record`
 
@@ -173,6 +183,7 @@ function describe(s: LoadState): string {
 - Tab and Shift+Tab move in the order of the code, skip disabled buttons, and show a line around where you are.
 - Enter and Space press buttons and checkboxes.
 - Screen readers see headings, buttons, fields, checkboxes, images with `alt`, and text in `aria-live`.
+- For what you build yourself, `role` and `aria-*` say what it is, such as `role="switch"` with `aria-checked`. When a `role="dialog"` closes, the keyboard goes back to where it was.
 - Lists that scroll and are made with `.map()` are announced as lists, with the number of rows and the position of each row.
 - To save memory, screen readers see only what is near the screen. Rows further away appear when you scroll to them, but whatever Tab has selected is always visible.
 - Use `tabIndex` to add something to the order or take it out. Numbers above 0 do not change the order.

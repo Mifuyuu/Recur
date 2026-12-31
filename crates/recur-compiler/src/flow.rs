@@ -683,7 +683,13 @@ impl<'a> Compiler<'a> {
         let (code, t) = self.expr(o, None)?;
         match t {
             // Whether an element is there is looked at when it is asked for something.
-            Ty::Spot => self.chained(e, rest),
+            Ty::Spot => {
+                let (inside, t) = self.chained(e, rest)?;
+                if t == Ty::Void {
+                    return Ok((inside, t));
+                }
+                Ok((format!("(if {code}.is_there() {{ Some({inside}) }} else {{ None }})"), t.opt(Nil::Undefined)))
+            }
             Ty::Opt(t, _) => {
                 let v = self.hidden("there", (*t).clone());
                 self.given.push((o.span(), v.clone()));

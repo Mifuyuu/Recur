@@ -1,7 +1,9 @@
 //! Pictures made of shapes (`<svg>`). The compiler turns every shape into a path of lines and curves;
 //! here it is filled at the size it has on screen, so it is sharp at any size and needs no memory
 //! between frames.
+use crate::path::Op;
 use crate::style::Color;
+use crate::Str;
 
 /// One picture. It fits into its box without changing its shape, in the middle.
 #[derive(Debug)]
@@ -10,7 +12,9 @@ pub struct Drawing {
     pub view: [f32; 4],
     /// Width and height it has by itself.
     pub size: [f32; 2],
-    pub shapes: &'static [Shape],
+    pub shapes: &'static [Shape<'static>],
+    /// It fills its box in both directions, whatever that does to its shape (`preserveAspectRatio="none"`).
+    pub stretch: bool,
 }
 impl Drawing {
     /// How far from the middle of `view` its shapes reach, in its own units. Curves stay within the
@@ -39,11 +43,11 @@ pub enum Ink {
     Rgba(Color),
 }
 
-#[derive(Debug)]
-pub struct Shape {
+#[derive(Clone, Copy, Debug)]
+pub struct Shape<'a> {
     /// `M`, `L`, `C` and `Z` with their points in `at`.
-    pub path: &'static [u8],
-    pub at: &'static [f32],
+    pub path: &'a [u8],
+    pub at: &'a [f32],
     pub fill: Ink,
     /// `fill-rule: evenodd`
     pub even: bool,
@@ -60,10 +64,36 @@ pub struct Stroke {
     pub miter: f32,
     pub dash: &'static [f32],
     pub dash_at: f32,
+    /// As wide as it says on screen, however large the picture is (`vectorEffect="non-scaling-stroke"`).
+    pub fixed: bool,
 }
 
-/// From the picture's own units to pixels: (a x + c y + e, b x + d y + f). It never bends anything, so
-/// one number says how much larger things get.
+/// The outline of one shape that the app draws itself: `<path d={line} />`.
+#[derive(Clone, Debug)]
+pub struct Traced {
+    pub shape: usize,
+    pub d: Str,
+    path: Vec<u8>,
+    at: Vec<f32>,
+}
+impl Traced {
+    /// One that cannot be read shows nothing.
+    pub fn new(shape: usize, d: Str) -> Traced {
+        let mut t = Traced { shape, path: Vec::new(), at: Vec::new(), d };
+        for o in crate::path::path(&t.d).unwrap_or_default() {
+            let (c, p): (u8, &[(f32, f32)]) = match &o { Op::Move(p) => (b'M', std::slice::from_ref(p)), Op::Line(p) => (b'L', std::slice::from_ref(p)), Op::Curve(p) => (b'C', p), Op::Close => (b'Z', &[]) };
+            t.path.push(c);
+            t.at.extend(p.iter().flat_map(|p| [p.0, p.1]));
+        }
+        t
+    }
+    pub fn on<'a>(&'a self, s: &Shape<'a>) -> Shape<'a> {
+        Shape { path: &self.path, at: &self.at, ..*s }
+    }
+}
+
+/// From the picture's own units to pixels: (a x + c y + e, b x + d y + f). One number says how much
+/// larger things get, unless it is stretched; then no line has a width that depends on it.
 #[derive(Clone, Copy, Debug)]
 pub struct Map {
     pub a: f32,
@@ -72,14 +102,18 @@ pub struct Map {
     pub d: f32,
     pub e: f32,
     pub f: f32,
+    /// How many pixels one CSS pixel has.
+    pub px: f32,
 }
 impl Map {
-    /// Puts `view` into a box (left, top, width, height), turned around the point `mid`.
-    pub fn new(view: &[f32; 4], to: [f32; 4], turn: f32, mid: (f32, f32)) -> Map {
-        let k = (to[2] / view[2]).min(to[3] / view[3]);
-        let (x, y) = (to[0] + (to[2] - view[2] * k) / 2.0 - view[0] * k - mid.0, to[1] + (to[3] - view[3] * k) / 2.0 - view[1] * k - mid.1);
+    /// Puts a picture into a box (left, top, width, height), turned around the point `mid`.
+    pub fn new(d: &Drawing, to: [f32; 4], turn: f32, mid: (f32, f32), px: f32) -> Map {
+        let view = &d.view;
+        let (w, h) = (to[2] / view[2], to[3] / view[3]);
+        let (w, h) = if d.stretch { (w, h) } else { (w.min(h), w.min(h)) };
+        let (x, y) = (to[0] + (to[2] - view[2] * w) / 2.0 - view[0] * w - mid.0, to[1] + (to[3] - view[3] * h) / 2.0 - view[1] * h - mid.1);
         let (s, c) = turn.to_radians().sin_cos();
-        Map { a: k * c, b: k * s, c: -k * s, d: k * c, e: c * x - s * y + mid.0, f: s * x + c * y + mid.1 }
+        Map { a: w * c, b: w * s, c: -h * s, d: h * c, e: c * x - s * y + mid.0, f: s * x + c * y + mid.1, px }
     }
     fn at(&self, x: f32, y: f32) -> P {
         (self.a * x + self.c * y + self.e, self.b * x + self.d * y + self.f)
@@ -346,7 +380,7 @@ impl Filler {
 
     /// Adds the line along a shape.
     pub fn stroke(&mut self, s: &Shape, k: &Stroke, m: &Map) {
-        let scale = m.scale();
+        let scale = if k.fixed { m.px } else { m.scale() };
         let r = k.width * scale / 2.0;
         if r <= 0.0 {
             return;
@@ -569,7 +603,7 @@ mod tests {
         f.rows(even, &[0, 0, 100, 100], |_, _, n, v| s += n as f32 * v);
         s
     }
-    const SAME: Map = Map { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+    const SAME: Map = Map { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0, px: 1.0 };
 
     #[test]
     fn areas_are_right() {
@@ -595,7 +629,7 @@ mod tests {
 
     #[test]
     fn strokes_have_their_width_corners_and_caps() {
-        let k = Stroke { ink: Ink::None, width: 4.0, cap: 0, join: 0, miter: 4.0, dash: &[], dash_at: 0.0 };
+        let k = Stroke { ink: Ink::None, width: 4.0, cap: 0, join: 0, miter: 4.0, dash: &[], dash_at: 0.0, fixed: false };
         let l = Shape { path: b"MLL", at: &[20.0, 20.0, 60.0, 20.0, 60.0, 60.0], fill: Ink::None, even: false, stroke: None };
         let mut f = Filler::default();
         let mut area = |k: &Stroke, s: &Shape| {

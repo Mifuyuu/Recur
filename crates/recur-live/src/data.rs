@@ -229,8 +229,8 @@ structs! {
     Keyframes { frames props }
     Compound { tag classes states checks }
     Rule { parts comb decls media }
-    Drawing { view size shapes }
-    Stroke { ink width cap join miter dash dash_at }
+    Drawing { view size shapes stretch }
+    Stroke { ink width cap join miter dash dash_at fixed }
 }
 impl Read for &'static Compound {
     fn read(e: &Expr, t: &Tables) -> R<&'static Compound> {
@@ -258,8 +258,8 @@ impl Read for &'static Keyframes {
         }
     }
 }
-impl Read for Shape {
-    fn read(e: &Expr, t: &Tables) -> R<Shape> {
+impl Read for Shape<'static> {
+    fn read(e: &Expr, t: &Tables) -> R<Shape<'static>> {
         Ok(Shape { path: part::<Letters>(e, "path", t)?.0, at: part(e, "at", t)?, fill: part(e, "fill", t)?, even: part(e, "even", t)?, stroke: part(e, "stroke", t)? })
     }
 }

@@ -861,7 +861,7 @@ impl Reader<'_> {
                     "read_only" => Say::ReadOnly, "id" => Say::Id, "html_for" => Say::HtmlFor, "name" => Say::Name, "radio_value" => Say::RadioValue,
                     "min" => Say::Min, "max" => Say::Max, "step" => Say::Step, "range_value" => Say::RangeValue, "default_range_value" => Say::DefaultRangeValue,
                     "max_length" => Say::MaxLength, "rows" => Say::Rows, "auto_focus" => Say::AutoFocus, "checked" => Say::Checked, "default_checked" => Say::DefaultChecked, "disabled" => Say::Disabled,
-                    "live" => Say::Live, "tab_index" => Say::TabIndex, "mark" => Say::Mark, "window_button" => Say::WindowButton, "plain_button" => Say::PlainButton, "image" => Say::Image, "on_load" => Say::OnLoad, "on_fail" => Say::OnFail, "check_keys" => Say::CheckKeys, "list_rows" => Say::ListRows,
+                    "live" => Say::Live, "tab_index" => Say::TabIndex, "mark" => Say::Mark, "style" => Say::Style, "trace" => Say::Trace, "say" => Say::Role, "window_button" => Say::WindowButton, "plain_button" => Say::PlainButton, "image" => Say::Image, "on_load" => Say::OnLoad, "on_fail" => Say::OnFail, "check_keys" => Say::CheckKeys, "list_rows" => Say::ListRows,
                     _ => return Ok(None),
                 };
                 let v: Vec<Op> = a.iter().map(|e| self.expr(e)).collect::<R<_>>()?;

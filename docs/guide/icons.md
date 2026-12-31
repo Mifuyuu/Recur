@@ -21,13 +21,15 @@ import logo from "./logo.svg";
 
 **Changing the color:** set `fill` or `stroke` to `currentColor`, then set `color` on the `<svg>` in CSS. This works with `:hover` and `transition`. As in browsers, you cannot change the colors inside an `<img>`.
 
+**Shapes from your data:** the `d` of a `<path>` can be a value, such as `<path d={line} />`. This is how the [charts](../components/line-chart.md) are drawn. With `preserveAspectRatio="none"`, the picture fills its box, and `vectorEffect="non-scaling-stroke"` keeps the lines as thin as they are.
+
 **Screen readers:** add `aria-label` or `<title>`. Without one, the icon is skipped.
 
 **Not yet** (the compiler reports an error for each)
 
 - `linearGradient`, `url(#...)`, `text`, `image`, `use`, `mask`, `clipPath`, `filter`, `<animate>`
-- Shapes that change with state. Use separate `<svg>` tags and choose one with a condition. `width` and `height` can change.
+- Shapes that change with state, other than the `d` of a `<path>`. Use separate `<svg>` tags and choose one with a condition. `width` and `height` can change.
 - `className` or `onClick` on the shapes inside. Put them on the `<svg>`.
 - `opacity` on a group with several shapes, or on a shape with both fill and stroke. Use `opacity` on the `<svg>` in CSS.
-- Strokes on shapes that are stretched in one direction, and other values of `preserveAspectRatio`
+- Strokes on shapes that are stretched in one direction, unless they have `vectorEffect="non-scaling-stroke"`, and values of `preserveAspectRatio` other than `none` and the usual one
 - `width="100%"`. Set it in CSS.

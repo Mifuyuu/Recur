@@ -21,13 +21,15 @@ import logo from "./logo.svg";
 
 **เปลี่ยนสี:** เขียน `fill` หรือ `stroke` เป็น `currentColor` แล้วตั้ง `color` ใน CSS ให้ `<svg>` ใช้กับ `:hover` และ `transition` ได้ ส่วน `<img>` เปลี่ยนสีข้างในไม่ได้ เหมือนเบราว์เซอร์
 
+**รูปทรงจากข้อมูล:** `d` ของ `<path>` เป็นค่าจากโค้ดได้ เช่น `<path d={line} />` [กราฟ](../components/line-chart.md)วาดด้วยวิธีนี้ ถ้าใส่ `preserveAspectRatio="none"` รูปจะเต็มกล่อง และ `vectorEffect="non-scaling-stroke"` ทำให้เส้นบางเท่าเดิม
+
 **ให้โปรแกรมอ่านหน้าจออ่าน:** ใส่ `aria-label` หรือ `<title>` ถ้าไม่ใส่ ไอคอนจะถูกข้าม
 
 **ยังไม่ได้** (ตัวแปลแจ้ง error ทุกข้อ)
 
 - `linearGradient`, `url(#...)`, `text`, `image`, `use`, `mask`, `clipPath`, `filter`, `<animate>`
-- รูปทรงที่เปลี่ยนตาม state ให้ใช้ `<svg>` คนละรูปแล้วเลือกด้วยเงื่อนไข ส่วน `width` กับ `height` เปลี่ยนได้
+- รูปทรงที่เปลี่ยนตาม state ยกเว้น `d` ของ `<path>` ให้ใช้ `<svg>` คนละรูปแล้วเลือกด้วยเงื่อนไข ส่วน `width` กับ `height` เปลี่ยนได้
 - `className` หรือ `onClick` กับรูปทรงข้างใน ให้ใส่ที่ `<svg>`
 - `opacity` กับกลุ่มที่มีหลายรูปทรง หรือรูปทรงที่มีทั้งพื้นและเส้น ให้ใช้ `opacity` ใน CSS ของ `<svg>`
-- เส้นของรูปทรงที่ถูกยืดด้านเดียว และ `preserveAspectRatio` แบบอื่น
+- เส้นของรูปทรงที่ถูกยืดด้านเดียว ถ้าไม่ใส่ `vectorEffect="non-scaling-stroke"` และ `preserveAspectRatio` ที่ไม่ใช่ `none` หรือแบบปกติ
 - `width="100%"` ให้ตั้งใน CSS

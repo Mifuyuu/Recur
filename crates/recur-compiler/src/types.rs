@@ -152,6 +152,15 @@ pub struct ObjTy {
     pub union: Option<UnionInfo>,
 }
 
+/// How a function that takes `want` is given a `have`, if it can take one.
+fn takes(want: &Ty, have: &Ty) -> Option<fn(&str) -> String> {
+    match want {
+        _ if want == have => Some(|v| v.into()),
+        Ty::Opt(t, _) if **t == *have => Some(|v| format!("Some({v})")),
+        _ => None,
+    }
+}
+
 impl Ty {
     pub fn array(t: Ty) -> Ty {
         Ty::Array(Rc::new(t))
@@ -173,6 +182,9 @@ impl Ty {
     }
     pub fn may_be_undefined(&self) -> bool {
         matches!(self, Ty::Nil(n) | Ty::Opt(_, n) if Nil::Undefined.within(*n))
+    }
+    pub fn is_drawn(&self) -> bool {
+        match self { Ty::Element => true, Ty::Array(t) => t.is_drawn(), _ => false }
     }
     pub fn is_copy(&self) -> bool {
         if let Ty::Opt(t, _) = self {
@@ -500,6 +512,22 @@ impl<'a> Compiler<'a> {
                 Ok(Ty::func(params, ret))
             }
             TSType::TSTypeLiteral(l) => self.members(None, None, &l.members),
+            // `Props & { size: number }`
+            TSType::TSIntersectionType(x) => {
+                let (mut fields, mut optional) = (Vec::<(String, Ty)>::new(), Vec::new());
+                for part in &x.types {
+                    let t = self.ty(part)?;
+                    let id = self.whole_object(t, "&", part.span())?;
+                    for (n, t) in self.objects[id].fields.clone() {
+                        if fields.iter().any(|f| f.0 == n) {
+                            return self.fail(part.span(), format!("Both sides of & have the field {n}, which is not supported yet"));
+                        }
+                        fields.push((n, t));
+                    }
+                    optional.extend(self.objects[id].optional.clone());
+                }
+                Ok(self.object_type(None, fields, optional))
+            }
             TSType::TSTypeReference(r) => {
                 let name = r.type_name.span().source_text(self.source()).to_string();
                 // The element in ChangeEvent<HTMLInputElement> adds nothing here.
@@ -917,6 +945,15 @@ impl<'a> Compiler<'a> {
             (Ty::EmptyArray, Ty::Array(t)) => return Ok(format!("Rc::new(Vec::<{}>::new())", self.rust(t))),
             (Ty::Nil(_), Ty::Element) => return Ok("Rc::new(|_: &mut Cx| {}) as Element".into()),
             (Ty::Opt(t, _), Ty::Element) if **t == Ty::Element => return Ok(format!("(match {code} {{ Some(v) => v, None => Rc::new(|_: &mut Cx| {{}}) as Element }})")),
+            (Ty::Str | Ty::Num, Ty::Element) => {
+                let text = match from { Ty::Num => format!("Str::from(num({code}))"), _ => code };
+                let site = self.next();
+                return Ok(format!("{{ let t: Str = {text}; Rc::new(move |cx: &mut Cx| {{ let v = t.clone(); cx.text({site}, v); }}) as Element }}"));
+            }
+            (Ty::Opt(t, _), Ty::Element) if matches!(**t, Ty::Str | Ty::Num) => {
+                let some = self.coerce("v".into(), t, to, span)?;
+                return Ok(format!("(match {code} {{ Some(v) => {some}, None => Rc::new(|_: &mut Cx| {{}}) as Element }})"));
+            }
             (Ty::Nil(n), Ty::Opt(t, m)) if n.within(*m) => return Ok(self.nothing(t)),
             (Ty::Opt(a, n), Ty::Opt(b, m)) if n.within(*m) => {
                 if a == b {
@@ -927,20 +964,25 @@ impl<'a> Compiler<'a> {
             }
             (Ty::Nil(_) | Ty::Opt(..), Ty::Opt(..)) => {}
             (_, Ty::Opt(t, _)) => return Ok(format!("Some({})", self.coerce(code, from, t, span)?)),
-            (Ty::Setter(t), Ty::Func(f)) if f.ret == Ty::Void && f.params == [(**t).clone()] => {
-                let (rt, rf) = (self.rust(t), self.rust(to));
-                return Ok(format!("{{ let s = {code}; let f: {rf} = Rc::new(move |st: &mut Store, v: {rt}| st.set(s, v)); f }}"));
+            (Ty::Setter(t), Ty::Func(f)) if f.ret == Ty::Void && f.params.len() == 1 && takes(t, &f.params[0]).is_some() => {
+                let (rp, rf, v) = (self.rust(&f.params[0]), self.rust(to), takes(t, &f.params[0]).unwrap()("v"));
+                return Ok(format!("{{ let s = {code}; let f: {rf} = Rc::new(move |st: &mut Store, v: {rp}| st.set(s, {v})); f }}"));
             }
             (Ty::Dispatch(_, a), Ty::Func(f)) if f.ret == Ty::Void && f.params == [(**a).clone()] => {
                 let (ra, rf) = (self.rust(a), self.rust(to));
                 return Ok(format!("{{ let d = {code}; let f: {rf} = Rc::new(move |st: &mut Store, a: {ra}| st.dispatch(d, a)); f }}"));
             }
-            (Ty::Func(a), Ty::Func(b)) if b.params.starts_with(&a.params) && (a.ret == b.ret || b.ret == Ty::Void) => {
+            (Ty::Func(a), Ty::Func(b)) if a.params.len() <= b.params.len() && a.params.iter().zip(&b.params).all(|(a, b)| takes(a, b).is_some()) && (a.ret == b.ret || b.ret == Ty::Void) => {
                 let rt = self.rust(to);
                 let params: String = b.params.iter().enumerate().map(|(i, p)| format!(", a{i}: {}", self.rust(p))).collect();
-                let args: String = (0..a.params.len()).map(|i| format!(", a{i}")).collect();
+                let args: String = a.params.iter().zip(&b.params).enumerate().map(|(i, (p, q))| format!(", {}", takes(p, q).unwrap()(&format!("a{i}")))).collect();
                 let end = if b.ret == Ty::Void { ";" } else { "" };
                 return Ok(format!("{{ let g = {code}; let f: {rt} = Rc::new(move |st: &mut Store{params}| {{ g(st{args}){end} }}); f }}"));
+            }
+            // Lists whose objects only differ in what they can leave out, and texts among elements.
+            (Ty::Array(a), Ty::Array(b)) if matches!((&**a, &**b), (Ty::Object(_), Ty::Object(_))) || b.is_drawn() => {
+                let one = self.coerce("v.clone()".into(), a, b, span)?;
+                return Ok(format!("Rc::new({code}.iter().map(|v| {one}).collect::<Vec<{}>>())", self.rust(b)));
             }
             (Ty::Object(a), Ty::Object(b)) => {
                 let want = self.objects[*b].fields.clone();

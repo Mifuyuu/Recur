@@ -35,7 +35,7 @@ type B = Box<Op>;
 #[derive(Clone, Copy)]
 pub enum Say {
     Text(u32), OpenNamed(Tag, u32), Click, On(On), Label, Value, DefaultValue, Placeholder, Password, ReadOnly, Id, HtmlFor, Name, RadioValue, Min, Max, Step, RangeValue, DefaultRangeValue, MaxLength, Rows, AutoFocus, Checked, DefaultChecked, Disabled,
-    Live, TabIndex, Mark, WindowButton, PlainButton, Image, OnLoad, OnFail, Svg(u32), CheckKeys, ListRows,
+    Live, TabIndex, Mark, Style, Trace, Role, WindowButton, PlainButton, Image, OnLoad, OnFail, Svg(u32), CheckKeys, ListRows,
 }
 /// What the app asks of the world outside its window.
 #[derive(Clone, Copy)]
@@ -653,6 +653,9 @@ impl Live {
             Say::Live => cx.live(num(next())? as u8),
             Say::TabIndex => cx.tab_index(num(next())?),
             Say::Mark => match next() { V::Node(r) => cx.mark(r), v => return wrong("a ref", &v) },
+            Say::Style => cx.style(text(next())?),
+            Say::Trace => cx.trace(num(next())?, text(next())?),
+            Say::Role => cx.say(num(next())?, num(next())?),
             Say::WindowButton => cx.window_button(num(next())?),
             Say::PlainButton => cx.plain_button(),
             Say::Image => {
@@ -1169,6 +1172,7 @@ pub fn method(name: &str) -> Option<One> {
 pub fn method_two(name: &str) -> Option<Pair> {
     Some(match name {
         "put" => |a, b| match a { V::Ref(r) => { r.put(b); Ok(V::Nothing) } a => wrong("a ref", &a) },
+        "side" => |a, b| match a { V::Node(r) => Ok(V::Num(r.side(num(b)?))), a => wrong("a ref", &a) },
         "contains" => |a, b| Ok(V::Bool(text(a)?.contains(&*text(b)?))),
         "starts_with" => |a, b| Ok(V::Bool(text(a)?.starts_with(&*text(b)?))),
         "ends_with" => |a, b| Ok(V::Bool(text(a)?.ends_with(&*text(b)?))),

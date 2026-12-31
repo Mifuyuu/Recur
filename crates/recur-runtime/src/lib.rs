@@ -21,6 +21,7 @@ pub mod native;
 #[cfg(feature = "pictures")]
 pub mod outside;
 pub mod paint;
+pub mod path;
 pub mod rows;
 mod select;
 pub mod store;

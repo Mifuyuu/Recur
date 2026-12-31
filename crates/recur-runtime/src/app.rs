@@ -168,8 +168,9 @@ impl Session {
             self.ui.needs_paint = true;
             self.ui.settle_focus();
             self.settle_once();
+            self.ui.note_places();
             if let Some(id) = self.ui.want_focus.take() {
-                self.focus(id, true);
+                self.focus_by_app(id);
             }
             self.store.run_effects(gone);
             self.run_clipboard();
@@ -230,15 +231,15 @@ impl Session {
     fn grant_wishes(&mut self) {
         use crate::later::Wish;
         for (r, w) in std::mem::take(&mut self.store.wishes) {
-            let id = r.0.get();
+            let id = r.0.node.get();
             if id == NONE {
                 continue;
             }
             match w {
-                Wish::Focus if self.ui.can_focus(id) => self.focus(id, true),
+                Wish::Focus if self.ui.can_focus(id) => self.focus_by_app(id),
                 Wish::Blur if self.ui.focused == id => self.focus(NONE, false),
                 Wish::Select if self.ui.can_focus(id) => {
-                    self.focus(id, true);
+                    self.focus_by_app(id);
                     if let Some(e) = self.ui.edit_mut(id) {
                         e.select(0, e.text.len());
                     }
@@ -325,6 +326,7 @@ impl Session {
             // Effects of rows that came or went, or hover/scroll handlers, changed something.
             self.flush();
         }
+        self.ui.note_places();
         self.hover_told = false;
     }
     fn settle_once(&mut self) {
@@ -537,6 +539,14 @@ impl Session {
     }
 
     // ---- focus ----
+
+    /// Shows `:focus-visible` only to people who use the keyboard, as browsers do.
+    fn focus_by_app(&mut self, id: u32) {
+        self.focus(id, self.by_keys || self.pointer.0 < 0.0);
+        if self.ui.focused == id {
+            self.ui.reveal(self.ui.node(id).parent, self.ui.seen_box(id));
+        }
+    }
 
     fn focus(&mut self, id: u32, visible: bool) {
         let old = self.ui.focused;
@@ -1687,6 +1697,7 @@ impl Session {
     }
     /// Without transitions, for people who asked their system for less movement.
     pub fn set_calm(&mut self, on: bool) {
+        self.store.calm = on;
         self.ui.set_calm(on);
         self.settle();
     }

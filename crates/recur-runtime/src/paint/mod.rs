@@ -7,7 +7,7 @@ use crate::select::At;
 use crate::style::{BorderPaint, BorderStyle, Color, Fit, Marker, Outer, Tag, TextAlign, TextStyle, WhiteSpace, CHECKED, DISABLED, LINE_THROUGH, UNDERLINE};
 use crate::color::Colored;
 use crate::text::{rasterize, Fonts, Mask, LEAN};
-use crate::vector::{Drawing, Filler, Ink, Map, Shape, Stroke};
+use crate::vector::{Drawing, Filler, Ink, Map, Shape, Stroke, Traced};
 use shade::Blend;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -30,8 +30,8 @@ pub struct Clip {
 
 static TICK: Drawing = Drawing { view: [0.0, 0.0, 16.0, 16.0], size: [16.0, 16.0], shapes: &[Shape {
     path: b"MLL", at: &[4.3, 8.4, 6.9, 10.9, 11.8, 5.4], fill: Ink::None, even: false,
-    stroke: Some(&Stroke { ink: Ink::Current(1.0), width: 1.9, cap: 1, join: 1, miter: 4.0, dash: &[], dash_at: 0.0 }),
-}] };
+    stroke: Some(&Stroke { ink: Ink::Current(1.0), width: 1.9, cap: 1, join: 1, miter: 4.0, dash: &[], dash_at: 0.0, fixed: false }),
+}], stretch: false };
 pub const SOLID_BORDERS: [BorderStyle; 4] = [BorderStyle::Solid; 4];
 
 /// A box in device pixels. Sides and corners are ordered as in CSS.
@@ -516,9 +516,11 @@ impl Walk<'_> {
         }
     }
 
-    /// The shapes of a picture. `to` is left, top, width and height in device pixels.
-    fn drawing(&mut self, d: &Drawing, to: [f32; 4], turn: f32, mid: (f32, f32), ink: Color, clip: &Clip) {
-        let m = Map::new(&d.view, to, turn, mid);
+    /// The shapes of a picture. `to` is left, top, width and height in device pixels. `traced` are the outlines
+    /// that the app gives itself.
+    #[allow(clippy::too_many_arguments)]
+    fn drawing(&mut self, d: &Drawing, traced: &[Traced], to: [f32; 4], turn: f32, mid: (f32, f32), ink: Color, clip: &Clip) {
+        let m = Map::new(d, to, turn, mid, self.k);
         let mut f = Filler::default();
         let mut clip = *clip;
         if turn == 0.0 {
@@ -539,7 +541,8 @@ impl Walk<'_> {
             Ink::Rgba(c) => c,
             Ink::Current(a) => ink & 0xff_ffff | (((ink >> 24) as f32 * a + 0.5) as u32) << 24,
         };
-        for s in d.shapes {
+        for (i, s) in d.shapes.iter().enumerate() {
+            let s = &traced.iter().find(|t| t.shape == i).map_or(*s, |t| t.on(s));
             let c = color(s.fill);
             if c >> 24 > 0 {
                 f.fill(s, &m);
@@ -947,7 +950,8 @@ impl Walk<'_> {
                 if turn != 0.0 {
                     inner = *clip;
                 }
-                self.drawing(d, to, turn, mid, ink, &inner);
+                let traced = self.ui.more_of(id).and_then(|m| m.traced.clone()).unwrap_or_default();
+                self.drawing(d, &traced, to, turn, mid, ink, &inner);
             }
             return;
         }
@@ -966,7 +970,7 @@ impl Walk<'_> {
             return;
         }
         let to = [x, y, w, h].map(|v| v * self.k);
-        self.drawing(&TICK, to, 0.0, (0.0, 0.0), self.ui.style_of(id).text.color, clip);
+        self.drawing(&TICK, &[], to, 0.0, (0.0, 0.0), self.ui.style_of(id).text.color, clip);
     }
 
     /// Checked state of `<input type="radio">`: accent ring and centered dot.

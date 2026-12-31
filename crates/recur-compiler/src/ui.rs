@@ -224,6 +224,8 @@ pub struct Compiler<'a> {
     pub pictures: Vec<PictureFile>,
     /// Shapes of every `<svg>`, as Rust, each once.
     pub drawings: Vec<String>,
+    /// Some `style` sets `opacity`.
+    pub see_through: bool,
     pub drawn: Vec<DrawnFile>,
     /// Most memory pictures may use, in bytes, and the folder of the app.
     pub image_memory: usize,
@@ -259,7 +261,7 @@ impl<'a> Compiler<'a> {
         Compiler {
             arena, modules: Vec::new(), module: 0, globals: Vec::new(), types: Vec::new(), objects: Vec::new(), reordered: Vec::new(), listed: Vec::new(), blank: Vec::new(), turned: Vec::new(), patches: Vec::new(), frame: Frame::new(Ret::Infer(None)),
             out: String::new(), counter: 0, css: Css::default(), class_names: Vec::new(), worn: Some(BTreeSet::new()), diags: Vec::new(),
-            css_files: Vec::new(), own_css: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(), kinds: Default::default(), only_some: Default::default(), covered: Default::default(), ran: Default::default(),
+            css_files: Vec::new(), own_css: Vec::new(), pictures: Vec::new(), drawings: Vec::new(), see_through: false, drawn: Vec::new(), image_memory: 0, root: PathBuf::new(), packages: Vec::new(), native: Default::default(), closes: false, given: Vec::new(), risky: false, failing: Default::default(), kinds: Default::default(), only_some: Default::default(), covered: Default::default(), ran: Default::default(),
         }
     }
 
@@ -1045,6 +1047,16 @@ impl<'a> Compiler<'a> {
             Expression::BinaryExpression(b) if b.operator == oxc_syntax::operator::BinaryOperator::Addition => joined(self.texts(&b.left, module, depth)?, self.texts(&b.right, module, depth)?),
             Expression::ConditionalExpression(c) => either(&c.consequent, &c.alternate),
             Expression::LogicalExpression(l) => either(&l.left, &l.right),
+            Expression::TSNonNullExpression(x) => self.texts(&x.expression, module, depth),
+            // `COLORS[i]`, one of a list that is written in the file.
+            Expression::ComputedMemberExpression(m) => {
+                let Expression::Identifier(i) = m.object.without_parentheses() else { return None };
+                if depth == 0 && self.frame.scopes.iter().any(|s| s.contains_key(i.name.as_str())) {
+                    return None;
+                }
+                let (Expression::ArrayExpression(a), m) = self.const_in(module, &i.name)? else { return None };
+                Some(a.elements.iter().map(|x| self.texts(x.as_expression()?, m, depth + 1)).collect::<Option<Vec<_>>>()?.concat())
+            }
             // A name inside a function can be another than the one of the file.
             Expression::Identifier(i) if depth < 8 && (depth > 0 || !self.frame.scopes.iter().any(|s| s.contains_key(i.name.as_str()))) => {
                 let (x, m) = self.const_in(module, &i.name)?;

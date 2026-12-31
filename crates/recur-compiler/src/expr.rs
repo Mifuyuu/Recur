@@ -380,7 +380,16 @@ impl<'a> Compiler<'a> {
     }
     /// `inputRef.current?.focus()`
     fn spot(&mut self, o: &str, name: &str, args: &'a [Argument<'a>], span: Span) -> R<(String, Ty)> {
-        let w = match name { "focus" => "Focus", "blur" => "Blur", "select" => "Select", "scrollIntoView" => "Show", _ => return self.fail_hint(span, format!("The ref of a tag has no {name} yet"), "Available: focus(), blur(), select() and scrollIntoView()") };
+        if name == "getBoundingClientRect" && args.is_empty() {
+            if self.frame.drawing {
+                return self.fail_hint(span, "getBoundingClientRect cannot be called while rendering", "The page has no sizes yet. Call it in useEffect or in an event");
+            }
+            const SIDES: [&str; 6] = ["left", "top", "width", "height", "right", "bottom"];
+            let t = self.object_type(Some("DOMRect".into()), SIDES.map(|s| (s.to_string(), Ty::Num)).to_vec(), Vec::new());
+            let sides: String = SIDES.iter().enumerate().map(|(i, s)| format!("f_{s}: r.side({i}f64), ")).collect();
+            return Ok((format!("{{ let r = {o}; {} {{ {sides}}} }}", self.rust(&t)), t));
+        }
+        let w = match name { "focus" => "Focus", "blur" => "Blur", "select" => "Select", "scrollIntoView" => "Show", _ => return self.fail_hint(span, format!("The ref of a tag has no {name} yet"), "Available: focus(), blur(), select(), scrollIntoView() and getBoundingClientRect()") };
         if !args.is_empty() {
             return self.fail(args[0].span(), format!("{name} takes no values here"));
         }
@@ -580,6 +589,16 @@ impl<'a> Compiler<'a> {
                         return Err(());
                     }
                 }
+            }
+        }
+        if let (Expression::CallExpression(c), "matches") = (&m.object, name) {
+            let asks = match &c.callee { Expression::Identifier(i) => i.name == "matchMedia", Expression::StaticMemberExpression(w) => w.property.name == "matchMedia" && matches!(&w.object, Expression::Identifier(i) if i.name == "window"), _ => false };
+            if asks {
+                let calm = matches!(&c.arguments[..], [Argument::StringLiteral(s)] if s.value.as_str().is_some_and(|s| s.replace(' ', "") == "(prefers-reduced-motion:reduce)"));
+                if !calm {
+                    return self.fail_hint(c.span, "matchMedia can only ask for less movement here", "Write matchMedia(\"(prefers-reduced-motion: reduce)\").matches, and use @media in CSS for everything else");
+                }
+                return Ok((format!("{}.window_is(2f64)", self.frame.st), Ty::Bool));
             }
         }
         let (o, t) = self.expr(&m.object, None)?;
@@ -1038,7 +1057,9 @@ impl<'a> Compiler<'a> {
                 match name {
                     "map" => {
                         count(self, 1)?;
-                        let (f, r) = self.callback(args[0], &[item, Ty::Num], None)?;
+                        // `rows={list.map((x) => [x.name, <b>{x.price}</b>])}`: the texts in it are to be drawn. An object can leave fields out.
+                        let drawn = want.and_then(|w| match w { Ty::Array(t) if t.is_drawn() || matches!(**t, Ty::Object(_)) => Some(&**t), _ => None });
+                        let (f, r) = self.callback(args[0], &[item, Ty::Num], drawn)?;
                         if r == Ty::Void || r.is_vague() {
                             return self.fail(args[0].span(), "The function in map must return a value");
                         }
@@ -1494,6 +1515,30 @@ impl<'a> Compiler<'a> {
 
     // ---- lists, objects, text ----
 
+    /// The type of `[{ label: "a" }, { label: "b", off: true }]`. As in TypeScript, what some of them do not have is optional.
+    fn mixed_objects(&mut self, a: &'a ArrayExpression<'a>) -> R<Option<Ty>> {
+        let names = |e: &ArrayExpressionElement| match e {
+            ArrayExpressionElement::ObjectExpression(o) => o.properties.iter().map(|p| match p { ObjectPropertyKind::ObjectProperty(p) => key_name(&p.key), _ => None }).collect::<Option<Vec<_>>>(),
+            _ => None,
+        };
+        let Some(names) = a.elements.iter().map(names).collect::<Option<Vec<_>>>() else { return Ok(None) };
+        if names.iter().all(|n| n.len() == names[0].len() && n.iter().all(|k| names[0].contains(k))) {
+            return Ok(None);
+        }
+        let mut fields = Vec::<(String, Ty)>::new();
+        for e in &a.elements {
+            let (_, Ty::Object(id)) = self.expr(e.to_expression(), None)? else { return Ok(None) };
+            for (n, t) in self.objects[id].fields.clone() {
+                if !fields.iter().any(|f| f.0 == n) {
+                    let everywhere = names.iter().all(|k| k.contains(&n));
+                    fields.push((n, if everywhere { t } else { t.opt(crate::types::Nil::Undefined) }));
+                }
+            }
+        }
+        let optional = fields.iter().map(|f| f.0.clone()).filter(|n| !names.iter().all(|k| k.contains(n))).collect();
+        Ok(Some(self.object_type(None, fields, optional)))
+    }
+
     fn array(&mut self, a: &'a ArrayExpression<'a>, want: Option<&Ty>) -> R<(String, Ty)> {
         let mut item = match want { Some(Ty::Array(t)) => Some((**t).clone()), _ => None };
         if a.elements.is_empty() {
@@ -1501,6 +1546,9 @@ impl<'a> Compiler<'a> {
                 Some(t) => (format!("Rc::new(Vec::<{}>::new())", self.rust(&t)), Ty::array(t)),
                 None => ("Rc::new(Vec::new())".into(), Ty::EmptyArray),
             });
+        }
+        if item.is_none() {
+            item = self.mixed_objects(a)?;
         }
         let mut code = String::new();
         for e in &a.elements {
@@ -1557,7 +1605,7 @@ impl<'a> Compiler<'a> {
         Ok((code, known))
     }
     /// The name of a field in `{ name: 1 }`, or in `{ [Status.Open]: 1 }`.
-    fn field_name(&mut self, p: &'a ObjectProperty<'a>) -> R<String> {
+    pub fn field_name(&mut self, p: &'a ObjectProperty<'a>) -> R<String> {
         if p.method || p.kind != PropertyKind::Init {
             return self.fail(p.span, "Only name: value can go here");
         }

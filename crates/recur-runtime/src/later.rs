@@ -198,17 +198,24 @@ impl Turn {
 
 /// `useRef<HTMLInputElement>(null)`: an element, while it is on the page.
 #[derive(Clone)]
-pub struct NodeRef(pub(crate) Rc<Cell<u32>>);
+pub struct NodeRef(pub(crate) Rc<Spot>);
+/// The element, and where it was when the page was last laid out: left, top, width and height.
+pub(crate) struct Spot { pub node: Cell<u32>, pub at: Cell<[f32; 4]> }
 /// What an app can ask of an element.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Wish { Focus, Blur, Select, Show }
 impl NodeRef {
     #[allow(clippy::new_without_default)]
     pub fn new() -> NodeRef {
-        NodeRef(Rc::new(Cell::new(crate::dom::NONE)))
+        NodeRef(Rc::new(Spot { node: Cell::new(crate::dom::NONE), at: Cell::default() }))
     }
     pub fn is_there(&self) -> bool {
-        self.0.get() != crate::dom::NONE
+        self.0.node.get() != crate::dom::NONE
+    }
+    /// `getBoundingClientRect()`: left, top, width, height, right and bottom.
+    pub fn side(&self, which: f64) -> f64 {
+        let r = self.0.at.get().map(|v| v as f64);
+        match which as u8 { 4 => r[0] + r[2], 5 => r[1] + r[3], n => r[n as usize & 3] }
     }
     /// Done once the page is as the app wants it, so that this also works for what was only just added.
     pub fn wish(&self, st: &mut Store, w: Wish) {

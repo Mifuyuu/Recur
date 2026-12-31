@@ -63,9 +63,15 @@ fn code_that_is_not_supported() {
         ("return <p onChange={() => {}}>a</p>;", 4, "onChange"),
         ("return <input onChange={(e) => console.log(e.key)} />;", 4, ".key"),
         ("return <input onKeyDown={(e) => console.log(e.clientX)} />;", 4, ".clientX of an event is not supported yet"),
-        ("return <select></select>;", 4, "Use several buttons instead"),
+        ("return <select></select>;", 4, "Use Select from recur/ui"),
         ("return <divv>x</divv>;", 4, "Did you mean div"),
-        ("return <div style={{ color: \"red\" }}>x</div>;", 4, "style={{...}} is not supported yet"),
+        ("return <div style={{ padding: 8 }}>x</div>;", 4, "padding in style is not supported yet"),
+        ("return <div style={{ widt: 8 }}>x</div>;", 4, "Did you mean width"),
+        ("return <div style={{ width: \"4em\" }}>x</div>;", 4, "width cannot be \"4em\" here"),
+        ("return <div style={{ color: \"rde\" }}>x</div>;", 4, "is not a color"),
+        ("return <div style={{ opacity: \"1\" }}>x</div>;", 4, "Use a number"),
+        ("const s = { width: 8 }; return <div style={s}>x</div>;", 4, "written right there"),
+        ("return <div role=\"buton\">x</div>;", 4, "This role is not supported yet"),
         ("return <div class=\"a\">x</div>;", 4, "Use className"),
         ("return <div title=\"x\">x</div>;", 4, "title on <div> is not supported yet"),
         ("return <div onDragStart={() => {}}>x</div>;", 4, "onDragStart on <div> is not supported yet"),
@@ -685,7 +691,7 @@ fn drawings_that_are_not_supported() {
         ("<svg />", "viewBox"),
         ("<svg viewBox=\"0 0 24\"><path d=\"M0 0h1\" /></svg>", "four numbers"),
         ("<svg viewBox={n}><path d=\"M0 0h1\" /></svg>", "written right there"),
-        ("<svg viewBox=\"0 0 9 9\"><path d={n} /></svg>", "written right there"),
+        ("<svg viewBox=\"0 0 9 9\"><circle r={n} /></svg>", "written right there"),
         ("<svg viewBox=\"0 0 9 9\"><path d=\"M0 0h\" /></svg>", "not enough numbers"),
         ("<svg viewBox=\"0 0 9 9\"><path /></svg>", "needs d"),
         ("<svg viewBox=\"0 0 9 9\">{n && <path d=\"M0 0h1\" />}</svg>", "while the app runs"),
@@ -695,7 +701,7 @@ fn drawings_that_are_not_supported() {
         ("<svg viewBox=\"0 0 9 9\"><circle r=\"3\" fill=\"rde\" /></svg>", "fill=\"rde\""),
         ("<svg viewBox=\"0 0 9 9\"><text>a</text></svg>", "Text in an <svg>"),
         ("<svg viewBox=\"0 0 9 9\">สวัสดี</svg>", "Text in an <svg>"),
-        ("<svg viewBox=\"0 0 9 9\" preserveAspectRatio=\"none\" />", "preserveAspectRatio"),
+        ("<svg viewBox=\"0 0 9 9\" preserveAspectRatio=\"xMinYMin\" />", "preserveAspectRatio"),
         ("<svg viewBox=\"0 0 9 9\" role=\"button\" />", "role"),
         ("<svg viewBox=\"0 0 9 9\" src=\"a\" />", "src on <svg> is not supported yet"),
         ("<path d=\"M0 0h1\" />", "inside an <svg>"),
@@ -1247,3 +1253,56 @@ fn context_and_custom_hooks_errors() {
     }
 }
 
+
+/// Forms that components are written in, all of which TypeScript takes too.
+#[test]
+fn what_components_are_made_of() {
+    let source = r##"import { useRef, useState, type ReactNode } from "recur";
+import "./app.css";
+type Named = { label: string; hint?: string };
+type RowProps = Named & { value: number; open?: boolean; children?: ReactNode };
+const COLORS = ["one", "two"];
+
+function Row({ label, hint, value, open = false, children }: RowProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(0);
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    <div
+      ref={box}
+      className={COLORS[value % 2]!}
+      role={open ? "listbox" : "menu"}
+      aria-label={label}
+      aria-expanded={open}
+      style={{ width: `${value}%`, height: open ? "auto" : 0, left: calm ? undefined : value, opacity: value / 100, backgroundColor: "white" }}
+      onClick={() => setWide(box.current?.getBoundingClientRect().width ?? 0)}
+    >
+      {hint} {wide}
+      {open && children}
+      <svg viewBox="0 0 10 10" preserveAspectRatio="none">
+        <path d={`M0 0L${value} 5`} fill="none" stroke="#ff0000" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+}
+
+export default function App() {
+  const [day, setDay] = useState<Date | null>(null);
+  const pick = (then: (d: Date) => void) => <button onClick={() => then(new Date())}>{day ? `${day.getDate()}` : "none"}</button>;
+  const rows = [{ label: "a", value: 1 }, { label: "b", value: 2, hint: "h" }];
+  const cells: ReactNode[][] = [["text", 5, <b>bold</b>]];
+  return (
+    <div>
+      {pick(setDay)}
+      {rows.map((r) => <Row key={r.label} label={r.label} value={r.value} hint={r.hint} open>{r.value}</Row>)}
+      {cells.map((c, n) => <p key={n}>{c.map((x, i) => <span key={i}>{x}</span>)}</p>)}
+    </div>
+  );
+}
+"##;
+    let r = run(source, ".one { top: 0; }\n.two { top: 1px; }\n.three { top: 2px; }");
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
+    // The names in COLORS are known, so what is not among them can still be left out.
+    assert!(r.warnings.is_empty() && r.rust.contains("\"two\"") && !r.rust.contains("\"three\""), "{:#?}", r.warnings);
+    error("type A = { x: number } & { x: string };\nexport default function App() { const a: A = { x: 1 }; return <p>{a.x}</p>; }", "", 1, "Both sides of & have the field x");
+}

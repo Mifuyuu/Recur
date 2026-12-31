@@ -36,6 +36,20 @@ Not available yet: `!important`, `em`, `min()`, `max()`, `clamp()`, `border-radi
 - If the user has turned off animations in Windows or macOS, `transition` changes happen at once. Recur does not read this setting on Linux yet.
 - Three finer rules of `position` differ from browsers. See [differences from browsers](../LANGUAGE.md#differences-from-browsers).
 
+## Values from your code
+
+A class cannot know how far a download is. For that, set `style` on the tag:
+
+```tsx
+<div className="bar"><div className="done" style={{ width: `${percent}%` }} /></div>
+<div className="mark" style={{ left: x, top: y, backgroundColor: color }} />
+```
+
+- Sizes and places: `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `top`, `right`, `bottom`, `left`. A number is in pixels. Texts can be in `px`, `%`, `vw` and `vh`, or `auto`.
+- Also `opacity`, `flexGrow`, `aspectRatio`, and `color` and `backgroundColor` as hex colors
+- `undefined` leaves a value to the classes. Otherwise `style` wins over them, as in a browser.
+- Everything else goes into a class in a `.css` file, where the compiler can check it.
+
 ## Animation
 
 ```css

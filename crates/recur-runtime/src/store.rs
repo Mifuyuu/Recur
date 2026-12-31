@@ -146,6 +146,8 @@ pub struct Store {
     pub(crate) window: (bool, bool),
     /// `useWindow` is used, so a change there is worth drawing.
     pub(crate) window_seen: bool,
+    /// Whether things should not move much.
+    pub(crate) calm: bool,
     /// Dark or light, if the app chose with `setTheme`.
     pub(crate) theme: Option<bool>,
     /// What `showMenu` was asked for.
@@ -231,8 +233,11 @@ impl Store {
     pub fn ask_window(&mut self, which: f64) {
         self.asks.extend(crate::bar::Ask::of(which as u8));
     }
-    /// `useWindow().maximized` and `.focused`
+    /// `useWindow().maximized` and `.focused`, and what `matchMedia` says of less movement.
     pub fn window_is(&mut self, which: f64) -> bool {
+        if which == 2.0 {
+            return self.calm;
+        }
         self.window_seen = true;
         if which == 0.0 { self.window.0 } else { self.window.1 }
     }

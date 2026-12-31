@@ -2,6 +2,7 @@
 use crate::css::TAGS;
 use crate::diag::closest;
 use crate::expr::{has_text_instead, join, literal, number, Part};
+use recur_runtime::dom::ROLES;
 use crate::types::{Ev, TagLit, Ty};
 use crate::ui::{contains_return, Body, Compiler, Ret, Sig, R};
 use oxc_ast::ast::*;
@@ -20,6 +21,10 @@ fn draws(e: &Expression) -> bool {
         }),
         _ => false,
     }
+}
+
+fn role_number(name: &str) -> Option<String> {
+    ROLES.iter().position(|r| *r == name).map(|i| format!("{}f64", i + 1))
 }
 
 /// `list.map(item => ...)`
@@ -92,6 +97,22 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// `{open && children}`: an element from elsewhere, and not a text.
+    fn is_node_if(&mut self, e: &'a Expression<'a>) -> bool {
+        let Expression::LogicalExpression(l) = e.without_parentheses() else { return false };
+        if l.operator != LogicalOperator::And || !matches!(l.right.without_parentheses(), Expression::Identifier(_) | Expression::StaticMemberExpression(_)) {
+            return false;
+        }
+        let (yes, said) = (self.proves(&l.left).0, self.diags.len());
+        let found = self.with(yes, |c| c.expr(&l.right, None));
+        self.diags.truncate(said);
+        match found {
+            Ok((_, Ty::Opt(t, _))) => t.is_drawn(),
+            Ok((_, t)) => t.is_drawn(),
+            Err(()) => false,
         }
     }
 
@@ -294,7 +315,7 @@ impl<'a> Compiler<'a> {
             let hint = match tag {
                 "a" => "Use button instead (links cannot be opened yet)".to_string(),
                 "u" | "s" | "mark" | "kbd" | "sub" | "sup" => "Use span and style it with CSS".to_string(),
-                "select" | "option" => "Use several buttons instead".to_string(),
+                "select" | "option" => "Use Select from recur/ui".to_string(),
                 t if t == "g" || crate::svg::SHAPES.contains(&t) => "It only works inside an <svg>".to_string(),
                 "canvas" => "Use <svg> or <img> instead".to_string(),
                 "video" | "picture" => "Use <img> with a .png, .jpg or .svg file".to_string(),
@@ -513,6 +534,30 @@ impl<'a> Compiler<'a> {
                     let c = self.typed(a, &Ty::Str)?;
                     let _ = write!(rest, "{{ let v = {c}; cx.label(v); }}\n");
                 }
+                "role" if tag != "svg" => {
+                    let v = match &a.value {
+                        Some(JSXAttributeValue::ExpressionContainer(x)) => x.expression.as_expression().map(|e| self.role(e)).transpose()?.flatten(),
+                        _ => self.fixed(a).and_then(|v| role_number(&v)),
+                    };
+                    let Some(v) = v else {
+                        return self.fail_hint(a.span, "This role is not supported yet, or it is not written right there", format!("Available: {}", ROLES.join(", ")));
+                    };
+                    let _ = write!(rest, "{{ let v = {v}; cx.say(0f64, v); }}\n");
+                }
+                x @ ("aria-checked" | "aria-pressed" | "aria-selected" | "aria-expanded") => {
+                    let c = self.typed(a, &Ty::Bool)?;
+                    let i = match x { "aria-checked" | "aria-pressed" => 1, "aria-selected" => 2, _ => 3 };
+                    let _ = write!(rest, "{{ let v = if {c} {{ 1f64 }} else {{ 0f64 }}; cx.say({i}f64, v); }}\n");
+                }
+                x @ ("aria-valuenow" | "aria-valuemin" | "aria-valuemax") => {
+                    let c = self.number(a)?;
+                    let i = match x { "aria-valuenow" => 4, "aria-valuemin" => 5, _ => 6 };
+                    let _ = write!(rest, "{{ let v = {c}; cx.say({i}f64, v); }}\n");
+                }
+                "style" => {
+                    let c = self.own_style(a)?;
+                    let _ = write!(rest, "{{ let v = {c}; cx.style(v); }}\n");
+                }
                 "aria-live" => match &a.value {
                     Some(JSXAttributeValue::StringLiteral(s)) if matches!(s.value.as_str(), Some("polite" | "assertive" | "off")) => {
                         let level = match s.value.as_str() { Some("polite") => 1, Some("assertive") => 2, _ => 0 };
@@ -566,7 +611,6 @@ impl<'a> Compiler<'a> {
                 "width" if matches!(tag, "img" | "svg") => size[0] = Some(self.number(a)?),
                 "height" if matches!(tag, "img" | "svg") => size[1] = Some(self.number(a)?),
                 "class" => return self.fail(n.span, "Use className instead of class"),
-                "style" => return self.fail_hint(n.span, "style={{...}} is not supported yet", "Write a class in a .css file and choose it with className"),
                 "autoComplete" | "spellCheck" | "name" => return self.fail_hint(n.span, format!("{} has no effect in Recur", n.name), "You can remove it"),
                 x if x.starts_with("on") => return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), "Every tag has: onClick, onContextMenu, onKeyDown, onFocus and onBlur. Fields also have onChange, and form has onSubmit"),
                 x => {
@@ -581,7 +625,7 @@ impl<'a> Compiler<'a> {
                         "textarea" => "<textarea> has value, defaultValue, onChange, placeholder, rows, maxLength, readOnly, disabled and autoFocus",
                         "VirtualList" => "<VirtualList> has items, className, tabIndex, aria-label and the same events as div",
                         "button" => "<button> has type, disabled and autoFocus",
-                        _ => "Every tag has: id, className, key, tabIndex, aria-label and aria-live",
+                        _ => "Every tag has: id, className, style, key, tabIndex, role, aria-label, aria-live, aria-checked, aria-pressed, aria-selected, aria-expanded and aria-valuenow",
                     };
                     return self.fail_hint(n.span, format!("{x} on <{tag}> is not supported yet"), has);
                 }
@@ -599,11 +643,84 @@ impl<'a> Compiler<'a> {
             if let Some(label) = self.drawn_title(e).filter(|_| !given("aria-label")) {
                 let _ = write!(rest, "cx.label({});\n", literal(&label));
             }
-            let n = self.shapes(e)?;
+            let n = self.shapes(e, &mut rest)?;
             return Ok(format!("{open}{rest}{{ let (w, h) = ({w}, {h}); cx.svg(&D{n}, w, h); }}\ncx.close();\n"));
         }
         let children = if long { self.virtual_list(e, span)? } else { self.children(&e.children)? };
         Ok(format!("{open}{rest}{children}cx.close();\n"))
+    }
+
+    /// `style={{ width: `${part}%` }}` as CSS, for what is only known while the app runs.
+    fn own_style(&mut self, a: &'a JSXAttribute<'a>) -> R<String> {
+        const LENGTHS: [&str; 10] = ["width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight", "top", "right", "bottom", "left"];
+        const NUMBERS: [&str; 3] = ["opacity", "flexGrow", "aspectRatio"];
+        const COLORS: [&str; 2] = ["color", "backgroundColor"];
+        let x = match &a.value { Some(JSXAttributeValue::ExpressionContainer(x)) => x.expression.as_expression().map(|x| x.without_parentheses()), _ => None };
+        let Some(Expression::ObjectExpression(o)) = x else { return self.fail_hint(a.span, "style must be an object that is written right there", "Such as style={{ width: `${part}%` }}") };
+        let mut parts = Vec::new();
+        for p in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(p) = p else { return self.fail_hint(p.span(), "... in style is not supported yet", "Write every part out") };
+            let name = self.field_name(p)?;
+            let known = [&LENGTHS[..], &NUMBERS, &COLORS].concat();
+            if !known.contains(&name.as_str()) {
+                let hint = match closest(&name, known.iter().copied()) { Some(k) => format!("Did you mean {k}?"), None => format!("Write a class in a .css file and choose it with className. style has {}", known.join(", ")) };
+                return self.fail_hint(p.key.span(), format!("{name} in style is not supported yet"), hint);
+            }
+            let kind = (LENGTHS.contains(&name.as_str()), COLORS.contains(&name.as_str()));
+            let said = self.style_value(&name, kind, &p.value)?;
+            // Neighbouring texts are written as one.
+            for q in std::iter::once(Part::Text(format!("{name}:"))).chain(said).chain([Part::Text(";".into())]) {
+                match (parts.last_mut(), q) { (Some(Part::Text(a)), Part::Text(b)) => a.push_str(&b), (_, q) => parts.push(q) }
+            }
+        }
+        self.see_through |= o.properties.iter().any(|p| matches!(p, ObjectPropertyKind::ObjectProperty(p) if crate::types::key_name(&p.key).is_some_and(|k| k == "opacity")));
+        Ok(join(parts))
+    }
+
+    /// One value of `style={{ ... }}`, as CSS. `open ? "auto" : 0` can mix texts and numbers.
+    fn style_value(&mut self, name: &str, (length, color): (bool, bool), e: &'a Expression<'a>) -> R<Vec<Part>> {
+        if let Expression::ConditionalExpression(c) = e.without_parentheses() {
+            let test = self.condition(&c.test)?;
+            let (yes, no) = self.proves(&c.test);
+            let a = self.with(yes, |x| x.style_value(name, (length, color), &c.consequent))?;
+            let b = self.with(no, |x| x.style_value(name, (length, color), &c.alternate))?;
+            return Ok(vec![Part::Str(format!("(if {test} {{ {} }} else {{ {} }})", join(a), join(b)))]);
+        }
+        let (at, (c, t)) = (e.span(), self.expr(e, None)?);
+        if matches!(t, Ty::Nil(_)) {
+            return Ok(Vec::new());
+        }
+        let is_number = t == Ty::Num;
+        if !is_number && t != Ty::Str && !matches!(t, Ty::Opt(..)) || is_number && color || !is_number && !length && !color {
+            let like = if color { "Use a text, such as \"#0ea5e9\"" } else if length { "Use a number for pixels, or a text such as `${part}%`" } else { "Use a number" };
+            return self.fail_hint(at, format!("{} cannot be the {name} of something", self.show(&t)), like);
+        }
+        let mut v = self.part(c, t, at)?;
+        if let Part::Text(s) = &v {
+            let s = if color {
+                match crate::css::color_of(s) { Ok(Some(c)) => format!("#{:08x}", c.rotate_left(8)), _ => return self.fail_hint(at, format!("\"{s}\" is not a color"), "Such as \"#0ea5e9\" or \"white\"") }
+            } else {
+                s.trim().to_string()
+            };
+            if recur_runtime::style::worn(&format!("{name}:{s}")).is_empty() {
+                return self.fail_hint(at, format!("{name} cannot be \"{s}\" here"), "Use px, %, vw or vh, such as \"40%\". Anything else goes into a class in a .css file");
+            }
+            v = Part::Text(s);
+        }
+        Ok(if is_number && length { vec![v, Part::Text("px".into())] } else { vec![v] })
+    }
+
+    /// `role={several ? "listbox" : "menu"}`, as the number of the role.
+    fn role(&mut self, e: &'a Expression<'a>) -> R<Option<String>> {
+        Ok(match e.without_parentheses() {
+            Expression::StringLiteral(s) => s.value.as_str().and_then(role_number),
+            Expression::ConditionalExpression(c) => {
+                let test = self.condition(&c.test)?;
+                let (Some(a), Some(b)) = (self.role(&c.consequent)?, self.role(&c.alternate)?) else { return Ok(None) };
+                Some(format!("(if {test} {{ {a} }} else {{ {b} }})"))
+            }
+            _ => None,
+        })
     }
 
     /// What an attribute says, if that is known now.
@@ -632,15 +749,21 @@ impl<'a> Compiler<'a> {
         (!text.is_empty()).then_some(text)
     }
 
-    /// Turns the tags inside `<svg>` into shapes. Returns the number of the drawing.
-    fn shapes(&mut self, e: &'a JSXElement<'a>) -> R<usize> {
-        let mut ok = true;
-        let root = self.shape(e, "svg", &mut ok);
+    /// Turns the tags inside `<svg>` into shapes. Returns the number of the drawing. `rest` gets the outlines that
+    /// are only known while the app runs.
+    fn shapes(&mut self, e: &'a JSXElement<'a>, rest: &mut String) -> R<usize> {
+        let (mut ok, mut later) = (true, Vec::new());
+        let root = self.shape(e, "svg", &mut later, &mut ok);
         if !ok {
             return Err(());
         }
         match crate::svg::draw(&root) {
-            Ok(d) => Ok(self.drawing(d.code)),
+            Ok(d) => {
+                for (shape, n) in d.later {
+                    let _ = write!(rest, "{{ let v = {}; cx.trace({shape}f64, v); }}\n", later[n]);
+                }
+                Ok(self.drawing(d.code))
+            }
             Err(problems) => {
                 for (p, message, hint) in problems {
                     self.report(Span::new(p.0 as u32, p.1 as u32), message, hint);
@@ -650,7 +773,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn shape(&mut self, e: &'a JSXElement<'a>, tag: &str, ok: &mut bool) -> crate::svg::El {
+    fn shape(&mut self, e: &'a JSXElement<'a>, tag: &str, later: &mut Vec<String>, ok: &mut bool) -> crate::svg::El {
         let place = |s: Span| (s.start as usize, s.end as usize);
         let mut attrs = Vec::new();
         for a in &e.opening_element.attributes {
@@ -677,8 +800,15 @@ impl<'a> Compiler<'a> {
                 Some(v) => attrs.push((svg.unwrap_or(name).to_string(), v, place(a.span))),
                 // The size of the whole picture may change while the app runs.
                 None if tag == "svg" && matches!(name, "width" | "height") => {}
+                None if tag == "path" && name == "d" => match self.typed(a, &Ty::Str) {
+                    Ok(c) => {
+                        attrs.push(("d".into(), format!("{}{}", crate::svg::LATER, later.len()), place(a.span)));
+                        later.push(c);
+                    }
+                    Err(()) => *ok = false,
+                },
                 None => {
-                    self.report(a.span, format!("{name} in an <svg> must be a value written right there"), Some("For a color that changes, use currentColor and change the className of the <svg>. For a shape that changes, use different <svg>s and choose with a condition".into()));
+                    self.report(a.span, format!("{name} in an <svg> must be a value written right there"), Some("For a color that changes, use currentColor and change the className of the <svg>. For a shape that changes, use a <path> and change its d".into()));
                     *ok = false;
                 }
             }
@@ -693,7 +823,7 @@ impl<'a> Compiler<'a> {
                         *ok = false;
                         continue;
                     };
-                    let el = self.shape(k, t, ok);
+                    let el = self.shape(k, t, later, ok);
                     kids.push(el);
                 }
                 JSXChild::Text(t) => {
@@ -701,7 +831,7 @@ impl<'a> Compiler<'a> {
                     *ok = false;
                 }
                 c => {
-                    self.report(c.span(), "What is inside an <svg> cannot change while the app runs", Some("Use different <svg>s and choose with a condition, such as {open ? <Up /> : <Down />}".into()));
+                    self.report(c.span(), "What is inside an <svg> cannot change while the app runs", Some("Use different <svg>s and choose with a condition, such as {open ? <Up /> : <Down />}, or a <path> whose d changes".into()));
                     *ok = false;
                 }
             }
@@ -843,7 +973,7 @@ impl<'a> Compiler<'a> {
                 }
                 JSXChild::ExpressionContainer(x) => {
                     let Some(e) = x.expression.as_expression() else { continue };
-                    if draws(e) {
+                    if draws(e) || self.is_node_if(e) {
                         self.child(e)
                     } else if let Some(l) = match e.without_parentheses() { Expression::LogicalExpression(l) if l.operator == LogicalOperator::And => Some(l), _ => None } {
                         // {ok && "text"}: empty when false.

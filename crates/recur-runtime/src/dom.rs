@@ -8,7 +8,7 @@ use crate::layers::Layers;
 use crate::moves::{Alive, Move};
 use crate::style::{self, Computed, Sheet, Tag, ACTIVE, CHECKED, DISABLED, FOCUS, FOCUS_VISIBLE, FOCUS_WITHIN, HOVER};
 use crate::text::{FontFile, Fonts};
-use crate::vector::Drawing;
+use crate::vector::{Drawing, Traced};
 use crate::Str;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -133,12 +133,35 @@ pub(crate) struct More {
     pub window_button: u8,
     /// The `useRef` that points here.
     pub mark: Option<crate::later::NodeRef>,
+    /// `style={{ ... }}`: as it was written, and what that means.
+    pub worn: Option<Box<(Str, Vec<style::Decl>)>>,
+    /// What the app drew itself in an `<svg>`.
+    pub traced: Option<Rc<Vec<Traced>>>,
+    /// `role` and the `aria-` attributes that go with it.
+    pub said: Option<Box<Said>>,
     pub flow: Option<Vec<u32>>,
     /// `<VirtualList>`
     pub rows: Option<Box<crate::rows::Rows>>,
     pub runs: Vec<Run>,
     #[cfg(feature = "pictures")]
     pub heard: crate::outside::Heard,
+}
+
+/// What `role` can say. `access.rs` knows them by their place here.
+pub const ROLES: [&str; 33] = [
+    "alert", "alertdialog", "button", "cell", "checkbox", "columnheader", "combobox", "dialog", "group", "img", "link", "list", "listbox", "listitem", "menu", "menubar", "menuitem",
+    "navigation", "option", "progressbar", "radio", "radiogroup", "region", "row", "separator", "slider", "status", "switch", "tab", "table", "tablist", "tabpanel", "tooltip",
+];
+
+/// What an element says it is, for people who cannot see it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Said {
+    /// Place in `ROLES`, counted from 1.
+    pub role: u8,
+    /// `aria-checked` or `aria-pressed`, `aria-selected` and `aria-expanded`
+    pub on: [Option<bool>; 3],
+    /// `aria-valuenow`, `aria-valuemin` and `aria-valuemax`
+    pub value: [Option<f64>; 3],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -201,7 +224,11 @@ pub struct Ui {
     pub(crate) want_focus: Option<u32>,
     /// The focused node went away during this render.
     focus_lost: bool,
+    /// Open dialogs that took the focus, and what had it before.
+    before: Vec<(u32, u32)>,
     pub(crate) edits: Vec<u32>,
+    /// What has a `ref`.
+    marked: Vec<u32>,
     pub(crate) images: Images,
     pub(crate) drawings: &'static [(&'static str, &'static Drawing)],
     /// When transitions were last moved on.
@@ -353,7 +380,8 @@ impl Ui {
             pressed: NONE,
             focused: NONE,
             want_focus: None,
-            focus_lost: false,
+            focus_lost: false, before: Vec::new(),
+            marked: Vec::new(),
             edits: Vec::new(),
             images,
             drawings: &[],
@@ -511,8 +539,8 @@ impl Ui {
         let n = self.node_mut(id);
         if let Some(m) = n.extra.take().and_then(|e| e.more?.mark) {
             // Another element may have taken it over already.
-            if m.0.get() == id {
-                m.0.set(NONE);
+            if m.0.node.get() == id {
+                m.0.node.set(NONE);
             }
         }
         n.text = Str::EMPTY;
@@ -525,7 +553,13 @@ impl Ui {
             self.focus_lost = true;
         }
         if self.want_focus == Some(id) { self.want_focus = None }
+        self.before.retain(|b| b.1 != id);
+        if let Some(i) = self.before.iter().position(|b| b.0 == id) {
+            let (_, back) = self.before.remove(i);
+            if self.focus_lost && self.want_focus.is_none() && self.can_focus(back) { self.want_focus = Some(back) }
+        }
         if self.picked.is_some_and(|p| p.anchor.node == id || p.focus.node == id) { self.picked = None }
+        self.marked.retain(|&e| e != id);
         self.edits.retain(|&e| e != id);
         self.lists.retain(|&e| e != id);
         self.touched_boxes.retain(|&e| e != id);
@@ -684,11 +718,23 @@ impl Ui {
         let dark: &[style::Rule] = if self.is_dark() { style::dark_defaults() } else { &[] };
         let decls = style::defaults().iter().chain(dark).filter(|r| self.rule_applies(r, id, true)).chain(self.sheet.rules.iter().filter(|r| self.rule_applies(r, id, false))).map(|r| r.decls);
         let p = if n.parent == NONE { None } else { Some(self.style_of(n.parent)) };
-        let mut c = style::compute(n.tag, p, decls.chain(more), self.viewport, &self.calcs);
+        let worn = self.more_of(id).and_then(|m| m.worn.as_ref()).map(|w| &w.1[..]);
+        let mut c = style::compute(n.tag, p, decls.chain(worn).chain(more), self.viewport, &self.calcs);
         if matches!(n.tag, Tag::Img | Tag::Svg) {
             self.picture_style(id, &mut c);
         }
         c
+    }
+
+    /// Tells every `ref` where its element is now.
+    pub(crate) fn note_places(&self) {
+        for &id in &self.marked {
+            // Another element may have taken it over.
+            if let Some(m) = self.more_of(id).and_then(|m| m.mark.as_ref()).filter(|m| m.0.node.get() == id) {
+                let r = self.seen_box(id);
+                m.0.at.set([r.x, r.y, r.w, r.h]);
+            }
+        }
     }
 
     /// Picks the style again and says what children have to know about it.
@@ -976,6 +1022,13 @@ impl Ui {
     /// Moves the focus without telling the app. `visible` asks for the ring around it.
     pub(crate) fn set_focus(&mut self, id: u32, visible: bool) {
         let old = std::mem::replace(&mut self.focused, id);
+        // A dialog gives the focus back when it closes, as <dialog> does in browsers.
+        if old != NONE && id != NONE {
+            let asks = |i: u32| self.more_of(i).and_then(|m| m.said.as_ref()).and_then(|s| ROLES.get((s.role as usize).wrapping_sub(1))).is_some_and(|r| r.ends_with("dialog"));
+            if let Some(d) = self.nearest(id, asks).filter(|d| !self.chain(old).contains(d) && !self.before.iter().any(|b| b.0 == *d)) {
+                self.before.push((d, old));
+            }
+        }
         if old != NONE && old != id {
             self.set_state(old, FOCUS, false);
             self.set_state(old, FOCUS_VISIBLE, false);
@@ -1335,12 +1388,15 @@ impl<'a> Cx<'a> {
             if n >= 2 {
                 self.frames[n - 2].sibling_changed = true;
             }
-            // While an element is being updated its children wait in the frame, not in the tree.
-            for i in 0..self.frames.last().unwrap().old.len() {
-                let c = self.frames.last().unwrap().old[i];
-                if c != NONE {
-                    self.ui.restyle_tree(c, true);
-                }
+            self.restyle_waiting(true);
+        }
+    }
+    /// While an element is being updated its children wait in the frame, not in the tree.
+    fn restyle_waiting(&mut self, all: bool) {
+        for i in 0..self.frames.last().unwrap().old.len() {
+            let c = self.frames.last().unwrap().old[i];
+            if c != NONE {
+                self.ui.restyle_tree(c, all);
             }
         }
     }
@@ -1577,11 +1633,50 @@ impl<'a> Cx<'a> {
     /// `ref={...}`
     pub fn mark(&mut self, r: crate::later::NodeRef) {
         let id = self.here();
-        r.0.set(id);
+        r.0.node.set(id);
         let old = self.ui.more(id).mark.replace(r.clone());
-        if let Some(o) = old.filter(|o| !Rc::ptr_eq(&o.0, &r.0) && o.0.get() == id) {
-            o.0.set(NONE);
+        if old.is_none() {
+            self.ui.marked.push(id);
         }
+        if let Some(o) = old.filter(|o| !Rc::ptr_eq(&o.0, &r.0) && o.0.node.get() == id) {
+            o.0.node.set(NONE);
+        }
+    }
+    /// `style={{ ... }}`, written as CSS.
+    pub fn style(&mut self, text: Str) {
+        let id = self.here();
+        if self.ui.more(id).worn.as_ref().is_some_and(|w| w.0 == text) {
+            return;
+        }
+        let decls = style::worn(&text);
+        self.ui.more(id).worn = Some(Box::new((text, decls)));
+        let change = self.ui.restyle(id);
+        if change != Change::Nothing {
+            // Text shares the entry of its parent, which may be another one now.
+            for c in self.frames.last().unwrap().old.clone() {
+                if c != NONE && (change == Change::Inherited || self.ui.node(c).tag == Tag::Text) {
+                    self.ui.restyle_tree(c, false);
+                }
+            }
+        }
+    }
+    /// `<path d={...}>`: the outline of one shape of the `<svg>`.
+    pub fn trace(&mut self, shape: f64, d: Str) {
+        let id = self.here();
+        let all = Rc::make_mut(self.ui.more(id).traced.get_or_insert_default());
+        let old = all.iter().position(|t| t.shape == shape as usize);
+        if old.is_some_and(|i| all[i].d == d) {
+            return;
+        }
+        let new = Traced::new(shape as usize, d);
+        match old { Some(i) => all[i] = new, None => all.push(new) }
+        self.ui.needs_paint = true;
+    }
+    /// `role` (0), then what goes with it, in the order of `Said`.
+    pub fn say(&mut self, which: f64, v: f64) {
+        let id = self.here();
+        let s = self.ui.more(id).said.get_or_insert_default();
+        match which as usize { 0 => s.role = v as u8, n @ 1..=3 => s.on[n - 1] = Some(v != 0.0), n => s.value[(n - 4).min(2)] = Some(v) }
     }
     pub fn checked(&mut self, on: bool) {
         self.edit().controlled = true;

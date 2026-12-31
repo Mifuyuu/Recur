@@ -112,8 +112,18 @@ fn only_words(ui: &Ui, id: u32) -> bool {
         || !ui.can_focus(id)
             && !matches!(n.tag, Tag::Img | Tag::Svg | Tag::Button | Tag::Input | Tag::Textarea | Tag::Checkbox | Tag::Radio | Tag::Range | Tag::Hr)
             && n.extra.as_ref().map_or(true, |e| e.on_click.is_none())
-            && ui.more_of(id).map_or(true, |m| m.label.is_none() && m.live == 0)
+            && ui.more_of(id).map_or(true, |m| m.label.is_none() && m.live == 0 && m.said.is_none())
             && n.children.iter().all(|&c| (ui.is_hidden(c) || ui.in_line(c)) && only_words(ui, c))
+}
+
+/// `role`, in the order of `dom::ROLES`.
+const ROLES: [Role; crate::dom::ROLES.len()] = [
+    Role::Alert, Role::AlertDialog, Role::Button, Role::Cell, Role::CheckBox, Role::ColumnHeader, Role::ComboBox, Role::Dialog, Role::Group, Role::Image, Role::Link, Role::List, Role::ListBox, Role::ListItem, Role::Menu, Role::MenuBar, Role::MenuItem,
+    Role::Navigation, Role::ListBoxOption, Role::ProgressIndicator, Role::RadioButton, Role::RadioGroup, Role::Region, Role::Row, Role::Splitter, Role::Slider, Role::Status, Role::Switch, Role::Tab, Role::Table, Role::TabList, Role::TabPanel, Role::Tooltip,
+];
+/// Those that are read as one thing, whatever is in them.
+fn is_whole(r: Role) -> bool {
+    matches!(r, Role::Button | Role::CheckBox | Role::ComboBox | Role::Image | Role::Link | Role::MenuItem | Role::ListBoxOption | Role::ProgressIndicator | Role::RadioButton | Role::Splitter | Role::Slider | Role::Switch | Role::Tab)
 }
 
 /// The rows of a list that exist, with the place of each, and how many the list has.
@@ -263,9 +273,12 @@ impl Tree<'_> {
         let scrolls = !tag.is_edit() && ui.scroll_range(id)[1] > 0.0;
         let heading = match tag { Tag::H1 => 1, Tag::H2 => 2, Tag::H3 => 3, Tag::H4 => 4, Tag::H5 => 5, Tag::H6 => 6, _ => 0 };
         let words_only = only_words(ui, id) && live == 0;
+        let said = ui.more_of(id).and_then(|m| m.said.as_deref().copied()).unwrap_or_default();
+        let given = (said.role as usize).checked_sub(1).and_then(|i| ROLES.get(i).copied());
 
         // Elements that are read as one thing.
         let leaf = match tag {
+            _ if given.is_some() && !tag.is_edit() => given.filter(|r| is_whole(*r)),
             Tag::Text | Tag::Br => {
                 let blank = ui.node(id).text.trim().is_empty();
                 if blank {
@@ -297,10 +310,11 @@ impl Tree<'_> {
             }
             _ => None,
         };
-        let rows = if leaf.is_some() { Rows::default() } else { self.rows(id) };
+        let rows = if leaf.is_some() || given.is_some() { Rows::default() } else { self.rows(id) };
         let ui = &*self.ui;
         let role = match tag {
             _ if leaf.is_some() => leaf.unwrap(),
+            _ if given.is_some() => given.unwrap(),
             Tag::Main => Role::Main,
             Tag::Nav => Role::Navigation,
             Tag::Header => Role::Header,
@@ -369,7 +383,27 @@ impl Tree<'_> {
         if matches!(role, Role::CheckBox | Role::RadioButton) {
             out.set_toggled(if state & CHECKED != 0 { Toggled::True } else { Toggled::False });
         }
-        if matches!(role, Role::Button | Role::CheckBox | Role::RadioButton) && state & DISABLED == 0 {
+        if let Some(on) = said.on[0] {
+            out.set_toggled(on.into());
+        }
+        match said.on[1] {
+            // Something in a menu is ticked instead.
+            Some(on) if role == Role::MenuItem => if on { out.set_toggled(Toggled::True) },
+            Some(on) => out.set_selected(on),
+            None => {}
+        }
+        if let Some(on) = said.on[2] {
+            out.set_expanded(on);
+        }
+        for (v, set) in said.value.iter().zip([Node::set_numeric_value, Node::set_min_numeric_value, Node::set_max_numeric_value]) {
+            if let Some(v) = v {
+                set(&mut out, *v);
+            }
+        }
+        if matches!(role, Role::Dialog | Role::AlertDialog) {
+            out.set_modal();
+        }
+        if (matches!(role, Role::Button | Role::CheckBox | Role::RadioButton) || leaf.is_some() && (on_click || tag == Tag::Button)) && state & DISABLED == 0 {
             out.add_action(Action::Click);
         }
         if role == Role::Slider {

@@ -36,6 +36,20 @@
 - ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows หรือ macOS `transition` จะเปลี่ยนทันที ส่วนบน Linux ยังไม่ได้อ่านค่านี้
 - เบราว์เซอร์มีกติกาย่อยของ `position` อีกสามข้อที่ Recur ต่างไป ดู [ต่างจากเบราว์เซอร์ตรงไหน](../LANGUAGE.md#ต่างจากเบราว์เซอร์ตรงไหน)
 
+## ค่าจากโค้ดของคุณ
+
+class ไม่รู้ว่าดาวน์โหลดไปถึงไหนแล้ว ตรงนั้นให้ใส่ `style` ที่แท็ก
+
+```tsx
+<div className="bar"><div className="done" style={{ width: `${percent}%` }} /></div>
+<div className="mark" style={{ left: x, top: y, backgroundColor: color }} />
+```
+
+- ขนาดและตำแหน่ง: `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `top`, `right`, `bottom`, `left` ตัวเลขคือพิกเซล ข้อความใช้ `px`, `%`, `vw`, `vh` หรือ `auto` ได้
+- นอกจากนั้นมี `opacity`, `flexGrow`, `aspectRatio` กับ `color` และ `backgroundColor` ที่เป็นสี hex
+- `undefined` ปล่อยให้ class กำหนดค่านั้น นอกนั้น `style` ชนะ class เหมือนในเบราว์เซอร์
+- อย่างอื่นให้ใส่ใน class ในไฟล์ `.css` ซึ่งตัวแปลตรวจให้ได้
+
 ## ภาพเคลื่อนไหว
 
 ```css

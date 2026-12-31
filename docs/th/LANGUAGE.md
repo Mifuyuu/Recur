@@ -38,7 +38,7 @@
 
 | ใช้กับ | มีอะไร |
 |---|---|
-| ทุกแท็ก | `id`, `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `aria-label`, `aria-live` |
+| ทุกแท็ก | `id`, `className`, `key`, `ref`, `onClick`, `onDoubleClick`, `onContextMenu`, `onMouseDown`, `onMouseUp`, `onMouseMove`, `onMouseEnter`, `onMouseLeave`, `onKeyDown`, `onKeyUp`, `onFocus`, `onBlur`, `onScroll`, `tabIndex`, `style`, `role`, `aria-label`, `aria-live`, `aria-checked`, `aria-pressed`, `aria-selected`, `aria-expanded`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax` |
 | `label` | `htmlFor` (เชื่อมไปยัง `id` ของช่องควบคุม) |
 | `input` | `type` (text, search, email, url, tel, password, checkbox, radio, range), `value`, `defaultValue`, `onChange`, `placeholder`, `maxLength`, `readOnly`, `disabled`, `autoFocus` |
 | กล่องติ๊ก | `checked`, `defaultChecked`, `onChange`, `disabled`, `autoFocus` |
@@ -48,8 +48,9 @@
 | `button` | `type` (submit, button), `disabled`, `autoFocus`, `windowButton` ดู [WINDOW.md](WINDOW.md) |
 | `form` | `onSubmit` |
 | `img` | `src`, `alt`, `width`, `height`, `onLoad`, `onError` |
-| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` และเพื่อน, `aria-hidden` |
+| `svg` | `viewBox`, `width`, `height`, `fill`, `stroke`, `strokeWidth` และเพื่อน, `preserveAspectRatio`, `aria-hidden` |
 
+- `style={{ ... }}` ใช้กำหนด[ขนาด ตำแหน่ง และสีจากค่าในโค้ด](reference/css.md#ค่าจากโค้ดของคุณ) อย่างอื่นให้ใส่ใน class
 - `email`, `url` และ `tel` พิมพ์ได้เหมือน `text` แต่ไม่ตรวจว่าเขียนถูกรูปแบบ
 - เหตุการณ์มี `preventDefault()` และ `stopPropagation()`
 - เหตุการณ์เมาส์ (`MouseEvent`) มี `clientX`, `clientY`, `button` (0 ซ้าย, 1 กลาง, 2 ขวา), `shiftKey`, `ctrlKey`, `altKey`, `metaKey`
@@ -99,6 +100,15 @@ return <p>{person.nick ?? person.name} {person.boss && <b>{person.boss}</b>}</p>
 - **ต้องเช็กก่อนใช้** ด้วย `if`, `? :`, `&&`, `?.` หรือ `??` ถ้าลืม ตัวแปลแจ้ง error ไม่ปล่อยให้แอปล้มตอนใช้จริง
 - `find`, `at` และ `xs[i]` อาจได้ `undefined` เสมอ ถ้าแน่ใจว่ามี เขียน `xs[0]!` ได้
 - `null` กับ `undefined` ต่างกันเหมือน JavaScript และ `== null` เช็กได้ทั้งคู่
+
+### ต่อชนิดเข้าด้วยกันด้วย `&`
+
+```tsx
+type Common = { label: string; disabled?: boolean };
+type SliderProps = Common & { value: number };
+```
+
+- ทั้งสองข้างต้องเป็นชนิดออบเจกต์ที่รู้ช่องครบแล้ว และมีช่องชื่อเดียวกันทั้งสองข้างไม่ได้
 
 ### Utility types และ `Record`
 
@@ -173,6 +183,7 @@ function describe(s: LoadState): string {
 - Tab กับ Shift+Tab เลื่อนไปตามลำดับในโค้ด ข้ามปุ่มที่ปิดอยู่ และมีเส้นบอกว่าอยู่ที่ไหน
 - Enter และ Space กดปุ่มหรือกล่องติ๊กได้
 - โปรแกรมอ่านหน้าจอเห็นหัวข้อ ปุ่ม ช่องกรอก กล่องติ๊ก รูปที่มี `alt` และข้อความใน `aria-live`
+- ของที่ทำเอง ให้บอกด้วย `role` และ `aria-*` ว่าคืออะไร เช่น `role="switch"` กับ `aria-checked` และเมื่อ `role="dialog"` ปิด แป้นพิมพ์จะกลับไปที่เดิม
 - รายการที่เลื่อนได้และสร้างด้วย `.map()` ถูกบอกเป็นรายการ พร้อมจำนวนแถวและลำดับของแต่ละแถว
 - โปรแกรมอ่านหน้าจอเห็นเฉพาะส่วนที่อยู่ใกล้จอ เพื่อประหยัดแรม แถวไกลจะเห็นเมื่อเลื่อนไปถึง แต่สิ่งที่ Tab เลือกอยู่เห็นเสมอ
 - `tabIndex` ใช้เพิ่มหรือตัดออกจากลำดับ ตัวเลขมากกว่า 0 ไม่ได้จัดลำดับใหม่

@@ -1140,7 +1140,7 @@ fn variable(id: u16, sets: &[(u16, &Decl)], outer: &[(u16, u16)]) -> u16 {
 const OWN: u16 = 1 << 15;
 
 /// Builds the final style of an element from the rules that match it, weakest first.
-pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = &'static [Decl]>, vp: (f32, f32), calcs: &std::cell::RefCell<Vec<(f32, f32)>>) -> Computed {
+pub fn compute<'a>(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = &'a [Decl]>, vp: (f32, f32), calcs: &std::cell::RefCell<Vec<(f32, f32)>>) -> Computed {
     let mut b = Build {
         c: Computed {
             layout: taffy::Style { display: Display::Block, box_sizing: BoxSizing::ContentBox, ..taffy::Style::DEFAULT },
@@ -1196,9 +1196,9 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
         trans: (&[Prop::All], &[0.0], &[0.0], &[Ease::EASE]),
         anim: Anims { names: &[], time: &[0.0], delay: &[0.0], ease: &[Ease::EASE], times: &[1.0], turn: &[0], fill: &[0], paused: &[false] },
     };
-    let mut stack: [&'static [Decl]; 16] = [&[]; 16];
+    let mut stack: [&'a [Decl]; 16] = [&[]; 16];
     let mut len = 0usize;
-    let mut extra: Vec<&'static [Decl]> = Vec::new();
+    let mut extra: Vec<&'a [Decl]> = Vec::new();
     let mut sets: Vec<(u16, &Decl)> = Vec::new();
     for list in decls {
         for d in list {
@@ -1314,6 +1314,48 @@ pub fn compute(tag: Tag, parent: Option<&Computed>, decls: impl Iterator<Item = 
     c
 }
 
+/// `style={{ ... }}`, which the compiler writes as `width: 40%; left: 12px`. What cannot be read counts for nothing,
+/// as in browsers.
+pub fn worn(text: &str) -> Vec<Decl> {
+    let number = |v: &str| v.trim().parse::<f32>().ok().filter(|v| v.is_finite());
+    let len = |v: &str| {
+        let with = |unit: &str| v.strip_suffix(unit).and_then(number);
+        if v == "auto" { Some(Len::Auto) } else { with("px").map(Len::Px).or_else(|| with("%").map(|p| Len::Pct(p / 100.0))).or_else(|| with("vw").map(Len::Vw)).or_else(|| with("vh").map(Len::Vh)).or_else(|| number(v).filter(|v| *v == 0.0).map(Len::Px)) }
+    };
+    // Nothing is smaller than nothing.
+    let size = |v: &str| len(v).filter(|_| !v.starts_with('-'));
+    text.split(';').filter_map(|d| {
+        let (name, v) = d.split_once(':')?;
+        let v = v.trim();
+        Some(match name.trim() {
+            "width" => Decl::Width(size(v)?),
+            "height" => Decl::Height(size(v)?),
+            "minWidth" => Decl::MinWidth(size(v)?),
+            "minHeight" => Decl::MinHeight(size(v)?),
+            "maxWidth" => Decl::MaxWidth(size(v)?),
+            "maxHeight" => Decl::MaxHeight(size(v)?),
+            "top" => Decl::Inset(0, len(v)?),
+            "right" => Decl::Inset(1, len(v)?),
+            "bottom" => Decl::Inset(2, len(v)?),
+            "left" => Decl::Inset(3, len(v)?),
+            "opacity" => Decl::Opacity(number(v)?.clamp(0.0, 1.0)),
+            "flexGrow" => Decl::FlexGrow(number(v)?.max(0.0)),
+            "aspectRatio" => Decl::AspectRatio(Some(number(v)?).filter(|v| *v > 0.0)),
+            "color" => Decl::Color(hex(v)?),
+            "backgroundColor" => Decl::Background(hex(v)?),
+            _ => return None,
+        })
+    }).collect()
+}
+/// `#rgb`, `#rrggbb`, and both with how solid it is.
+fn hex(v: &str) -> Option<Color> {
+    let h = v.strip_prefix('#')?;
+    let n = u32::from_str_radix(h, 16).ok()?;
+    let twice = |n: u32| (0..4).fold(0, |a, i| a | (n >> (i * 4) & 15) * 17 << (i * 8));
+    // As written the last two say how solid it is; here that comes first.
+    Some(match h.len() { 3 => twice(n) | 0xff00_0000, 4 => twice(n).rotate_right(8), 6 => n | 0xff00_0000, 8 => n.rotate_right(8), _ => return None })
+}
+
 /// Box style of a text run: nothing but its own size.
 pub fn text_style() -> taffy::Style {
     taffy::Style { display: Display::Block, box_sizing: BoxSizing::BorderBox, ..taffy::Style::DEFAULT }
@@ -1332,6 +1374,21 @@ impl Computed {
         self.layer |= to.layer || boxed && (self.opacity < 1.0 || self.moved());
         if (self.moved() || to.moved()) && self.layout.position == Position::Static {
             self.layout.position = Position::Relative;
+        }
+    }
+}
+
+#[cfg(test)]
+mod worn {
+    use super::*;
+
+    #[test]
+    fn values_from_code() {
+        let all = worn("width:40%;left:-12px;height:auto;opacity:2;backgroundColor:#0af8;color:#102030");
+        assert!(matches!(all[..], [Decl::Width(Len::Pct(w)), Decl::Inset(3, Len::Px(l)), Decl::Height(Len::Auto), Decl::Opacity(o), Decl::Background(0x8800aaff), Decl::Color(0xff102030)] if w == 0.4 && l == -12.0 && o == 1.0), "{}", all.len());
+        // What a browser would not take counts for nothing.
+        for bad in ["", "width", "width:", "width:4em", "width:NaNpx", "width:-5px", "height:1e99px", "color:red", "color:#12", "padding:4px", "opacity:x"] {
+            assert!(worn(bad).is_empty(), "{bad}");
         }
     }
 }
