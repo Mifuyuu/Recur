@@ -1,6 +1,6 @@
 # Platform support
 
-As of December 31, 2026, with v0.12.0. This page keeps "tested" apart from "expected to work".
+As of December 31, 2026, with v0.13.0. This page keeps "tested" apart from "expected to work".
 
 - **Tested:** there are results from that system.
 - **Expected to work:** nobody has tried it, but the tools we use say it is supported.
