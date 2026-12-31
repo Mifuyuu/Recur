@@ -12,7 +12,8 @@ const fonts = [regular, medium, semiBold];
 /** Runs an example inside `frame`, with the same recur/ui that apps get. `width` 0 fills the frame, without a margin. */
 export async function show(frame: HTMLIFrameElement, example: string, least: number, width?: number) {
   const App = await apps[`../../${example}`]();
-  const page = frame.contentDocument!;
+  const page = frame.contentDocument;
+  if (!page) return; // The reader left while this was loading.
   const [style, app] = [page.createElement("style"), page.createElement("div")];
   let font = 0;
   style.textContent = browser + ui.replace(/url\("plex"\)/g, () => `url("${fonts[font++]}")`);
