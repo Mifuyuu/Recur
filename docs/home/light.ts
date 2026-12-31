@@ -28,7 +28,7 @@ export const LIGHT =
   '<radialGradient id="shine" cx=".4" cy=".68" r=".34"><stop offset="0" stop-color="#7fa6ff" stop-opacity=".7"/><stop offset=".5" stop-color="#5a88ff" stop-opacity=".35"/><stop offset="1" stop-color="#4d79ff" stop-opacity="0"/></radialGradient>' +
   '<linearGradient id="shade"><stop offset="0" stop-color="#1b3fd0" stop-opacity=".55"/><stop offset=".25" stop-color="#1b3fd0" stop-opacity="0"/><stop offset=".6" stop-color="#0a1660" stop-opacity="0"/><stop offset="1" stop-color="#0a1660" stop-opacity=".8"/></linearGradient>' +
   `<pattern id="grain" patternUnits="userSpaceOnUse" width="72" height="72"><image href="${GRAIN}" width="72" height="72"/></pattern>` +
-  '<linearGradient id="rim" x2="1" y2="1"><stop offset="0" stop-color="#5f86ff"/><stop offset=".14" stop-color="#dfe8ff"/><stop offset=".34" stop-color="#3a62ee"/><stop offset=".56" stop-color="#2f55dc"/><stop offset=".72" stop-color="#c6d5ff"/><stop offset=".88" stop-color="#3a62ee"/><stop offset="1" stop-color="#5f86ff"/></linearGradient>';
+  '<linearGradient id="rim" y1="1" x2="1"><stop offset="0" stop-color="#5f86ff"/><stop offset=".14" stop-color="#dfe8ff"/><stop offset=".34" stop-color="#3a62ee"/><stop offset=".56" stop-color="#2f55dc"/><stop offset=".72" stop-color="#c6d5ff"/><stop offset=".88" stop-color="#3a62ee"/><stop offset="1" stop-color="#5f86ff"/></linearGradient>';
 export const SIDES = ["streaks", "shine", "grain", "shade"];
 
 /** The outline of what is below a square with round corners that lies at `x`, `y` and is `high` thick. */
@@ -40,11 +40,11 @@ export function side(x: number, y: number, size: number, high: number) {
   return `M${(x - end).toFixed(2)} ${y}v${high}${arc(-far, r / 2)}${line(-near, (size - r) / 2)}${arc(near, (size - r) / 2)}${line(far, r / 2)}${arc(end, 0)}v${-high}z`;
 }
 
-// Turned to whoever looks at them, like the logo.
+// Around the middle of a square of 62.
 export const MARKS = {
   mac: '<path d="M-5-5V-9a4 4 0 1 0-4 4H9a4 4 0 1 0-4-4V9a4 4 0 1 0 4-4H-9a4 4 0 1 0 4 4z" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
   win: '<path d="M-17-12h34v24h-34zM-17-4.500h34" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
-  linux: '<path d="M-15-9l9 9-9 9M0 10h15" fill="none" stroke="#9db5ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  linux: '<path d="M-17-12h34v24h-34zM-11-6.500l7 5.500-7 5.500M0 6.500h10" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
 };
 
 /** Beats of light along the line `d`, one `every` so many seconds: many strokes that end at the same point, so that together they fade out behind it. */

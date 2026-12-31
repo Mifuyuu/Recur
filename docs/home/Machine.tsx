@@ -5,8 +5,8 @@ import { BEAT, LIGHT, MARKS, SIDES, beat, side } from "./light";
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
 export const ECHO = "M24.03 47L55.83 100H37.83L6.03 47ZM0 50.56L29.66 100H20.66L0 65.56Z";
 
-/** Something flat, seen from above and from the side. */
-const Flat = ({ x, y, children }: { x: number; y: number; children: ReactNode }) => <g transform={`translate(${x} ${y}) matrix(.866 -.5 .866 .5 0 0)`}>{children}</g>;
+/** Something flat, seen from above and from the side. This way round the R can still be read. */
+const Flat = ({ x, y, children }: { x: number; y: number; children: ReactNode }) => <g transform={`translate(${x} ${y}) matrix(.866 .5 -.866 .5 0 0)`}>{children}</g>;
 
 const Square = ({ size, ...rest }: { size: number; fill: string; stroke?: string; strokeWidth?: number }) => <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.14} {...rest} />;
 
@@ -49,18 +49,21 @@ export default function Machine({ label }: { label: string }) {
       {PROGRAMS.map(({ name, mark, x, y }) => (
         <g key={name}>
           <Slab x={x} y={y} size={62} height={12} />
-          <g transform={`translate(${x} ${y}) scale(.8 .52)`} dangerouslySetInnerHTML={{ __html: mark }} />
+          <Flat x={x} y={y}>
+            <g dangerouslySetInnerHTML={{ __html: mark }} />
+          </Flat>
           <text x={x} y={y + 75} fill="#dbe4ff" fontSize="18" textAnchor="middle">
             {name}
           </text>
         </g>
       ))}
       <Slab x={280} y={360} size={196} height={30} />
-      {/* Lying down as well, but turned to whoever looks at it. */}
-      <g transform="translate(280 360) scale(1.22 .7) translate(-50 -50)">
-        <path d={LEG} fill="#fff" />
-        <path d={ECHO} fill="#4d79ff" />
-      </g>
+      <Flat x={280} y={360}>
+        <g transform="scale(1.15) translate(-50 -50)">
+          <path d={LEG} fill="#fff" />
+          <path d={ECHO} fill="#4d79ff" />
+        </g>
+      </Flat>
       {["App.tsx", "app.css", "recur.json"].map((name, i) => (
         <g className="sheet" style={{ animationDelay: `${i * 0.6}s`, "--still": `${i * 90}px` } as CSSProperties} key={name}>
           <Flat x={280} y={100}>
