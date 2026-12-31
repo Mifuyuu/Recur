@@ -1,0 +1,20 @@
+name: Idea
+description: Something that Recur cannot do yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to make?
+      description: Say what your app needs, not only which feature. English and Thai are both fine.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How would you write it?
+      description: Code as you would like to write it. If React, TypeScript or CSS has it, the same name is best.
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you manage without it today?

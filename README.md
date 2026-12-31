@@ -234,7 +234,7 @@ tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # builds a set for trying updates by hand, with a new throwaway key each time
 ```
 
-GitHub Actions is set up to run both `cargo test` lines and the type check on Windows and Ubuntu (`.github/workflows/test.yml`).
+GitHub Actions runs both `cargo test` lines on Windows, Ubuntu and macOS, and the type check on Ubuntu (`.github/workflows/test.yml`).
 
 <details>
 <summary>How each part is tested</summary>

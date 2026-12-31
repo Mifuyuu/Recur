@@ -234,7 +234,7 @@ tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # สร้างชุดลองอัปเดตด้วยมือ กุญแจทำใหม่และทิ้งทุกครั้ง
 ```
 
-ตั้ง GitHub Actions ไว้ให้รัน `cargo test` ทั้งสองบรรทัดและตรวจชนิดบน Windows และ Ubuntu แล้ว (`.github/workflows/test.yml`)
+GitHub Actions รัน `cargo test` ทั้งสองบรรทัดบน Windows, Ubuntu และ macOS และตรวจชนิดบน Ubuntu (`.github/workflows/test.yml`)
 
 <details>
 <summary>แต่ละส่วนทดสอบอย่างไร</summary>

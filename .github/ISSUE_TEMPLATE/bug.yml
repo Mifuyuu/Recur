@@ -1,0 +1,52 @@
+name: Bug
+description: Something does not work as the docs say, or differs from React or a browser.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: If there is an error, copy the whole text. A picture helps when something looks wrong. English and Thai are both fine.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The smallest code that shows it
+      description: "`src/App.tsx`, and the CSS and `recur.json` if they matter. Leave out keys and other secrets."
+      render: tsx
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - recur dev
+        - recur build, or the finished program
+        - recur check, or an error from the compiler
+        - The installer or an update
+        - The docs or the website
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Recur
+      description: What `recur version` says.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Windows 11 24H2, Ubuntu 24.04 with X11, macOS 15 on Apple silicon
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `recur doctor` says
+      description: Only if it does not build or does not start. It can show the names of folders on your computer, so look at it before you send it.
+      render: text
