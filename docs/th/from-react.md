@@ -17,10 +17,11 @@
 | `from "react"` | `from "recur"` |
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md) และประกาศเซิร์ฟเวอร์ใน `recur.json` |
 | `localStorage` | [`saveData` และ `loadData`](guide/files.md) |
-| `style={{ color: "red" }}` | class ในไฟล์ `.css` |
+| `style={{ padding: 8 }}` | class ในไฟล์ `.css` ส่วน[ขนาด ตำแหน่ง และสีที่มาจากค่าในโค้ด](reference/css.md#ค่าจากโค้ดของคุณ)ใช้ `style` ได้ |
 | `<a>` | `<button>` กับ [`openUrl`](guide/clipboard.md) |
-| `<select>` | ปุ่มหลายปุ่ม หรือ [`showMenu`](guide/menus.md) |
-| shadcn/ui และชุดคอมโพเนนต์อื่น | [`recur/ui`](components/start.md) ที่มีมาให้ |
+| `<select>` | [`Select`](components/select.md) จาก `recur/ui` หรือ [`showMenu`](guide/menus.md) |
+| shadcn/ui และชุดคอมโพเนนต์อื่น | [`recur/ui`](components/index.md) ที่มีมาให้ มีคอมโพเนนต์ชุดเดียวกันและชื่อใกล้เคียงกัน |
+| Recharts และชุดกราฟอื่น | [กราฟ](components/bar-chart.md)ของ `recur/ui` |
 | react-window | [`<VirtualList>`](guide/long-lists.md) ที่มีมาให้ |
 | Web Worker | [คำสั่ง Rust](guide/native.md) |
 

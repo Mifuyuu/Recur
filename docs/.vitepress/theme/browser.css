@@ -16,5 +16,11 @@ input[type="radio"]:checked::before { content: ""; width: 9.4px; height: 9.4px; 
 input[type="radio"]:checked:disabled { border-color: #9ca3af !important; }
 input[type="radio"]:checked:disabled::before { background: #9ca3af; }
 
+:root { interpolate-size: allow-keywords; }
+* { scrollbar-width: thin; }
+button { text-align: center; user-select: none; }
+
 body { display: flex; min-height: 100vh; align-items: center; justify-content: center; }
 #app { max-width: 100%; }
+/* What opens downwards needs its room there. */
+.top { align-items: flex-start; }

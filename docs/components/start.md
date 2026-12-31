@@ -1,6 +1,6 @@
 # Start
 
-`recur/ui` comes with Recur. It gives plain tags such as `<button>` and `<input>` a finished look, in light and dark, and adds the parts that need code, such as a dialog. There is nothing to install and no files to copy into your app.
+`recur/ui` comes with Recur. It gives plain tags such as `<button>` and `<input>` a finished look, in light and dark, and adds the parts that need code, such as menus, dialogs, tables and [charts](bar-chart.md). There is nothing to install and no files to copy into your app.
 
 Import the look once, at the top of `src/App.tsx` and before your own CSS:
 
@@ -9,10 +9,10 @@ import "recur/ui.css";
 import "./app.css";
 ```
 
-That is enough for buttons, fields, headings and the classes on these pages. `Dialog` and `Window` are components, and they bring the look with them:
+That is enough for buttons, fields, headings and the classes on these pages. Everything written with a capital letter is a component, and brings the look with it:
 
 ```tsx
-import { Dialog, Window } from "recur/ui";
+import { Dialog, LineChart, Select } from "recur/ui";
 ```
 
 <Example name="overview" :width="380" :height="470" />
@@ -36,11 +36,12 @@ A variable that you set counts in light and in dark. For two different values, a
 | Variable | Used for |
 |---|---|
 | `--ui-main`, `--ui-main-hover`, `--ui-on-main` | Main buttons, ticks and the line around what is selected, and the text on them |
-| `--ui-page`, `--ui-card` | Behind the page, and behind cards, fields and dialogs |
+| `--ui-page`, `--ui-card`, `--ui-raised` | Behind the page, behind cards, fields and dialogs, and behind menus and other things on top |
 | `--ui-ink`, `--ui-soft` | Text, and quieter text |
 | `--ui-line`, `--ui-edge`, `--ui-box` | Lines, the edges of fields, and the edges of checkboxes |
 | `--ui-hover`, `--ui-ring` | Under the mouse, and around a field that is being typed in |
 | `--ui-good`, `--ui-warn`, `--ui-bad` | Good, warning and bad. Each has a `-back` for behind badges |
+| `--ui-chart-1` to `--ui-chart-5` | The colors of the [charts](bar-chart.md), in this order |
 | `--ui-radius` | How round the corners are |
 
 ## Small helpers
@@ -50,9 +51,12 @@ A variable that you set counts in light and in dark. For two different values, a
 | `ui-page` | Space around the whole screen, and between the parts of it |
 | `ui-row` | Puts things side by side, and on a new line when there is no room |
 | `ui-field` | Puts a label, a field and a hint under each other |
-| `ui-soft` | Quieter text |
+| `ui-beside` | Puts a [side bar](sidebar.md) next to the page |
+| `ui-soft` | Quieter text, one of the classes for [text](typography.md) |
 
 ## Good to know
 
 - An app that uses `recur/ui` is about 0.4 MB larger, mostly because of the IBM Plex Sans Thai font that comes with it. Other apps stay as they are.
+- Only what an app imports becomes part of it. The other components, and the CSS for them, are left out.
+- Everything works with the keyboard, tells screen readers what it is, and moves less if the computer is set that way.
 - The examples on these pages run in your browser. In an app, Recur draws them itself, so small details such as the edges of letters can look different.

@@ -17,10 +17,11 @@ If you already write React, you can use nearly everything you know. This page co
 | `from "react"` | `from "recur"` |
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md), with the server declared in `recur.json` |
 | `localStorage` | [`saveData` and `loadData`](guide/files.md) |
-| `style={{ color: "red" }}` | A class in a `.css` file |
+| `style={{ padding: 8 }}` | A class in a `.css` file. [Sizes, places and colors from values](reference/css.md#values-from-your-code) work in `style` |
 | `<a>` | `<button>` with [`openUrl`](guide/clipboard.md) |
-| `<select>` | Several buttons, or [`showMenu`](guide/menus.md) |
-| shadcn/ui and other component libraries | The built-in [`recur/ui`](components/start.md) |
+| `<select>` | [`Select`](components/select.md) from `recur/ui`, or [`showMenu`](guide/menus.md) |
+| shadcn/ui and other component libraries | The built-in [`recur/ui`](components/index.md), with the same components and names close to them |
+| Recharts and other chart libraries | The [charts](components/bar-chart.md) of `recur/ui` |
 | react-window | The built-in [`<VirtualList>`](guide/long-lists.md) |
 | Web Worker | A [Rust command](guide/native.md) |
 

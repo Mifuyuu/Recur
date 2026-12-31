@@ -22,6 +22,17 @@ How to use it is in [the guide](docs/guide/tailwind.md), with the classes that d
 
 Not planned: using shadcn/ui as it is. It needs npm packages made for browsers, such as Radix. `recur/ui` keeps names close to it instead, so that people find their way.
 
+## Components
+
+`recur/ui` has everything shadcn/ui has, and charts. Smaller things that are still missing:
+
+- [ ] **Calendar:** choosing a range of days, and years of the Buddhist era.
+  - เลือกเป็นช่วงวัน และปีพุทธศักราช
+- [ ] **Menus inside menus.**
+  - เมนูซ้อนในเมนู
+- [ ] **What screen readers say** on the small buttons, such as "Close" and "Next month", in other languages than English.
+  - ให้เปลี่ยนภาษาของชื่อปุ่มเล็ก ๆ ที่โปรแกรมอ่านหน้าจออ่านได้
+
 ## Encrypted files
 
 `encryptFiles` works on Windows. How it behaves is in [the guide](docs/guide/files.md#encrypting-the-files).

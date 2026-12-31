@@ -31,7 +31,7 @@ Recur is a framework for building desktop apps. You write the interface in React
 
 - **Light on resources:** 11 of the 12 example apps use 3.2 to 7.7 MB of memory when idle on Windows.
 - **Familiar to write:** the common React hooks, `async`/`await`, grid, transitions and `@media`. Most of Tailwind CSS 4 works too.
-- **Ready-made components:** buttons, fields, cards, dialogs and a title bar, in light and dark, come with Recur.
+- **Ready-made components:** over 50 come with Recur, in light and dark, from buttons and menus to tables and moving charts.
 - **Instant feedback:** `recur dev` shows your edits without a rebuild.
 - **Declared permissions:** the interface can only use the commands and servers that the app declares.
 - **Ready to distribute:** build a Windows installer, and updates signed with your own key.

@@ -10,7 +10,7 @@ const apps = import.meta.glob<ComponentType>(["../../components/examples/*.tsx",
 const fonts = [regular, medium, semiBold];
 
 /** Runs an example inside `frame`, with the same recur/ui that apps get. `width` 0 fills the frame, without a margin. */
-export async function show(frame: HTMLIFrameElement, example: string, least: number, width?: number) {
+export async function show(frame: HTMLIFrameElement, example: string, least: number, width?: number, top?: boolean) {
   const App = await apps[`../../${example}`]();
   const page = frame.contentDocument;
   if (!page) return; // The reader left while this was loading.
@@ -22,6 +22,7 @@ export async function show(frame: HTMLIFrameElement, example: string, least: num
   if (width !== undefined) app.style.width = width ? `${width}px` : "100%";
   const margin = width === 0 ? 0 : 32;
   app.style.margin = `${margin}px`;
+  page.body.classList.toggle("top", !!top);
   page.body.append(app);
   const root = createRoot(app);
   root.render(createElement(App));

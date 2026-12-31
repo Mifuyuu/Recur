@@ -26,4 +26,5 @@ A dialog asks something on top of the page, and the page waits. Your app decides
 - Tab stays inside the dialog, and the page behind it does not scroll.
 - Say what the button does, as in "Delete". "OK" makes people read the question again.
 - What is in the dialog is made anew every time it opens. Keep what people typed in a `useState` outside of it, as above.
-- **Not yet:** when a dialog closes, the keyboard does not go back to the button that opened it.
+- When it closes, the keyboard goes back to the button that opened it.
+- To ask before something that cannot be undone, use an [Alert dialog](alert-dialog.md).
