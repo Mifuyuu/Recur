@@ -2667,7 +2667,7 @@ dependencies = [
 
 [[package]]
 name = "recur-cli"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "lzma-rust2",
  "png",
@@ -2679,7 +2679,7 @@ dependencies = [
 
 [[package]]
 name = "recur-compiler"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cssparser",
  "oxc_allocator",
@@ -2698,14 +2698,14 @@ dependencies = [
 
 [[package]]
 name = "recur-installer"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "lzma-rust2",
 ]
 
 [[package]]
 name = "recur-live"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2717,7 +2717,7 @@ dependencies = [
 
 [[package]]
 name = "recur-measure"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "rcgen",
  "recur-installer",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "recur-native"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -2739,7 +2739,7 @@ dependencies = [
 
 [[package]]
 name = "recur-runtime"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "ab_glyph_rasterizer",
  "accesskit",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "recur-tests"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "accesskit",
  "png",
