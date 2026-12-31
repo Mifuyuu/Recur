@@ -118,6 +118,10 @@ impl Session {
     }
     /// `data` takes the place of the system's folder for data.
     pub fn with_data(app: &App, viewport: (f32, f32), data: Option<std::path::PathBuf>) -> Session {
+        Session::prepared(app, viewport, data, |_| ())
+    }
+    /// `prepare` runs before the app can ask for anything, which it may do as soon as it opens.
+    pub fn prepared(app: &App, viewport: (f32, f32), data: Option<std::path::PathBuf>, prepare: impl FnOnce(&recur_native::Engine)) -> Session {
         let images = Images::new(app.images, app.image_memory);
         let mut s = Session {
             ui: Ui::new(app.sheet, app.fonts, images, viewport), store: Store::default(), root: app.root, pointer: (-1.0, -1.0), hover_told: false, drag: None,
@@ -125,6 +129,7 @@ impl Session {
             modifiers: (false, false, false, false),
         };
         s.store.native = Some(Box::new(crate::native::Natives::new(app, data)));
+        prepare(s.engine());
         s.ui.drawings = app.drawings;
         #[cfg(feature = "pictures")]
         {

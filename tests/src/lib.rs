@@ -43,8 +43,8 @@ pub fn open(app: &App) -> Session {
 }
 /// Opens an app whose requests for one place go to another, on this computer.
 pub fn open_routed(app: &App, routes: &[(&str, &str)]) -> Session {
-    let mut s = Session::with_data(as_run(app), (app.width, app.height), Some(folder()));
-    routes.iter().for_each(|r| s.engine().reroute(r.0, r.1));
+    // Later, the first request could already be on its way to the real place.
+    let mut s = Session::prepared(as_run(app), (app.width, app.height), Some(folder()), |e| routes.iter().for_each(|r| e.reroute(r.0, r.1)));
     assert!(s.wait_native(10_000));
     s
 }
