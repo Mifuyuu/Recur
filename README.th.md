@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Mifuyuu/Recur/releases/latest"><img src="https://img.shields.io/github/v/release/Mifuyuu/Recur?label=version&color=1f4bd8" alt="รุ่นล่าสุด"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="รองรับ Windows และ Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-1f4bd8" alt="รองรับ Windows, Linux และ macOS">
   <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 ขึ้นไป">
 </p>
 
@@ -142,20 +142,9 @@ export default function App() {
 
 ## ระบบที่รองรับ
 
-<img src="docs/brand/platforms.th.svg" alt="Recur บน Windows 11 24H2 และ Ubuntu 24.04 (ทดสอบแล้ว) Windows และ Linux รุ่นอื่น กับ macOS (น่าจะใช้ได้ ยังไม่ได้ลองด้วยมือ)" width="100%">
+<img src="docs/public/platforms.svg" alt="Recur ใช้ได้บน Windows, Linux และ macOS" width="100%">
 
-<details>
-<summary>แบบตาราง</summary>
-
-| ระบบ | สถานะ |
-|---|---|
-| Windows 11 24H2 x64 | ทดสอบแล้วบนเครื่องจริงหนึ่งเครื่อง |
-| Ubuntu 24.04 x64 (X11) | ทดสอบแล้วบนจอจำลอง |
-| Windows 10 และ Windows 11 รุ่นอื่น x64 | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
-| Linux รุ่นอื่น x64 (X11 หรือ XWayland) | คาดว่าใช้ได้ ยังไม่ได้ทดสอบ |
-| macOS | คาดว่าใช้ได้ เทสต์อัตโนมัติผ่านบน Mac แต่ยังไม่มีใครลองแอปด้วยมือ |
-
-</details>
+ทุกครั้งที่แก้โค้ดจะเทสต์ทั้งสามระบบ บนรุ่นล่าสุดที่ GitHub Actions มี ส่วนบน macOS ต้องติดตั้ง Recur จากซอร์สโค้ด และยังไม่มีใครลองแอปด้วยมือ
 
 บน Windows ยังไม่มีคนยืนยันด้วยมือเรื่องการเปิดและบันทึกไฟล์ข้อความ การเลื่อนรายชื่อ 100,000 แถว emoji และ Narrator รายการอยู่ใน [tests/windows/README.txt](tests/windows/README.txt) ข้อ ค ส่วนหลักฐานของแต่ละระบบอยู่ใน [docs/th/SUPPORT.md](docs/th/SUPPORT.md)
 

@@ -121,6 +121,7 @@ pre { overflow-x: auto; scrollbar-width: thin; }
 .bar.recur i { background: linear-gradient(90deg, #2454ea, #7d9dff); box-shadow: 0 0 22px #4d79ffa0; }
 .bar.recur span, .bar.recur b { color: white; }
 .bar.tauri i { background: linear-gradient(90deg, #232d4d, #46557f); }
+.platforms { display: block; width: min(100%, 860px); height: auto; margin: -24px auto 40px; }
 .fine { padding: 24px var(--side); border-top: 1px solid var(--line); font-size: 15px; text-align: center; }
 
 .cells { display: grid; grid-template-columns: 1fr 1fr; }

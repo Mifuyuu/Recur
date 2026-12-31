@@ -3,7 +3,7 @@
 Recur compiles React-style `.tsx` and `.css` files into a single desktop program. There is no browser and no JavaScript engine inside.
 
 ::: warning Recur has not reached 1.0
-It runs on Windows 11 and Linux (X11), and supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. See [platform support](SUPPORT.md).
+It runs on Windows, Linux (X11) and macOS, and supports only part of React and CSS. If you use something it does not support, the compiler reports an error with the line and how to fix it. See [platform support](SUPPORT.md).
 :::
 
 ## Install
@@ -15,6 +15,7 @@ This is enough to create apps and to see them with `recur dev`. **To build a fin
 
 - **Windows may warn you** when you open the program, because it is not signed yet. Computers with Smart App Control turned on may refuse to open it.
 - **On Linux** you also need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
+- **On macOS** there is no download yet. Install from the source code, as below.
 - **Keep the other files in the folder.** `recur build` uses the code next to the program.
 
 ::: details Install from the source code instead

@@ -205,14 +205,29 @@ export default function App({ thai }: { thai: boolean }) {
           </div>
         </section>
 
+        <section>
+          <div className="heading">
+            <h2>{t("One app, three systems", "แอปเดียว สามระบบ")}</h2>
+            <p>{t("The same .tsx and .css run on all three.", "ใช้ .tsx และ .css ชุดเดียวกันได้ทั้งสามระบบ")}</p>
+          </div>
+          <img className="platforms" src={`${BASE}platforms.svg`} alt="" width="760" height="466" loading="lazy" />
+          <p className="fine">
+            {t(
+              "Every change is tested on all three. On macOS you install Recur from the source code, and nobody has tried an app there by hand yet. ",
+              "ทุกครั้งที่แก้โค้ดจะเทสต์ทั้งสามระบบ ส่วนบน macOS ต้องติดตั้ง Recur จากซอร์สโค้ด และยังไม่มีใครลองแอปด้วยมือ ",
+            )}
+            <a href={doc("SUPPORT")}>{t("What works where", "อะไรใช้ได้บนระบบไหน")}</a>
+          </p>
+        </section>
+
         <section className="end">
           <Beams />
           <h2>{t("Open your first window", "เปิดหน้าต่างแรกของคุณ")}</h2>
           <Commands t={t} />
           <p>
             {t(
-              "Download Recur, then run these. Only the last one needs Rust. Recur has not reached 1.0. It is tested on Windows 11 and Ubuntu. On macOS it should work, but nobody has tried it by hand yet.",
-              "ดาวน์โหลด Recur แล้วใช้คำสั่งนี้ เฉพาะบรรทัดสุดท้ายที่ต้องมี Rust Recur ยังไม่ถึงรุ่น 1.0 ลองแล้วบน Windows 11 และ Ubuntu ส่วน macOS น่าจะใช้ได้ แต่ยังไม่มีใครลองด้วยมือ",
+              "Download Recur, then run these. Only the last one needs Rust. Recur has not reached 1.0.",
+              "ดาวน์โหลด Recur แล้วใช้คำสั่งนี้ เฉพาะบรรทัดสุดท้ายที่ต้องมี Rust Recur ยังไม่ถึงรุ่น 1.0",
             )}
           </p>
           <a className="button" href={doc("start")}>

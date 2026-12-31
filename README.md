@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Mifuyuu/Recur/releases/latest"><img src="https://img.shields.io/github/v/release/Mifuyuu/Recur?label=version&color=1f4bd8" alt="Latest version"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1f4bd8" alt="Runs on Windows and Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-1f4bd8" alt="Runs on Windows, Linux and macOS">
   <img src="https://img.shields.io/badge/Rust-1.97%2B-1f4bd8" alt="Rust 1.97 or later">
 </p>
 
@@ -142,20 +142,9 @@ The full tables, the raw results and what is still inferred rather than measured
 
 ## Platform support
 
-<img src="docs/brand/platforms.svg" alt="Recur on Windows 11 24H2 and Ubuntu 24.04 (tested), other Windows and Linux versions and macOS (expected to work, not tested by hand)" width="100%">
+<img src="docs/public/platforms.svg" alt="Recur runs on Windows, Linux and macOS" width="100%">
 
-<details>
-<summary>The same as a table</summary>
-
-| Platform | Status |
-|---|---|
-| Windows 11 24H2 x64 | Tested on one real computer |
-| Ubuntu 24.04 x64 (X11) | Tested on a virtual display |
-| Windows 10 and other Windows 11 versions, x64 | Expected to work, not tested |
-| Other Linux distributions, x64 (X11 or XWayland) | Expected to work, not tested |
-| macOS | Expected to work. Automated tests pass on a Mac, but nobody has tried an app by hand yet |
-
-</details>
+Every change is tested on all three, on the latest systems that GitHub Actions has. On macOS you install Recur from the source code, and nobody has tried an app there by hand yet.
 
 On Windows, nobody has yet confirmed these by hand: opening and saving text files, scrolling the list of 100,000 people, emoji and Narrator. They are listed in section ค of [tests/windows/README.txt](tests/windows/README.txt). The evidence for each platform is in [docs/SUPPORT.md](docs/SUPPORT.md).
 
