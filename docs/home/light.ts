@@ -1,3 +1,5 @@
+import { GRAIN } from "./grain.ts";
+
 // The sides of the slabs: light that leans like the leg of the R, made of soft waves like the background (Beams.tsx).
 const [WIDE, LEAN, STOPS] = [390, 0.6, 260];
 
@@ -20,13 +22,14 @@ const stops = Array.from({ length: STOPS + 1 }, (_, i) => {
 }).join("");
 const across = WIDE / (1 + LEAN * LEAN);
 
-/** For `<defs>`. The three of SIDES fill a side, one on the other, and `rim` is the line around the top. */
+/** For `<defs>`. Those of SIDES fill a side, one on the other, and `rim` is the line around the top. */
 export const LIGHT =
   `<linearGradient id="streaks" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${across}" y2="${-LEAN * across}" spreadMethod="repeat">${stops}</linearGradient>` +
   '<radialGradient id="shine" cx=".4" cy=".68" r=".34"><stop offset="0" stop-color="#7fa6ff" stop-opacity=".7"/><stop offset=".5" stop-color="#5a88ff" stop-opacity=".35"/><stop offset="1" stop-color="#4d79ff" stop-opacity="0"/></radialGradient>' +
   '<linearGradient id="shade"><stop offset="0" stop-color="#1b3fd0" stop-opacity=".55"/><stop offset=".25" stop-color="#1b3fd0" stop-opacity="0"/><stop offset=".6" stop-color="#0a1660" stop-opacity="0"/><stop offset="1" stop-color="#0a1660" stop-opacity=".8"/></linearGradient>' +
+  `<pattern id="grain" patternUnits="userSpaceOnUse" width="72" height="72"><image href="${GRAIN}" width="72" height="72"/></pattern>` +
   '<linearGradient id="rim" x2="1" y2="1"><stop offset="0" stop-color="#5f86ff"/><stop offset=".14" stop-color="#dfe8ff"/><stop offset=".34" stop-color="#3a62ee"/><stop offset=".56" stop-color="#2f55dc"/><stop offset=".72" stop-color="#c6d5ff"/><stop offset=".88" stop-color="#3a62ee"/><stop offset="1" stop-color="#5f86ff"/></linearGradient>';
-export const SIDES = ["streaks", "shine", "shade"];
+export const SIDES = ["streaks", "shine", "grain", "shade"];
 
 /** The outline of what is below a square with round corners that lies at `x`, `y` and is `high` thick. */
 export function side(x: number, y: number, size: number, high: number) {
