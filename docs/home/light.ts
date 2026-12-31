@@ -50,12 +50,10 @@ export const MARKS = {
 /** Beats of light along the line `d`, one `every` so many seconds: many strokes that end at the same point, so that together they fade out behind it. */
 export function beat(d: string, every = 2.2, late = 0) {
   const apart = every * 68;
-  const strokes = [
-    ...Array.from({ length: 12 }, (_, i) => [6 + i * 8, 2.4, 0.17, i < 4 ? "#fff" : "#a9c2ff"]),
-    // Dots, one in the other: a soft light around the front.
-    ...Array.from({ length: 9 }, (_, i) => [0, 4 + i * 2.2, 0.075, "#a9c2ff"]),
-  ] as [number, number, number, string][];
-  const paths = strokes.map(([long, wide, strong, colour]) => `<path d="${d}" stroke="${colour}" stroke-width="${wide.toFixed(1)}" stroke-opacity="${strong}" stroke-dasharray="0 ${(apart - long).toFixed(1)} ${long} 0"/>`);
+  const paths = Array.from({ length: 12 }, (_, i) => {
+    const long = 6 + i * 8;
+    return `<path d="${d}" stroke="${i < 4 ? "#fff" : "#a9c2ff"}" stroke-dasharray="0 ${(apart - long).toFixed(1)} ${long} 0"/>`;
+  });
   return `<g class="beat" style="--apart:${apart.toFixed(1)};animation-duration:${every}s;animation-delay:${late}s">${paths.join("")}</g>`;
 }
-export const BEAT = ".beat{fill:none;stroke-linecap:round;animation:beat linear infinite}@keyframes beat{from{stroke-dashoffset:var(--apart)}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.beat{display:none}}";
+export const BEAT = ".beat{fill:none;stroke-width:2.4;stroke-opacity:.17;stroke-linecap:round;animation:beat linear infinite}@keyframes beat{from{stroke-dashoffset:var(--apart)}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.beat{display:none}}";
