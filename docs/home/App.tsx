@@ -108,7 +108,7 @@ export default function App({ thai }: { thai: boolean }) {
               </a>
             </div>
           </div>
-          <Machine label={t("Your .tsx, .css and recur.json go into Recur, and programs for Windows and Linux come out", "ไฟล์ .tsx, .css และ recur.json เข้าไปใน Recur แล้วออกมาเป็นโปรแกรมสำหรับ Windows และ Linux")} />
+          <Machine label={t("Your .tsx, .css and recur.json go into Recur, and programs for Windows, Linux and macOS come out", "ไฟล์ .tsx, .css และ recur.json เข้าไปใน Recur แล้วออกมาเป็นโปรแกรมสำหรับ Windows, Linux และ macOS")} />
         </section>
 
         <section>

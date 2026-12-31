@@ -30,7 +30,7 @@ export default defineConfig({
           const [, title, description] = html.match(/<title>(.+)<\/title>[^]+?name="description" content="(.+?)"/)!;
           const app = {
             "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Recur", description, url: thai ? `${site}th/` : site, image: `${site}social.png`,
-            applicationCategory: "DeveloperApplication", operatingSystem: "Windows, Linux", softwareVersion: version.slice(1),
+            applicationCategory: "DeveloperApplication", operatingSystem: "Windows, Linux, macOS", softwareVersion: version.slice(1),
             downloadUrl: "https://github.com/Mifuyuu/Recur/releases/latest", offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
           };
           return {

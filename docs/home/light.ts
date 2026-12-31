@@ -39,14 +39,22 @@ export function side(x: number, y: number, size: number, high: number) {
   return `M${(x - end).toFixed(2)} ${y}v${high}${arc(-far, r / 2)}${line(-near, (size - r) / 2)}${arc(near, (size - r) / 2)}${line(far, r / 2)}${arc(end, 0)}v${-high}z`;
 }
 
-const APART = 150; // from one beat to the next, along the line
-/** Beats of light along the line `d`: many strokes that end at the same point, so that together they fade out behind it. */
-export function beat(d: string) {
+// Turned to whoever looks at them, like the logo.
+export const MARKS = {
+  mac: '<path d="M-5-5V-9a4 4 0 1 0-4 4H9a4 4 0 1 0-4-4V9a4 4 0 1 0 4-4H-9a4 4 0 1 0 4 4z" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
+  win: '<path d="M-17-12h34v24h-34zM-17-4.500h34" fill="none" stroke="#9db5ff" stroke-width="2.4"/>',
+  linux: '<path d="M-15-9l9 9-9 9M0 10h15" fill="none" stroke="#9db5ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+
+/** Beats of light along the line `d`, one `every` so many seconds: many strokes that end at the same point, so that together they fade out behind it. */
+export function beat(d: string, every = 2.2, late = 0) {
+  const apart = every * 68;
   const strokes = [
     ...Array.from({ length: 12 }, (_, i) => [6 + i * 8, 2.4, 0.17, i < 4 ? "#fff" : "#a9c2ff"]),
     // Dots, one in the other: a soft light around the front.
     ...Array.from({ length: 9 }, (_, i) => [0, 4 + i * 2.2, 0.075, "#a9c2ff"]),
   ] as [number, number, number, string][];
-  return strokes.map(([long, wide, strong, colour]) => `<path class="beat" d="${d}" stroke="${colour}" stroke-width="${wide}" stroke-opacity="${strong}" stroke-dasharray="0 ${APART - long} ${long} 0"/>`).join("");
+  const paths = strokes.map(([long, wide, strong, colour]) => `<path d="${d}" stroke="${colour}" stroke-width="${wide.toFixed(1)}" stroke-opacity="${strong}" stroke-dasharray="0 ${(apart - long).toFixed(1)} ${long} 0"/>`);
+  return `<g class="beat" style="--apart:${apart.toFixed(1)};animation-duration:${every}s;animation-delay:${late}s">${paths.join("")}</g>`;
 }
-export const BEAT = `.beat{fill:none;stroke-linecap:round;animation:beat 2.2s linear infinite}@keyframes beat{from{stroke-dashoffset:${APART}}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.beat{display:none}}`;
+export const BEAT = ".beat{fill:none;stroke-linecap:round;animation:beat linear infinite}@keyframes beat{from{stroke-dashoffset:var(--apart)}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.beat{display:none}}";

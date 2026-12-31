@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { BEAT, LIGHT, beat, side } from "./light";
+import { BEAT, LIGHT, MARKS, beat, side } from "./light";
 
 // The two parts of docs/brand/icon.svg, on a square of 100.
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
@@ -23,10 +23,16 @@ function Slab({ x, y, size, height }: { x: number; y: number; size: number; heig
   );
 }
 
-/** Source files fall into Recur, and programs come out. */
+const PROGRAMS = [
+  { name: "Windows", mark: MARKS.win, x: 88, y: 483, way: "M198 420 92 481" },
+  { name: "Linux", mark: MARKS.linux, x: 280, y: 562, way: "M280 440V560" },
+  { name: "macOS", mark: MARKS.mac, x: 472, y: 483, way: "M362 420 468 481" },
+];
+
+/** Source files fall into Recur, one set at a time, and programs come out. The times fit those of `.sheet` in home.css. */
 export default function Machine({ label }: { label: string }) {
   return (
-    <svg className="machine" viewBox="0 0 560 590" role="img" aria-label={label}>
+    <svg className="machine" viewBox="0 0 560 650" role="img" aria-label={label}>
       <defs dangerouslySetInnerHTML={{ __html: LIGHT }} />
       <defs>
         <radialGradient id="glow">
@@ -36,18 +42,16 @@ export default function Machine({ label }: { label: string }) {
       </defs>
       <ellipse className="glow" cx="280" cy="385" rx="270" ry="165" fill="url(#glow)" />
       <style>{BEAT}</style>
-      <path d="M198 420 92 481M362 420 468 481" fill="none" stroke="#5d82f5" strokeWidth="1.5" opacity="0.6" />
-      <g dangerouslySetInnerHTML={{ __html: beat("M198 420 92 481") + beat("M362 420 468 481") }} />
-      <Slab x={88} y={483} size={62} height={12} />
-      <Slab x={472} y={483} size={62} height={12} />
-      <g fill="#dbe4ff" fontSize="15" textAnchor="middle">
-        <text x="88" y="556">Windows</text>
-        <text x="472" y="556">Linux</text>
-      </g>
-      {[88, 472].map((x) => (
-        <Flat x={x} y={483} key={x}>
-          <path d="M-13-9h26v18h-26zM-13-3.500h26" fill="none" stroke="#9db5ff" strokeWidth="2" />
-        </Flat>
+      <path d={PROGRAMS.map((p) => p.way).join("")} fill="none" stroke="#5d82f5" strokeWidth="1.5" opacity="0.6" />
+      <g dangerouslySetInnerHTML={{ __html: PROGRAMS.map((p) => beat(p.way, 7, 4)).join("") }} />
+      {PROGRAMS.map(({ name, mark, x, y }) => (
+        <g key={name}>
+          <Slab x={x} y={y} size={62} height={12} />
+          <g transform={`translate(${x} ${y}) scale(.8 .52)`} dangerouslySetInnerHTML={{ __html: mark }} />
+          <text x={x} y={y + 75} fill="#dbe4ff" fontSize="18" textAnchor="middle">
+            {name}
+          </text>
+        </g>
       ))}
       <Slab x={280} y={360} size={196} height={30} />
       {/* Lying down as well, but turned to whoever looks at it. */}
@@ -56,7 +60,7 @@ export default function Machine({ label }: { label: string }) {
         <path d={ECHO} fill="#4d79ff" />
       </g>
       {["App.tsx", "app.css", "recur.json"].map((name, i) => (
-        <g className="sheet" style={{ animationDelay: `${i * -2}s`, "--still": `${i * 90}px` } as CSSProperties} key={name}>
+        <g className="sheet" style={{ animationDelay: `${i * 0.6}s`, "--still": `${i * 90}px` } as CSSProperties} key={name}>
           <Flat x={280} y={100}>
             <Square size={196} fill="#4d79ff14" stroke="#9db5ff" strokeWidth={1.5} />
             <text y="82" fill="#dbe4ff" fontSize="19" textAnchor="middle" className="code">
