@@ -151,10 +151,12 @@ article p { max-width: 34em; margin-top: 10px; }
 .tsx { clip-path: inset(0 0 0 var(--one)); }
 .rust { clip-path: inset(0 calc(100% - var(--one)) 0 var(--two)); }
 .code .bytes { position: absolute; inset: 28px; overflow: hidden; color: #7486ba; clip-path: inset(0 calc(100% - var(--two)) 0 0); }
-.head { position: absolute; top: 12px; bottom: 12px; left: 28px; width: 3px; border-radius: 2px; background: white; box-shadow: 0 0 24px 5px var(--blue); opacity: 0; }
-.head.on { animation: sweep var(--sweep); }
-.head.back { animation: sweep var(--sweep) reverse; }
-@keyframes sweep { from { left: 28px; opacity: 1; } to { left: calc(100% - 31px); opacity: 1; } }
+/* It stands where the text is cut, so the two cannot come apart. */
+.head { position: absolute; inset: 12px 28px; opacity: 0; }
+.head::before { content: ""; position: absolute; inset-block: 0; left: var(--one); width: 3px; margin-left: -1.5px; border-radius: 2px; background: white; box-shadow: 0 0 24px 5px var(--blue); }
+.head.two::before { left: var(--two); }
+.head:is(.one, .two) { animation: sweep var(--sweep); }
+@keyframes sweep { from, to { opacity: 1; } }
 
 .live { grid-template-columns: 1fr auto; gap: 28px; background: radial-gradient(ellipse at 85% 50%, #1b3691, transparent 62%); }
 .live pre { min-width: 0; }
@@ -221,7 +223,7 @@ footer { padding: 28px var(--side); border-top: 1px solid var(--line); color: va
   .bar { grid-template-columns: 2.9em 1fr 5.2em; gap: 10px; }
   .panel.code { padding: 18px; }
   .code .bytes { inset: 18px; }
-  .head { left: 18px; }
+  .head { inset-inline: 18px; }
   .commands pre { padding-top: 56px; }
 }
 /* Everything stands still, and changes at once. */

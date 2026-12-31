@@ -44,7 +44,8 @@ const BYTES =
 /** A bar of light turns TSX into Rust, and Rust into the bytes of the program. */
 export default function Compiled({ t }: { t: Words }) {
   const [{ at, moved }, set] = useState({ at: 0, moved: "" });
-  const go = (to: number) => set((was) => ({ at: to, moved: to > was.at ? "on" : to < was.at ? "back" : was.moved }));
+  // `moved` is which of the two edges moves: into Rust, or into bytes.
+  const go = (to: number) => set((was) => ({ at: to, moved: to === was.at ? was.moved : to === 2 || was.at === 2 ? "two" : "one" }));
   const touch = useUntilTouched(() => go((at + 1) % 3), 4200);
   return (
     <div className="show lit">
