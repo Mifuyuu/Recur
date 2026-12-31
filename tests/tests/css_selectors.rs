@@ -79,6 +79,15 @@ fn structural_selectors_and_dynamic_restyle() {
     assert_eq!(s.text_color("Solo"), Some(0xff00aa00));
 }
 
+/// What changes in or on a box says nothing about its place.
+#[test]
+fn a_box_that_changes_keeps_its_place() {
+    let mut s = open(&css_selectors::APP);
+    s.click("ToggleLead");
+    assert_eq!([s.text_color("PartTwo"), s.text_color("PartFour")], [Some(0xff00aa88); 2]);
+    s.ui_check();
+}
+
 #[test]
 fn a_list_in_not_weighs_as_its_heaviest() {
     let s = open(&css_selectors::APP);

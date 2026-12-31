@@ -215,6 +215,8 @@ pub struct Ui {
     pub(crate) viewport: (f32, f32),
     pub(crate) needs_layout: bool,
     pub(crate) needs_paint: bool,
+    /// Whether the last look at the rules asked which of its siblings an element is.
+    asked_place: std::cell::Cell<bool>,
     /// The part of the window to draw again when the rest is as it was, in CSS pixels.
     pub(crate) part: Option<Rect>,
     pub(crate) hovered: u32,
@@ -375,6 +377,7 @@ impl Ui {
             viewport,
             needs_layout: true,
             needs_paint: true,
+            asked_place: std::cell::Cell::new(false),
             part: None,
             hovered: NONE,
             pressed: NONE,
@@ -584,6 +587,7 @@ impl Ui {
 
     /// 1-based position among element siblings (skipping `Tag::Text`), and total element siblings.
     fn element_position(&self, id: u32) -> (usize, usize) {
+        self.asked_place.set(true);
         let parent = self.node(id).parent;
         if parent == NONE {
             return (1, 1);
@@ -603,6 +607,7 @@ impl Ui {
 
     /// Previous element sibling (skipping `Tag::Text`), if any.
     fn prev_element_sibling(&self, id: u32) -> Option<u32> {
+        self.asked_place.set(true);
         let parent = self.node(id).parent;
         if parent == NONE {
             return None;
@@ -1420,11 +1425,16 @@ impl<'a> Cx<'a> {
         }
         if self.ui.sheet.has_structural {
             if added_or_moved || f.sibling_changed {
-                self.ui.restyle_tree(f.node, true);
+                // Not the element itself: its own siblings are not back in the tree yet.
+                for i in 0..self.ui.node(f.node).children.len() {
+                    let c = self.ui.node(f.node).children[i];
+                    self.ui.restyle_tree(c, true);
+                }
             }
             if empty_changed {
-                if let Some(parent) = self.frames.last_mut() {
-                    parent.sibling_changed = true;
+                match self.frames.last_mut() {
+                    Some(parent) => parent.sibling_changed = true,
+                    None => self.ui.restyle_tree(f.node, true),
                 }
             }
         }
@@ -1642,6 +1652,15 @@ impl<'a> Cx<'a> {
             o.0.node.set(NONE);
         }
     }
+    /// Its siblings are not in the tree now, so where rules ask for its place the element around it looks again later.
+    fn restyle_here(&mut self, id: u32) -> Change {
+        self.ui.asked_place.set(false);
+        let change = self.ui.restyle(id);
+        if let (true, Some(n)) = (self.ui.asked_place.get(), self.frames.len().checked_sub(2)) {
+            self.frames[n].sibling_changed = true;
+        }
+        change
+    }
     /// `style={{ ... }}`, written as CSS.
     pub fn style(&mut self, text: Str) {
         let id = self.here();
@@ -1650,7 +1669,7 @@ impl<'a> Cx<'a> {
         }
         let decls = style::worn(&text);
         self.ui.more(id).worn = Some(Box::new((text, decls)));
-        let change = self.ui.restyle(id);
+        let change = self.restyle_here(id);
         if change != Change::Nothing {
             // Text shares the entry of its parent, which may be another one now.
             for c in self.frames.last().unwrap().old.clone() {
@@ -1773,7 +1792,7 @@ impl<'a> Cx<'a> {
                 self.ui.picture_set(id, new.file);
             }
             self.ui.more(id).image = Some(new);
-            self.ui.restyle(id);
+            self.restyle_here(id);
             self.ui.invalidate(id);
         }
     }

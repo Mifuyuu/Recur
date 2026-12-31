@@ -52,6 +52,15 @@ export default function App() {
       <button onClick={() => setItems(["Zero", ...items])}>Prepend</button>
       <button onClick={() => setOn(!on)}>ToggleLead</button>
       <button onClick={() => setFilled(!filled)}>ToggleEmpty</button>
+
+      <div>
+        <div className="part">PartOne</div>
+        <div className="part">PartTwo{on ? <i>More</i> : null}</div>
+      </div>
+      <div>
+        <div className="part">PartThree</div>
+        <div className="part" style={{ opacity: on ? 0.5 : 1 }}>PartFour</div>
+      </div>
     </div>
   );
 }
