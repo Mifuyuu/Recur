@@ -39,7 +39,7 @@ const tiles: [string, string, number | undefined, string, string][] = [
 </template>
 
 <style scoped>
-.gallery { max-width: 1240px; margin: 0 auto; padding: 72px 24px 96px; }
+.gallery { max-width: 1240px; margin: 0 auto; padding: 64px 32px 96px; }
 header { max-width: 640px; }
 h1 { font-size: 48px; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
 header p { margin-top: 16px; color: var(--vp-c-text-2); font-size: 17px; line-height: 1.7; text-wrap: pretty; }
@@ -61,7 +61,7 @@ section :deep(.example > *) { min-height: 100%; }
 .window :deep(.example) { margin: 52px 32px 32px; border: 1px solid var(--vp-c-divider); border-radius: 10px; }
 
 @media (max-width: 860px) {
-  .gallery { padding-top: 40px; }
+  .gallery { padding: 40px 24px 64px; }
   h1 { font-size: 38px; }
   .sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Below the name, which would touch what is as wide as the screen. */

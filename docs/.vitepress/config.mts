@@ -132,7 +132,7 @@ const pages: [string, string, [string, string, string, string, string][]][] = [
       "ผลวัดแรมและ CPU ของแอปตัวอย่าง Recur บน Windows และ Linux"],
   ]],
 ];
-/** The components are a part of their own, with their own menu and look (theme/components.css). */
+/** The components are a part of their own, with their own menu and search. */
 const components: typeof pages = [
   ["Recur UI", "Recur UI", [
     ["/components/", "Overview", "ภาพรวม",
@@ -189,12 +189,12 @@ export default defineConfig({
   // Only on the computer of whoever works on Recur itself.
   srcExclude: ["PLAN.md"],
   head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}icon.svg` }]],
-  transformPageData: (page) => ({
-    description: about.get(page.relativePath) ?? page.description,
-    frontmatter: /^(th\/)?components\//.test(page.relativePath) ? { ...page.frontmatter, pageClass: "components" } : page.frontmatter,
-  }),
-  transformHead: ({ pageData: { relativePath: path }, title, description }) =>
-    about.has(path) ? tags(path.replace(/^th\//, "").replace(/index\.md$|md$/, (end) => (end === "md" ? "html" : "")), path.startsWith("th/"), title, description) : [],
+  transformPageData: (page) => ({ description: about.get(page.relativePath) ?? page.description }),
+  transformHead: ({ pageData: { relativePath: path }, title, description, assets }) => [
+    // Asked for at once, or the text jumps when the font comes.
+    ...assets.filter((a) => a.endsWith(".ttf")).map((href) => ["link", { rel: "preload", as: "font", type: "font/ttf", crossorigin: "", href }] as [string, Record<string, string>]),
+    ...(about.has(path) ? tags(path.replace(/^th\//, "").replace(/index\.md$|md$/, (end) => (end === "md" ? "html" : "")), path.startsWith("th/"), title, description) : []),
+  ],
   sitemap: {
     hostname: site,
     // The home page is not one of these pages.

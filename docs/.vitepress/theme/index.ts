@@ -3,7 +3,6 @@ import { withBase, type Theme } from "vitepress";
 import Example from "./Example.vue";
 import Gallery from "./Gallery.vue";
 import "./style.css";
-import "./components.css";
 
 export default {
   extends: DefaultTheme,

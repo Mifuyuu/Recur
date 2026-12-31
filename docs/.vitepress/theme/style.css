@@ -1,46 +1,59 @@
-/* Sarabun is the font inside every Recur app, so the site reads the way the apps look. */
+/* The site looks like recur/ui (crates/recur-compiler/lib/ui.css): the same font and colors. */
 @font-face {
-  font-family: Sarabun;
-  src: url("../../../crates/recur-runtime/assets/Sarabun-Regular.ttf");
+  font-family: "IBM Plex Sans Thai";
+  src: url("../../../crates/recur-runtime/assets/IBMPlexSansThai-Regular.ttf");
   font-display: swap;
 }
 @font-face {
-  font-family: Sarabun;
+  font-family: "IBM Plex Sans Thai";
+  font-weight: 500;
+  src: url("../../../crates/recur-runtime/assets/IBMPlexSansThai-Medium.ttf");
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans Thai";
   font-weight: 600 700;
-  src: url("../../../crates/recur-runtime/assets/Sarabun-Bold.ttf");
+  src: url("../../../crates/recur-runtime/assets/IBMPlexSansThai-SemiBold.ttf");
   font-display: swap;
 }
 
 :root {
-  --vp-font-family-base: Sarabun, system-ui, sans-serif;
-  --vp-font-family-mono: "Cascadia Code", Consolas, ui-monospace, Menlo, monospace, Sarabun;
-  --vp-c-brand-1: #1f4bd8;
-  --vp-c-brand-2: #2c59ea;
-  --vp-c-brand-3: #1f4bd8;
-  --vp-c-brand-soft: #1f4bd818;
-  --vp-c-text-1: #101a33;
-  --vp-c-text-2: #4a5677;
-  --vp-c-bg-alt: #f3f6fd;
-  --vp-c-bg-soft: #f3f6fd;
-  --vp-code-block-bg: #f3f6fd;
-  --vp-c-divider: #d9e0f2;
+  --vp-font-family-base: "IBM Plex Sans Thai", system-ui, sans-serif;
+  --vp-font-family-mono: "Cascadia Code", Consolas, ui-monospace, Menlo, monospace, "IBM Plex Sans Thai";
   --vp-nav-logo-height: 22px;
+  --vp-c-brand-1: #17191e;
+  --vp-c-brand-2: #353841;
+  --vp-c-brand-3: #1b1d23;
+  --vp-c-brand-soft: #17191e14;
+  --vp-c-text-1: #17191e;
+  --vp-c-text-2: #656a76;
+  --vp-c-bg: #fbfbfc;
+  --vp-c-bg-alt: #f5f5f7;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #f2f3f5;
+  --vp-code-block-bg: #f5f5f7;
+  --vp-c-divider: #e6e7eb;
+  --vp-c-gutter: #e6e7eb;
+  --vp-sidebar-bg-color: var(--vp-c-bg);
 }
 .dark {
-  --vp-c-brand-1: #9db5ff;
-  --vp-c-brand-2: #7d9dff;
-  --vp-c-brand-3: #2c59ea;
-  --vp-c-brand-soft: #7d9dff24;
-  --vp-c-text-1: #e9eefc;
-  --vp-c-text-2: #a7b3d3;
-  --vp-c-bg: #0e1424;
-  --vp-c-bg-alt: #131b30;
-  --vp-c-bg-elv: #17203a;
-  --vp-c-bg-soft: #17203a;
-  --vp-code-block-bg: #131b30;
-  --vp-c-divider: #26314f;
-  --vp-c-gutter: #0a0f1c;
+  --vp-c-brand-1: #f3f4f6;
+  --vp-c-brand-2: #d5d8de;
+  --vp-c-brand-3: #f3f4f6;
+  --vp-c-brand-soft: #f3f4f61f;
+  --vp-c-text-1: #f3f4f6;
+  --vp-c-text-2: #a0a5b1;
+  --vp-c-bg: #0f1013;
+  --vp-c-bg-alt: #17181c;
+  --vp-c-bg-elv: #17181c;
+  --vp-c-bg-soft: #23252b;
+  --vp-code-block-bg: #17181c;
+  --vp-c-divider: #282a31;
+  --vp-c-gutter: #282a31;
 }
+
+/* Nothing moves sideways when a page is shorter than the window, or while the search is open. */
+html { scrollbar-gutter: stable; }
 
 /* The version, after the logo. */
 .VPNavBarTitle .title span { color: var(--vp-c-text-2); font-size: 13px; font-weight: 400; }
@@ -48,8 +61,12 @@
 /* Thai letters stack upwards and downwards. */
 .vp-doc p, .vp-doc li, .vp-doc td { line-height: 1.8; }
 .vp-doc h1, .vp-doc h2, .vp-doc h3 { line-height: 1.45; letter-spacing: 0; text-wrap: balance; }
-.vp-doc h1 { font-weight: 700; }
-.vp-doc h2 { font-weight: 700; }
+.vp-doc :is(h1, h2, h3) { font-weight: 600; }
+.vp-doc h2 { border-top: 0; padding-top: 0; }
+.vp-doc tr:nth-child(2n) { background-color: transparent; }
+
+:is(.VPNavBarMenuLink, .VPNavScreenMenuLink):not(.active) { color: var(--vp-c-text-2); }
+.VPSidebar { border-right: 1px solid var(--vp-c-divider); }
 
 .vp-doc code, .vp-code { font-variant-ligatures: none; }
 
