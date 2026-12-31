@@ -13,6 +13,7 @@
 | Ctrl with A C X V Z Y | Select all, copy, cut, paste, undo and redo. Also works when the keyboard is set to Thai |
 | Enter | Submits the form, or starts a new line in a `textarea` |
 
+- On macOS, use Cmd in place of Ctrl for these letters, and Option with arrows to move by word. Cmd with arrows goes to the start or end of the line, or of all the text.
 - Input methods (IME) that compose characters before confirming them are supported.
 - Text cannot be copied out of a password field.
 - Undo goes back 100 steps, up to 256 KB in total for each field.

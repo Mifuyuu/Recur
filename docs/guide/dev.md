@@ -11,11 +11,11 @@ Leave the app open and edit `.tsx` and `.css` files, images or `recur.json`. Whe
 | CSS or images | Everything is kept |
 | Code in `.tsx` | `useState`, unfinished text, the focused field and the scroll position are kept |
 | The name or type of one state | Only that state starts again |
-| The initial value of a state | The current value stays. Press Ctrl+Shift+R to see the new one |
+| The initial value of a state | The current value stays. Press Ctrl+Shift+R (Cmd+Shift+R on macOS) to see the new one |
 | Code in `useEffect` | The effect you edited (or one that uses a function you edited) cleans up and runs again. Others do not |
 | `recur.json` | The whole app restarts in the same window |
 
-- **Ctrl+Shift+R** in the app's window restarts the app.
+- **Ctrl+Shift+R** (Cmd+Shift+R on macOS) in the app's window restarts the app.
 - **If you make a mistake**, the app stays as it was. A red bar at the bottom shows the line, and goes away when you fix it.
 - **A loop that never ends** is stopped after 10 seconds, and the red bar tells you. This does not cover loops with `await`.
 - **The app's data** is kept in a separate folder, `<id>.dev`, while you develop, so it does not mix with real data.

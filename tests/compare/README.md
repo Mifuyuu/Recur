@@ -10,7 +10,12 @@
 
 ## รันบน Windows
 
-โปรแกรมที่ build ไว้แล้วอยู่ในชุดของ v0.4 (`recur_framework_v0_4/windows/compare`) เพราะไฟล์ใหญ่และไม่ได้เปลี่ยนใน v0.5
+repo นี้ไม่มีไฟล์ `.exe` ต้องสร้างเองก่อน
+
+- `counter.exe`, `list.exe` และ `board.exe` ของ Recur ด้วย `recur build` วางใน `tests/windows/`
+- ฝั่ง Tauri ตามท้ายหน้านี้ และ `recur-compare.exe` ด้วย `cargo build --release -p recur-measure --bin recur-compare` วางใน `tests/windows/compare/`
+
+จากนั้น
 
 1. เปิด `recur-compare.exe` ในโฟลเดอร์นั้น แล้วกด Enter
 2. อย่าแตะเมาส์และคีย์บอร์ดราว 5 นาที
@@ -68,10 +73,10 @@ Windows 10.0.26100 (รุ่น Windows และ CPU ตรงกับเค�
 
 ## ที่ Tauri ดีกว่าแน่ ๆ โดยไม่ต้องวัด
 
-- ใช้ HTML และ CSS ได้ครบ รวม `animation`, ไล่สี, svg, วิดีโอ และ `@media`
+- ใช้ HTML และ CSS ได้ครบ รวมวิดีโอและส่วนที่ Recur ยังไม่มี
 - ใช้ React จริงและไลบรารีจาก npm ได้
-- มี hot reload, ตัวติดตั้ง, การอัปเดตอัตโนมัติ และปลั๊กอินจำนวนมาก
-- รองรับ macOS และมือถือ
+- มีตัวติดตั้งและการอัปเดตอัตโนมัติบน macOS และ Linux ด้วย และมีปลั๊กอินจำนวนมาก
+- รองรับมือถือ
 - มีคนใช้จริงมานาน
 
 ## build ฝั่ง Tauri เอง

@@ -8,7 +8,7 @@
 - `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, `useReducer`, `createContext` / `useContext` และ custom hook (`useXxx`) ทำงานตามลำดับเดียวกับ React
 - ช่องกรอกแบบ `value` + `onChange` และแบบ `defaultValue`
 - `async` / `await`, `try` / `catch` และ TypeScript ส่วนที่ใช้บ่อย
-- Flexbox, Grid, `@media`, `transition` และ `@keyframes`
+- Flexbox, Grid, `@media`, `transition` และ `@keyframes` รวมทั้ง class ส่วนใหญ่ของ [Tailwind CSS 4](guide/tailwind.md)
 
 ## เปลี่ยนตรงไหน
 
@@ -18,8 +18,9 @@
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md) และประกาศเซิร์ฟเวอร์ใน `recur.json` |
 | `localStorage` | [`saveData` และ `loadData`](guide/files.md) |
 | `style={{ color: "red" }}` | class ในไฟล์ `.css` |
-| `<a>` | `<button>` |
+| `<a>` | `<button>` กับ [`openUrl`](guide/clipboard.md) |
 | `<select>` | ปุ่มหลายปุ่ม หรือ [`showMenu`](guide/menus.md) |
+| shadcn/ui และชุดคอมโพเนนต์อื่น | [`recur/ui`](components/start.md) ที่มีมาให้ |
 | react-window | [`<VirtualList>`](guide/long-lists.md) ที่มีมาให้ |
 | Web Worker | [คำสั่ง Rust](guide/native.md) |
 
@@ -34,9 +35,10 @@
 
 ## ยังไม่มี
 
-- แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript
-- class component
-- ใน custom hook: ตัวแปรชนิด (`useBox<T>`), `throw` และการคืนรายการที่มีหลายชนิดปนกันแบบ `[on, toggle] as const` ให้คืน `{ on, toggle }` แทน
+- แพ็กเกจ npm ทุกตัว เพราะไม่มีตัวรัน JavaScript แต่แอปของคุณใช้โค้ดร่วมกันได้ด้วย[แพ็กเกจ](guide/packages.md)ของ Recur
+- class component, `{...props}` บนแท็ก และ `...rest` ใน props
+- ฟังก์ชัน คอมโพเนนต์ และ hook ที่มีตัวแปรชนิด (`useBox<T>`)
+- ใน custom hook: `throw` และการคืนรายการที่มีหลายชนิดปนกันแบบ `[on, toggle] as const` ให้คืน `{ on, toggle }` แทน
 - regular expression และ `toLocaleDateString` ดู [วันที่และเวลา](guide/dates.md)
 
 รายการทั้งหมดอยู่ใน[ภาษาที่ใช้ได้](LANGUAGE.md) และ [CSS ที่ใช้ได้](reference/css.md)

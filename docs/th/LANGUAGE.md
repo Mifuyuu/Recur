@@ -5,10 +5,11 @@
 
 เรื่องที่มีหน้าของตัวเอง
 
-- **หน้าจอ:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md)
-- **โค้ด:** [useRef](guide/ref.md), [async และ await](guide/async.md), [งานหนักด้วย Rust](guide/native.md)
-- **ข้อมูล:** [ไฟล์ของแอป](guide/files.md), [ไฟล์ที่ผู้ใช้เลือก](guide/picked-files.md), [อินเทอร์เน็ต](guide/network.md)
-- **อ้างอิง:** [recur.json](reference/recur-json.md), [รหัส error และเพดาน](reference/errors.md), [recur dev](guide/dev.md)
+- **หน้าจอ:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [โหมดมืด](guide/dark-mode.md), [รูปภาพ](guide/images.md), [ไอคอน svg](guide/icons.md), [รายการยาวมาก](guide/long-lists.md), [ช่องกรอก](guide/fields.md), [เมนูคลิกขวา](guide/menus.md), [แถบหัวหน้าต่าง](WINDOW.md), [คอมโพเนนต์พร้อมใช้](components/start.md)
+- **โค้ด:** [useRef](guide/ref.md), [async และ await](guide/async.md), [งานหนักด้วย Rust](guide/native.md), [แพ็กเกจ](guide/packages.md)
+- **ข้อมูล:** [ไฟล์ของแอป](guide/files.md), [ไฟล์ที่ผู้ใช้เลือก](guide/picked-files.md), [อินเทอร์เน็ต](guide/network.md), [วันที่และเวลา](guide/dates.md), [คลิปบอร์ดและลิงก์เว็บ](guide/clipboard.md)
+- **อ้างอิง:** [recur.json](reference/recur-json.md), [รหัส error และเพดาน](reference/errors.md), [recur dev](guide/dev.md), [ระบบที่รองรับ](SUPPORT.md)
+- **แจกแอป:** [ตัวติดตั้ง Windows](INSTALLER.md), [อัปเดตตัวเอง](UPDATE.md)
 
 ## คอมโพเนนต์
 
@@ -20,7 +21,7 @@
 - `useMemo` และ `useCallback` เก็บค่าและฟังก์ชันไว้จนกว่ารายการ `[ ]` จะเปลี่ยน
 - `useRef` ทั้งแบบเก็บค่าและแบบชี้ไปที่แท็ก และ `useWindow` ที่บอกว่าหน้าต่างเต็มจอหรือกำลังใช้อยู่ไหม
 - `createContext` / `useContext` พร้อม `<MyContext.Provider value={...}>` (หรือ `<MyContext value={...}>`) และค่าเริ่มต้น
-- Custom hook: ฟังก์ชันระดับบนสุดที่ชื่อขึ้นต้นด้วย `use` ตามด้วยตัวใหญ่ (เช่น `useCounter`) สามารถเรียก `useState`, `useEffect`, `useRef`, `useWindow`, `useContext` หรือ custom hook อื่นได้
+- Custom hook: ฟังก์ชันระดับบนสุดที่ชื่อขึ้นต้นด้วย `use` ตามด้วยตัวใหญ่ (เช่น `useCounter`) เรียก hook ทุกตัวข้างบนหรือ custom hook อื่นได้
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` กับ `key`
 - แยกหลายไฟล์ด้วย `import` / `export` ได้
 
@@ -70,11 +71,11 @@
 - คอลเลกชัน: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
 - JSON: `JSON.stringify(value)` ซึ่งเขียนช่องตามลำดับในชนิด และ `parseJson<T>(text)` จาก `"recur"` ซึ่งได้ `null` ถ้าข้อความเขียนผิดหรือไม่ตรงกับ `T` ส่วน `JSON.parse` ใช้ไม่ได้ เพราะไม่มีอะไรดักข้อผิดพลาดของมันได้
 - ข้อความ: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
-- ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
+- ตัวเลข: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` และเพื่อน, `Math.floor ceil round trunc abs sign sqrt cbrt hypot min max pow exp log log2 log10 sin cos tan asin acos atan atan2 random PI E`
 - เวลา: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()` และ `new Date()` พร้อมเมธอด `get...` กับ `set...` ดู [วันที่และเวลา](guide/dates.md)
-- `Array.from({ length: n }, (_, i) => ...)` และ `console.log`
+- `Array.from({ length: n }, (_, i) => ...)`, `console.log`, `console.warn` และ `console.error`
 
-ยังไม่มี: regular expression, `class`, ชนิดผสมเช่น `number | string` และแพ็กเกจ npm
+ยังไม่มี: regular expression, `class`, ชนิดผสมเช่น `number | string`, ฟังก์ชันที่มีตัวแปรชนิด (`<T>`), รายการที่แต่ละช่องคนละชนิดเช่น `[number, string]`, `typeof`, `{...props}` บนแท็ก และแพ็กเกจ npm
 
 **รายการและ `{ ... }` แก้ในที่เดิมไม่ได้** เช่น `xs.push(3)` หรือ `item.done = true` ให้สร้างใหม่ด้วย `[...xs, 3]` และ `{ ...item, done: true }` แบบเดียวกับที่ React ต้องการ
 
@@ -186,12 +187,12 @@ function describe(s: LoadState): string {
 - **`position: fixed` ในกล่องที่มี `transform`** ยึดกับหน้าต่าง ส่วนเบราว์เซอร์ยึดกับกล่องนั้น
 - **`position: absolute` ที่เป็นลูกของ grid** ยึดกับทั้งกล่อง ไม่ใช่ช่องที่ระบุด้วย `grid-column` หรือ `grid-row`
 - **`position: absolute` ที่ไม่บอก `top` หรือ `left` และอยู่กลางประโยค** เริ่มที่ต้นบรรทัด ไม่ใช่ต่อท้ายคำ
-- **เลือกข้อความด้วยคีย์บอร์ด** บนหน้ายังไม่ได้ นอกจาก Ctrl+A ใช้เมาส์แทน
+- **เลือกข้อความด้วยคีย์บอร์ด** บนหน้ายังไม่ได้ นอกจาก Ctrl+A (บน macOS คือ Cmd+A) ใช้เมาส์แทน
 - **ปุ่มและช่องกรอกใช้ฟอนต์ของแอป** ไม่ใช่ฟอนต์ระบบ
 - **ฟอนต์** มี Sarabun ตัวปกติและตัวหนามาให้ ตัวเอียงได้จากการเอนตัวปกติ ตัวอักษรที่ Sarabun ไม่มี เช่น จีน ญี่ปุ่น และ emoji ใช้ฟอนต์ของเครื่องผู้ใช้ หน้าตาจึงต่างกันได้ในแต่ละเครื่อง
 - **ภาษาที่เขียนจากขวาไปซ้าย** ยังไม่รองรับ
 - **รูป** ยังไม่มี gif, ภาพเคลื่อนไหวใน WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` และการส่งรูปขึ้นเซิร์ฟเวอร์ รูปที่ `import` ใช้ได้เฉพาะ PNG กับ JPEG
-- **ตัววาด GPU** ยังวาดรูป svg ไล่สี เงา และ `opacity` ไม่ได้ ถ้าแอปใช้ ตัวแปลจะไม่ยอม build แบบ `--painter gpu`
+- **ตัววาด GPU** ยังวาดรูปภาพ svg ไล่สี เงา และ `opacity` ไม่ได้ ถ้าแอปใช้ ตัวแปลจะไม่ยอม build แบบ `--painter gpu`
 - **`localStorage` และ `fetch`** ไม่มี ใช้ `saveData` กับ `fetchJson` แทน ยังไม่มี WebSocket, การรับทีละส่วน และ cookie
-- **ไฟล์ของผู้ใช้** เปิดได้ทีละไฟล์ เฉพาะข้อความและรูป ยังเลือกหลายไฟล์ ทั้งโฟลเดอร์ หรือไฟล์ชนิดอื่นไม่ได้
+- **ไฟล์ของผู้ใช้** ไฟล์ข้อความเปิดได้ทีละไฟล์ หลายไฟล์พร้อมกัน หรือจากทั้งโฟลเดอร์ ([วิธีใช้](guide/picked-files.md)) ส่วน[รูป](guide/images.md)เลือกได้ทีละรูป ไฟล์ชนิดอื่นยังไม่ได้
 - **ช่องบรรทัดเดียว** เริ่มช้าเมื่อข้อความยาวเกินราว 10 KB ถ้าต้องการข้อความยาวให้ใช้ `textarea` ซึ่งลองถึง 1 MB แล้วยังเร็ว

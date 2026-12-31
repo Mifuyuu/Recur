@@ -8,7 +8,7 @@ If you already write React, you can use nearly everything you know. This page co
 - `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, `useReducer`, `createContext` / `useContext` and custom hooks (`useXxx`), which run in the same order as in React
 - Fields with `value` + `onChange`, and fields with `defaultValue`
 - `async` / `await`, `try` / `catch` and the commonly used parts of TypeScript
-- Flexbox, Grid, `@media`, `transition` and `@keyframes`
+- Flexbox, Grid, `@media`, `transition` and `@keyframes`, and most classes of [Tailwind CSS 4](guide/tailwind.md)
 
 ## What changes
 
@@ -18,8 +18,9 @@ If you already write React, you can use nearly everything you know. This page co
 | `fetch(url)` | [`fetchJson<T>(url)`](guide/network.md), with the server declared in `recur.json` |
 | `localStorage` | [`saveData` and `loadData`](guide/files.md) |
 | `style={{ color: "red" }}` | A class in a `.css` file |
-| `<a>` | `<button>` |
+| `<a>` | `<button>` with [`openUrl`](guide/clipboard.md) |
 | `<select>` | Several buttons, or [`showMenu`](guide/menus.md) |
+| shadcn/ui and other component libraries | The built-in [`recur/ui`](components/start.md) |
 | react-window | The built-in [`<VirtualList>`](guide/long-lists.md) |
 | Web Worker | A [Rust command](guide/native.md) |
 
@@ -34,9 +35,10 @@ The compiler checks the type of every line, because your code becomes a real pro
 
 ## Not available yet
 
-- npm packages, because there is no JavaScript engine
-- Class components
-- In custom hooks: type parameters (`useBox<T>`), `throw`, and returning a list of different types such as `[on, toggle] as const`. Return `{ on, toggle }` instead
+- npm packages, because there is no JavaScript engine. Your apps can share code with [packages](guide/packages.md) of their own
+- Class components, `{...props}` on a tag, and `...rest` in props
+- Functions, components and hooks with type parameters (`useBox<T>`)
+- In custom hooks: `throw`, and returning a list of different types such as `[on, toggle] as const`. Return `{ on, toggle }` instead
 - Regular expressions, and `toLocaleDateString`. See [dates and times](guide/dates.md)
 
 The full lists are in [supported language](LANGUAGE.md) and [supported CSS](reference/css.md).

@@ -30,7 +30,8 @@
 Recur เป็น framework สำหรับสร้างแอปเดสก์ท็อป คุณเขียนหน้าจอด้วยไฟล์ `.tsx` แบบ React กับไฟล์ `.css` แล้ว Recur แปลงเป็น Rust ตอน build โปรแกรมที่ได้ไม่มีเบราว์เซอร์และไม่มีตัวรัน JavaScript
 
 - **ใช้ทรัพยากรน้อย:** แอปตัวอย่าง 11 จาก 12 ตัวใช้แรม 3.2 ถึง 7.7 MB ตอนเปิดเฉย ๆ บน Windows
-- **เขียนแบบที่คุ้นเคย:** `useState`, `useEffect`, `useRef`, `async`/`await`, grid, transition และ `@media`
+- **เขียนแบบที่คุ้นเคย:** hook ที่ใช้บ่อยของ React, `async`/`await`, grid, transition และ `@media` ใช้ Tailwind CSS 4 ได้เกือบทั้งหมดด้วย
+- **มีคอมโพเนนต์พร้อมใช้:** ปุ่ม ช่องกรอก การ์ด กล่องโต้ตอบ และแถบหัวหน้าต่าง ทั้งโหมดสว่างและมืด มากับ Recur
 - **แก้แล้วเห็นผลทันที:** `recur dev` แสดงผลที่แก้โดยไม่ต้อง build ใหม่
 - **กำหนดสิทธิ์ได้:** หน้าจอเรียกได้เฉพาะคำสั่งและเซิร์ฟเวอร์ที่ประกาศไว้
 - **แจกได้ครบ:** สร้างตัวติดตั้ง Windows และอัปเดตที่เซ็นด้วยกุญแจของคุณ
@@ -54,7 +55,7 @@ recur dev my-app
 - **Linux:** ต้องมี `libxkbcommon-x11` และต้องมี `zenity` หรือ `kdialog` ถ้าแอปเปิดไฟล์ของผู้ใช้
 - **สร้างตัวติดตั้ง Windows จาก Linux:** ต้องมี `gcc-mingw-w64-x86-64` และ `rustup target add x86_64-pc-windows-gnu`
 - **Windows อาจเตือน** ตอนเปิด `recur.exe` เพราะยังไม่ได้เซ็นชื่อ
-- **ติดตั้งจากซอร์สโค้ด:** clone repo นี้ แล้วรัน `cargo install --path crates/recur-cli` ข้างใน ถ้าย้ายโฟลเดอร์ทีหลัง ให้ตั้ง `RECUR_HOME`
+- **macOS หรือติดตั้งจากซอร์สโค้ด:** ยังไม่มีไฟล์ให้ดาวน์โหลดสำหรับ macOS ให้ clone repo นี้ แล้วรัน `cargo install --path crates/recur-cli` ข้างใน ถ้าย้ายโฟลเดอร์ทีหลัง ให้ตั้ง `RECUR_HOME`
 
 ## ตัวอย่างโค้ด
 
@@ -90,6 +91,8 @@ export default function App() {
 
 ## คำสั่ง
 
+ถ้าอยู่ในโฟลเดอร์ของแอปแล้ว ไม่ต้องใส่ `my-app`
+
 | คำสั่ง | ทำอะไร |
 |---|---|
 | `recur new my-app` | สร้างแอปใหม่ |
@@ -97,6 +100,8 @@ export default function App() {
 | `recur check my-app` | ตรวจโค้ดอย่างเดียว |
 | `recur run my-app` | build แล้วเปิด |
 | `recur build my-app` | สร้างโปรแกรมใน `my-app/dist/` |
+| `recur clean my-app` | ลบสิ่งที่ `recur build` สร้างไว้ ไม่ลบตัวติดตั้งและไฟล์ของคุณ |
+| `recur doctor my-app` | ตรวจ Rust ไฟล์ของ Recur และตัวแอป |
 | `recur installer my-app` | สร้างตัวติดตั้ง Windows ใน `my-app/dist/` |
 | `recur key C:\keys\my-app.key` | สร้างกุญแจสำหรับเซ็นไฟล์อัปเดต |
 | `recur update my-app --key ...` | สร้างตัวติดตั้งกับไฟล์อัปเดตที่เซ็นแล้ว |
@@ -174,6 +179,7 @@ export default function App() {
 |---|---|
 | Windows | `%LOCALAPPDATA%\<id ของแอป>` เช่น `C:\Users\คุณ\AppData\Local\recur-todo` |
 | Linux | `~/.local/share/<id ของแอป>` หรือใน `$XDG_DATA_HOME` ถ้าตั้งไว้ |
+| macOS | `~/Library/Application Support/<id ของแอป>` |
 
 ข้างในมี `files` (ข้อมูล), `logs` (บันทึกปัญหา) และ `lock`
 
@@ -190,6 +196,9 @@ export default function App() {
 | เอกสาร | เนื้อหา |
 |---|---|
 | [LANGUAGE.md](docs/th/LANGUAGE.md) | TSX ที่ใช้ได้และยังใช้ไม่ได้ พร้อมลิงก์ไปทุกเรื่อง |
+| [คอมโพเนนต์](docs/th/components/start.md) | ปุ่ม ช่องกรอก กล่องโต้ตอบ และอื่น ๆ ที่พร้อมใช้ [ลองในเบราว์เซอร์](https://mifuyuu.github.io/Recur/th/components/) |
+| [Tailwind CSS](docs/th/guide/tailwind.md) | วิธีตั้งค่า และ class ที่ใช้ได้ |
+| [แพ็กเกจ](docs/th/guide/packages.md) | ใช้คอมโพเนนต์และโค้ด Rust ร่วมกันหลายแอป |
 | [WINDOW.md](docs/th/WINDOW.md) | แถบหัวหน้าต่างที่วาดเอง |
 | [INSTALLER.md](docs/th/INSTALLER.md) | ตัวติดตั้งและการเซ็นโปรแกรม |
 | [UPDATE.md](docs/th/UPDATE.md) | การอัปเดตตัวเองและกุญแจ |
@@ -216,7 +225,7 @@ export default function App() {
 
 ```sh
 cargo test                      # ทั้งหมดที่ไม่ต้องใช้หน้าจอ
-cargo test -p recur-tests --features live   # แอปทดสอบชุดเดียวกัน แต่ทำงานแบบ recur dev
+cargo test -p recur-tests --features live --tests   # แอปทดสอบชุดเดียวกัน แต่ทำงานแบบ recur dev
 tests/types.sh                  # ตรวจชนิดสำหรับ editor กับแอปทุกตัว (ต้องมี Node.js)
 tests/installer/build.sh OUT    # สร้างตัวติดตั้งทดสอบ แล้วลองใน Wine:
 tests/installer/wine.py OUT
@@ -267,12 +276,12 @@ Recur ใช้สัญญาอนุญาต [MIT](LICENSE-MIT) หรือ
 - ตัวติดตั้งใช้ `lzma-rust2` (Apache 2.0) แตกไฟล์
 - ฟอนต์ Sarabun, IBM Plex Sans Thai และสัญลักษณ์จาก Noto ใช้สัญญาอนุญาต SIL OFL 1.1
 - รายการคำไทยจาก ICU ใช้สัญญาอนุญาต Unicode
-- บน Linux แอปที่ต่อเน็ตมี `ureq` (MIT หรือ Apache 2.0) `rustls` (Apache 2.0, ISC หรือ MIT) และ `ring` (Apache 2.0 กับ ISC) บน Windows ใช้ WinHTTP ของระบบแทน
+- บน Linux และ macOS แอปที่ต่อเน็ตมี `ureq` (MIT หรือ Apache 2.0) `rustls` (Apache 2.0, ISC หรือ MIT) และ `ring` (Apache 2.0 กับ ISC) บน Windows ใช้ WinHTTP ของระบบแทน
 - แอปที่เปิดรูปจากข้างนอกมี `image-webp` (MIT หรือ Apache 2.0) และแอปที่อัปเดตตัวเองมี `ed25519-dalek` กับ `curve25519-dalek` (BSD 3 ข้อ) และ `sha2` (MIT หรือ Apache 2.0) ถ้าแจกแอปแบบหลัง ให้แนบ [docs/LICENSES-update.txt](docs/LICENSES-update.txt)
 - รูปตัวอย่างจากเว็บในแอปอัลบั้มมาจาก Lorem Picsum (picsum.photos) โหลดตอนกดเท่านั้น ไม่มีรูปของเขาติดมาในชุดนี้
 - อัตราแลกเปลี่ยนในแอปตัวอย่างมาจาก Frankfurter ซึ่งไม่ต้องสมัครและไม่ต้องมีรหัส
 - ไลบรารี Rust จาก crates.io ใช้สัญญาอนุญาตแบบเปิด (เช่น MIT, Apache 2.0, MPL 2.0, Zlib) รายชื่ออยู่ใน `Cargo.lock`
-- ฝั่ง Tauri ใน `windows/compare` ของ v0.4 มี React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `tests/compare/LICENSE-WebView2Loader.txt`)
+- แอป Tauri ที่ใช้เทียบกับ Recur ใช้ React และ Tauri (MIT หรือ Apache 2.0) กับ `WebView2Loader.dll` ของ Microsoft (ข้อความเต็มใน `tests/compare/LICENSE-WebView2Loader.txt`)
 
 ข้อความเต็มของฟอนต์และคำไทยอยู่ใน `crates/recur-runtime/assets/`
 

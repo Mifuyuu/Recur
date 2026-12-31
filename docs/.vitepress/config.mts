@@ -22,8 +22,8 @@ const searchWords = {
 const pages: [string, string, [string, string, string, string, string][]][] = [
   ["Start", "เริ่มต้น", [
     ["/start", "Getting started", "เริ่มใช้งาน",
-      "Install Recur on Windows or Linux, create your first desktop app in React-style TSX and CSS, and see your edits as you save.",
-      "ติดตั้ง Recur บน Windows หรือ Linux สร้างแอปเดสก์ท็อปตัวแรกด้วย TSX และ CSS แบบ React แล้วเห็นผลทันทีที่บันทึก"],
+      "Install Recur on Windows, Linux or macOS, create your first desktop app in React-style TSX and CSS, and see your edits as you save.",
+      "ติดตั้ง Recur บน Windows, Linux หรือ macOS สร้างแอปเดสก์ท็อปตัวแรกด้วย TSX และ CSS แบบ React แล้วเห็นผลทันทีที่บันทึก"],
     ["/from-react", "Coming from React", "มาจาก React",
       "What is the same and what is different when you write a desktop app with Recur instead of a website with React.",
       "อะไรเหมือนเดิมและอะไรต่างไป เมื่อเขียนแอปเดสก์ท็อปด้วย Recur แทนเว็บด้วย React"],
@@ -125,8 +125,8 @@ const pages: [string, string, [string, string, string, string, string][]][] = [
       "The error codes a Recur app can get from files, the network and commands, and the limits on size and number.",
       "รหัส error ที่แอป Recur ได้จากไฟล์ เน็ต และคำสั่ง พร้อมเพดานของขนาดและจำนวน"],
     ["/SUPPORT", "Platform support", "ระบบที่รองรับ",
-      "Which versions of Windows and Linux run Recur apps, what was really tested, and what is only expected to work.",
-      "Windows และ Linux รุ่นไหนเปิดแอป Recur ได้ อะไรลองจริงแล้ว และอะไรแค่คาดว่าได้"],
+      "Which versions of Windows, Linux and macOS run Recur apps, what was really tested, and what is only expected to work.",
+      "Windows, Linux และ macOS รุ่นไหนเปิดแอป Recur ได้ อะไรลองจริงแล้ว และอะไรแค่คาดว่าได้"],
     ["/MEMORY", "Measurements", "ผลวัดแรมและ CPU",
       "Measured memory and CPU use of the Recur example apps on Windows and Linux.",
       "ผลวัดแรมและ CPU ของแอปตัวอย่าง Recur บน Windows และ Linux"],

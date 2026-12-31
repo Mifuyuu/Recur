@@ -5,10 +5,11 @@ The exceptions that the compiler cannot see are [at the end of this page](#diffe
 
 Topics with their own page:
 
-- **Screen:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [dark mode](guide/dark-mode.md), [images](guide/images.md), [svg icons](guide/icons.md), [very long lists](guide/long-lists.md), [text fields](guide/fields.md), [right-click menus](guide/menus.md), [custom title bars](WINDOW.md)
-- **Code:** [useRef](guide/ref.md), [async and await](guide/async.md), [heavy work in Rust](guide/native.md)
-- **Data:** [the app's files](guide/files.md), [files the user picks](guide/picked-files.md), [the internet](guide/network.md)
-- **Reference:** [recur.json](reference/recur-json.md), [error codes and limits](reference/errors.md), [recur dev](guide/dev.md)
+- **Screen:** [CSS](reference/css.md), [Tailwind CSS](guide/tailwind.md), [dark mode](guide/dark-mode.md), [images](guide/images.md), [svg icons](guide/icons.md), [very long lists](guide/long-lists.md), [text fields](guide/fields.md), [right-click menus](guide/menus.md), [custom title bars](WINDOW.md), [ready-made components](components/start.md)
+- **Code:** [useRef](guide/ref.md), [async and await](guide/async.md), [heavy work in Rust](guide/native.md), [packages](guide/packages.md)
+- **Data:** [the app's files](guide/files.md), [files the user picks](guide/picked-files.md), [the internet](guide/network.md), [dates and times](guide/dates.md), [clipboard and web links](guide/clipboard.md)
+- **Reference:** [recur.json](reference/recur-json.md), [error codes and limits](reference/errors.md), [recur dev](guide/dev.md), [platform support](SUPPORT.md)
+- **Sharing:** [Windows installer](INSTALLER.md), [self-updating](UPDATE.md)
 
 ## Components
 
@@ -20,7 +21,7 @@ Topics with their own page:
 - `useMemo` and `useCallback` cache computed values and functions until their `[ ]` list changes.
 - `useRef`, both for keeping values and for pointing at tags, and `useWindow`, which tells you whether the window is maximized or in use
 - `createContext` / `useContext`, with `<MyContext.Provider value={...}>` (or `<MyContext value={...}>`) and default values
-- Custom hooks: top-level functions named `useXxx` that call `useState`, `useEffect`, `useRef`, `useWindow`, `useContext`, or other custom hooks
+- Custom hooks: top-level functions named `useXxx` that call any of the hooks above, or other custom hooks
 - `{ok && <A />}`, `{ok ? <A /> : <B />}`, `return null`, `<>...</>`, `.map()` with `key`
 - Several files, with `import` / `export`
 
@@ -70,11 +71,11 @@ Text and tags can share a line, as in `<p>Hello <strong>you</strong> there</p>`.
 - Collections: `Set<T>` (`has`, `add`, `delete`, `clear`, `size`, `values`, `forEach`, `for...of`, `[...s]`, `Array.from(s)`), `Map<K, V>` (`get`, `set`, `has`, `delete`, `clear`, `size`, `keys`, `values`, `forEach`)
 - JSON: `JSON.stringify(value)`, which writes fields in the order of the type, and `parseJson<T>(text)` from `"recur"`, which is `null` when the text is not valid or does not fit `T`. `JSON.parse` is refused, because nothing could catch the error it throws
 - Text: `length includes startsWith endsWith indexOf lastIndexOf split replace replaceAll slice substring charAt repeat padStart padEnd trim trimStart trimEnd toUpperCase toLowerCase`
-- Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt min max pow random PI`
+- Numbers: `toFixed`, `String(n)`, `Number(s)`, `parseInt`, `parseFloat`, `isNaN`, `Number.isInteger` and the like, `Math.floor ceil round trunc abs sign sqrt cbrt hypot min max pow exp log log2 log10 sin cos tan asin acos atan atan2 random PI E`
 - Time: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `Date.now()`, and `new Date()` with its `get...` and `set...` methods. See [dates and times](guide/dates.md)
-- `Array.from({ length: n }, (_, i) => ...)` and `console.log`
+- `Array.from({ length: n }, (_, i) => ...)`, `console.log`, `console.warn` and `console.error`
 
-Not available yet: regular expressions, `class`, mixed types such as `number | string`, and npm packages
+Not available yet: regular expressions, `class`, mixed types such as `number | string`, functions with type parameters (`<T>`), fixed lists of different types such as `[number, string]`, `typeof`, `{...props}` on a tag, and npm packages
 
 **Lists and `{ ... }` cannot be changed in place**, as with `xs.push(3)` or `item.done = true`. Create a new one with `[...xs, 3]` or `{ ...item, done: true }`, which is what React wants too.
 
@@ -186,12 +187,12 @@ function describe(s: LoadState): string {
 - **`position: fixed` inside a box with `transform`** is fixed to the window. Browsers fix it to that box.
 - **`position: absolute` for a child of a grid** is placed in the whole box, not in the cell given by `grid-column` or `grid-row`.
 - **`position: absolute` without `top` or `left`, in the middle of a sentence,** starts at the beginning of the line, not after the word.
-- **Selecting text on the page with the keyboard** does not work yet, except Ctrl+A. Use the mouse.
+- **Selecting text on the page with the keyboard** does not work yet, except Ctrl+A (Cmd+A on macOS). Use the mouse.
 - **Buttons and fields use the app's font**, not the system font.
 - **Fonts:** Sarabun regular and bold are included. Italics are made by slanting the regular font. Characters that Sarabun does not have, such as Chinese, Japanese and emoji, use the fonts on the user's computer, so they can look different on each one.
 - **Languages written from right to left** are not supported yet.
 - **Images:** not available yet are gif, animated WebP, HEIC, AVIF, `srcSet`, `loading="lazy"`, `data:` and uploading images to a server. Images you `import` have to be PNG or JPEG.
-- **The GPU painter** cannot draw svg, gradients, shadows or `opacity` yet. If your app uses them, the compiler refuses to build with `--painter gpu`.
+- **The GPU painter** cannot draw images, svg, gradients, shadows or `opacity` yet. If your app uses them, the compiler refuses to build with `--painter gpu`.
 - **`localStorage` and `fetch`** do not exist. Use `saveData` and `fetchJson`. WebSocket, streaming and cookies are not available yet.
-- **The user's files** can be opened one at a time, and only text and images. Picking several files, whole folders or other kinds of files does not work yet.
+- **The user's files:** text files can be opened one at a time, several at once, or from a folder ([how](guide/picked-files.md)). [Images](guide/images.md) are picked one at a time. Other kinds of files do not work yet.
 - **Single-line fields** get slow when the text is longer than about 10 KB. For long text use `textarea`, which was still fast with 1 MB in a test.

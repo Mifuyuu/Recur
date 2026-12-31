@@ -138,7 +138,7 @@ If the app does not close within 12 seconds, the installer asks whether to try a
 
 ## Not available yet
 
-- Self-updating on Linux, and for apps that were copied instead of installed (you get `not_installed`)
+- Self-updating on Linux and macOS, and for apps that were copied instead of installed (you get `not_installed`)
 - Downloading only what changed. The whole installer is downloaded, about 1.8 MB
 - Resuming a download. If the connection drops, it starts over
 - Going back by itself when the new version does not open

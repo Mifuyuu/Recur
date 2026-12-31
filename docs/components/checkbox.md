@@ -27,4 +27,4 @@ Radio buttons with the same `name` belong together, and only one of them can be 
 </Example>
 
 - Space changes the one that Tab has reached.
-- The tick takes its color from `--ui-main` and `--ui-on-main`. See [your own colors](index.md#your-own-colors).
+- The tick takes its color from `--ui-main` and `--ui-on-main`. See [your own colors](start.md#your-own-colors).

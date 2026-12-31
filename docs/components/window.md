@@ -22,4 +22,4 @@ It also needs this line in `recur.json`:
 - Dragging the bar moves the window, a double-click makes it as large as the screen, and a right-click opens the window's menu.
 - The bar is as high in a maximized window as in a normal one, and the text turns quieter when another window is in front.
 - The buttons in this example do nothing, because a web page has no window.
-- **Not tried on Linux yet.** To draw a bar of your own, see [custom title bars](../WINDOW.md).
+- **Not tried on Linux and macOS yet.** To draw a bar of your own, see [custom title bars](../WINDOW.md).

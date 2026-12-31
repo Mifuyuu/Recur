@@ -1,10 +1,12 @@
-# Platform support, v0.9
+# Platform support
 
-As of December 26, 2026. This page keeps "tested" apart from "expected to work".
+As of December 31, 2026, with v0.12.0. This page keeps "tested" apart from "expected to work".
 
 - **Tested:** there are results from that system.
 - **Expected to work:** nobody has tried it, but the tools we use say it is supported.
 - **Not supported:** it does not work, or has not been built.
+
+For every change, GitHub Actions runs the test suite on the newest Windows, Ubuntu and macOS it has. On December 31, 2026 those were Windows Server 2025, Ubuntu 26.04 and macOS 26 on Apple silicon. These tests click, type and draw without opening a window on a screen. What needs a real window was last tried in full with v0.9, by hand and with the Windows checker.
 
 ## Running Recur apps
 
@@ -12,13 +14,15 @@ As of December 26, 2026. This page keeps "tested" apart from "expected to work".
 |---|---|---|
 | Windows 11 24H2 (build 26100) x64 | **Tested, almost everything** | All 12 example apps of v0.9 open. The checker passed 85 of 85 checks (one computer, one round). A user ticked off things by hand, such as typing Thai, smooth animation and editing the files in `live/`. **Nobody has confirmed opening and saving text files, scrolling the long list of people, emoji or Narrator.** v0.4 was measured against Tauri |
 | Other Windows 11 versions, x64 | Expected to work | Not tried |
-| Windows 10 and Server 2016 or later, x64 | Expected to work | Rust supports these. Not tried |
+| Windows 10 and Server 2016 or later, x64 | Expected to work | Rust supports these. The test suite passes on Server 2025, without a real window. The others were not tried |
 | Windows 11 on ARM | Expected to work | Relies on Windows running x64 programs. Not tried, and there is no ARM64 program yet |
 | 32-bit Windows, 8.1 and older | Not supported | Rust no longer supports them |
-| Ubuntu 24.04 x64 (X11) | **Tested** | The whole test suite passes, including real windows on a virtual display |
-| Other Linux distributions, x64 (X11) | Expected to work | Not tried |
+| Ubuntu 24.04 x64 (X11) | **Tested** | The whole test suite passes, including real windows on a virtual display (v0.9) |
+| Ubuntu 26.04 x64 | **Tested, without a real window** | The test suite, for every change |
+| Other Linux distributions, x64 (X11) | Expected to work | Not tried. The download is made on Ubuntu 22.04, so it needs a system at least that new |
 | Linux with Wayland | Expected to work through XWayland | No native support, and not tried |
-| macOS (Apple Silicon & Intel) | Expected to work | Native Cocoa window, CoreGraphics/Metal painter, `osascript` file dialogs, `~/Library/Application Support`, macOS system fonts, `Cmd`/`Option` editing shortcuts, and `macos-latest` CI job added. Interactive window, Thai IME and Retina rendering have not been tested by hand yet |
+| macOS 26 on Apple silicon | **Tested, without a real window** | The test suite, for every change. **Nobody has opened an app by hand yet**, so the window, typing Thai, file dialogs and Retina screens are not confirmed |
+| macOS on Intel | Expected to work | Not tried |
 
 ## Custom title bars, dark mode and async
 
@@ -59,7 +63,7 @@ Wine is not Windows. It cannot tell us about SmartScreen, Smart App Control, ant
 | Other Windows 11 versions, and Windows 10, x64 | Expected to work, not tried | Expected to work, not tried |
 | Wine 9.0 | **Tested** with a simulated server, 11 of 11 checks, and picking an image in the file dialog works | **Tested**, 20 of 20 checks, including 11 kinds of forged and damaged files and being closed halfway 18 times |
 | Ubuntu 24.04 x64 | **Tested** with a simulated server | Not supported, you get `not_installed` (looking for a new version works) |
-| macOS | Expected to work (uses `osascript` for picking files) | Not supported, you get `not_installed` (looking for a new version works) |
+| macOS 26 on Apple silicon | **Tested** with a simulated server. Picking a file in the file dialog (`osascript`) has not been tried | Not supported, you get `not_installed` (looking for a new version works) |
 
 Wine cannot tell us whether the image helper's rights are really restricted. That check passed on real Windows. Computers with Smart App Control turned on have not been tried.
 
@@ -67,8 +71,9 @@ Wine cannot tell us whether the image helper's rights are really restricted. Tha
 
 | Computer you build on | Status |
 |---|---|
-| Linux x64, for Linux and Windows apps (`x86_64-pc-windows-gnu`) | **Tested** with Rust 1.100.1 |
-| macOS (ARM64 & x64), for macOS apps | Expected to work (needs Xcode Command Line Tools: `xcode-select --install`) |
+| Linux x64, for Linux and Windows apps (`x86_64-pc-windows-gnu`) | **Tested** with Rust 1.100.1. Linux apps also with 1.101.0 |
+| macOS on Apple silicon, for macOS apps | **Tested** with Rust 1.101.0: the test suite builds two apps, but does not open them. Needs the Xcode Command Line Tools (`xcode-select --install`) |
+| macOS on Intel, for macOS apps | Expected to work |
 | Windows x64 with GNU Rust | Expected to work |
 | Windows x64 with MSVC Rust | **Tested** with Rust 1.101.0 on one Windows 11 24H2 computer: the app opens, its buttons work, it closes, and the installer can be created (but was not installed from) |
 
@@ -78,16 +83,16 @@ Wine cannot tell us whether the image helper's rights are really restricted. Tha
 |---|---|---|
 | Windows | WinHTTP, which comes with Windows, with the computer's certificates and proxy settings | **Tested** on real Windows 11 24H2, 9 of 9 checks with a simulated server, and it got data from the real Frankfurter website (v0.7 and v0.8, one computer, one round each) |
 | Linux | The `ureq` and `rustls` libraries inside the app, with the computer's certificates | **Tested** with a simulated server on the same computer |
-| macOS | `ureq` and `rustls` with Apple `Security.framework` certificates (env-var proxies) | Expected to work |
+| macOS | `ureq` and `rustls` with Apple `Security.framework` certificates (proxies from environment variables) | **Tested** with a simulated server on the same computer |
 
-On Linux it has never been tried with a real website, because the computer used for development could not reach one.
+On Linux and macOS it has never been tried with a real website.
 
 ## Seeing edits right away (`recur dev`)
 
 | System | Status |
 |---|---|
 | Linux x64 (X11) | **Tested** with a real window on a virtual display |
-| macOS | Expected to work (`Cmd+Shift+R` or `Ctrl+Shift+R` restarts the app) |
+| macOS 26 on Apple silicon | **Tested** without a real window (`Cmd+Shift+R` restarts the app) |
 | Wine 9.0 | **Tested** with only `recur.exe`, without Rust |
 | Real Windows 11 24H2 | **Tested** with the checkers of v0.7 to v0.9, 4 of 4 checks (one computer, one round each), and a user edited files by hand and ticked it off |
 
@@ -95,8 +100,8 @@ On Linux it has never been tried with a real website, because the computer used 
 
 | System | How to run them | What they cover |
 |---|---|---|
-| Linux | `cargo test` and the scripts in `tests/` | Everything except what exists only on Windows |
-| macOS | `cargo test --workspace` (also runs on `macos-latest` in GitHub Actions) | Compiler, runtime, native files/network, live interpreter and CLI |
+| Windows, Linux and macOS | `cargo test`. GitHub Actions does it by itself for every change | The compiler, the runtime, files, network, `recur dev` and the `recur` command, without a real window |
+| Linux | The scripts in `tests/`, on an X display | Real windows, with a real mouse and keyboard |
 | Wine | `tests/installer/wine.py` | The installer and the title bar, about 2 minutes |
 | Real Windows | Double-click `tests/windows/recur-check.exe` | Title bar and dark mode (18 checks), images (12), self-updating (20), network (9), live editing (4), installer (22), the memory and CPU of every app, and the CPU of the weather app in v0.8 and v0.9 in turns. About 5 minutes |
 

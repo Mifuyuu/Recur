@@ -30,10 +30,10 @@ If you write something that is not supported, the compiler reports an error with
 | Images | `object-fit` |
 | Other | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `overscroll-behavior`, `app-region` |
 
-Not available yet: `rotate()` on boxes other than `<svg>`, `transform-origin`, `background-size`, images in `background`, `filter`, `subgrid`, named grid lines, `vertical-align`, `::before`
+Not available yet: `!important`, `em`, `min()`, `max()`, `clamp()`, `border-radius` in `%`, the short form `font`, rules inside rules without `&`, `::before` and everything else with `::`, `rotate()` on boxes other than `<svg>`, `transform-origin`, `background-size`, images in `background`, `filter`, `subgrid`, named grid lines, `vertical-align`
 
 - `transition` works when both values have the same unit, such as `0%` to `50%`. A change from `auto` happens at once.
-- If the user has turned off animations in Windows, `transition` changes happen at once.
+- If the user has turned off animations in Windows or macOS, `transition` changes happen at once. Recur does not read this setting on Linux yet.
 - Three finer rules of `position` differ from browsers. See [differences from browsers](../LANGUAGE.md#differences-from-browsers).
 
 ## Animation
@@ -51,7 +51,7 @@ svg.busy { animation: spin 800ms linear infinite; }
 - Each step can have its own `animation-timing-function`.
 - An animation starts when the box appears. It starts again when the box is hidden and comes back, or when its `key` changes.
 - **No CPU is used when nobody can see it:** a box scrolled out of view, or a minimized window, stops drawing and comes back in step.
-- If the user has turned off animations in Windows, the app skips to the last picture, or stays still if the animation never ends.
+- If the user has turned off animations in Windows or macOS, the app skips to the last picture, or stays still if the animation never ends.
 
 **What is cheap to animate:** for `transform`, `opacity` and colors, only the moving part is redrawn. For `width`, `height`, `margin` and `top`, the page is laid out again and the whole window is redrawn for every picture. The numbers are in [measurements](../MEMORY.md).
 

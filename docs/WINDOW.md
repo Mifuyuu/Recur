@@ -1,6 +1,6 @@
 # Custom title bars
 
-Windows normally have the system's title bar. To design your own, do three things:
+Windows normally have the system's title bar. [`Window`](components/window.md) from `recur/ui` is a finished one that follows your theme. To design your own, do three things:
 
 1. In `recur.json`, set `"titleBar": "custom"`.
 2. In CSS, set `app-region: drag` on the part that moves the window.
@@ -47,21 +47,21 @@ A complete app that does this is `examples/journal`.
 
 ## What the system still does
 
-| Feature | Windows | Linux (X11) |
-|---|---|---|
-| Resizing from all 8 edges and corners | Yes | Yes, within 5 pixels inside the edge |
-| Double-clicking the bar to maximize | Yes | Yes |
-| Snapping to the screen edge, Win+arrow keys | Yes | Depends on the window manager |
-| The Windows 11 layout menu when pointing at the maximize button | Yes | No |
-| Alt+F4, Alt+Space | Yes | Depends on the window manager |
-| Right-click menu on the bar | Yes | Yes, if the window manager has one |
-| Finishing unsaved work before closing | Yes, the same way as the system's close button | Yes |
-| No overflow when maximized, and the top right corner closes the window | Yes | Yes |
-| Screens at 150%, and moving between screens with different scales | The checker passed in Wine, and a user ticked off dragging between screens. The checker on real Windows ran at 100% | Yes |
-| Window shadow and rounded corners | Yes, from the system itself | No. Draw your own border if you want one |
-| Button names for screen readers | Built in: Minimize, Maximize, Restore, Close. Set your own with `aria-label` | The same |
+| Feature | Windows | Linux (X11) | macOS |
+|---|---|---|---|
+| Resizing from all 8 edges and corners | Yes | Yes, within 5 pixels inside the edge | Yes, from the system itself |
+| Double-clicking the bar to maximize | Yes | Yes | Yes |
+| Snapping to the screen edge, Win+arrow keys | Yes | Depends on the window manager | Not known |
+| The Windows 11 layout menu when pointing at the maximize button | Yes | No | No |
+| Alt+F4, Alt+Space | Yes | Depends on the window manager | No. Cmd+Q and Cmd+W are not known |
+| Right-click menu on the bar | Yes | Yes, if the window manager has one | No |
+| Finishing unsaved work before closing | Yes, the same way as the system's close button | Yes | Yes, with the close button |
+| No overflow when maximized, and the top right corner closes the window | Yes | Yes | Not known |
+| Screens at 150%, and moving between screens with different scales | The checker passed in Wine, and a user ticked off dragging between screens. The checker on real Windows ran at 100% | Yes | Not known |
+| Window shadow and rounded corners | Yes, from the system itself | No. Draw your own border if you want one | Yes, from the system itself |
+| Button names for screen readers | Built in: Minimize, Maximize, Restore, Close. Set your own with `aria-label` | The same | The same |
 
-"Yes" for Windows comes from one real Windows 11 24H2 computer, with 18 automated checks and 8 checks by hand. Nobody has confirmed reading the button names with Narrator, or Alt+F4.
+"Yes" for Windows comes from one real Windows 11 24H2 computer, with 18 automated checks and 8 checks by hand. Nobody has confirmed reading the button names with Narrator, or Alt+F4. The macOS column comes from the code: nobody has tried a title bar there by hand yet.
 
 ## Good to know
 

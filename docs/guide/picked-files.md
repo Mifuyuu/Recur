@@ -42,4 +42,4 @@ saveFileAs("notes.txt", text, { onDone: (file) => setFile(file), onError: (e) =>
 - Saving keeps the file's format, both its Windows line endings and its encoding.
 - The new file is written completely before it takes the old one's place, so you never end up with half a file. However, there is **no backup**, unlike for files in the app's folder.
 - The file dialog runs as a separate program, so the memory it uses is returned as soon as it closes.
-- On Linux you need `zenity` or `kdialog`.
+- On Linux you need `zenity` or `kdialog`. Windows and macOS need nothing more.

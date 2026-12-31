@@ -42,7 +42,7 @@ export default function App() {
 | `openUrl(address)` | `open:https://server-name` | Opens the address in the user's browser |
 
 - All three also take `{ onDone, onError }` in place of `await`, and then return a `Task` that you can cancel.
-- Ctrl+C, Ctrl+V and the right-click menu work without any permission. See [selecting text](menus.md).
+- Ctrl+C, Ctrl+V (Cmd on macOS) and the right-click menu work without any permission. See [selecting text](menus.md).
 - What is on the clipboard may be private, such as a password. Read it only when the user asks for it.
 
 ## Which links can be opened

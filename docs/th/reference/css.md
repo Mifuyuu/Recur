@@ -30,10 +30,10 @@
 | รูป | `object-fit` |
 | อื่น ๆ | `overflow*`, `visibility`, `list-style` (`none`, `disc`, `decimal`), `cursor`, `pointer-events`, `user-select`, `overscroll-behavior`, `app-region` |
 
-ยังไม่มี: `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`, `::before`
+ยังไม่มี: `!important`, `em`, `min()`, `max()`, `clamp()`, `border-radius` แบบ `%`, `font` แบบย่อ, กฎซ้อนที่ไม่ขึ้นต้นด้วย `&`, `::before` และทุกตัวที่ใช้ `::`, `rotate()` กับกล่องที่ไม่ใช่ `<svg>`, `transform-origin`, `background-size`, รูปใน `background`, `filter`, `subgrid`, การตั้งชื่อเส้นของ grid, `vertical-align`
 
 - `transition` ทำงานเมื่อค่าทั้งสองฝั่งเป็นหน่วยเดียวกัน เช่น `0%` ไป `50%` ส่วนจาก `auto` เปลี่ยนทันที
-- ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows `transition` จะเปลี่ยนทันที
+- ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows หรือ macOS `transition` จะเปลี่ยนทันที ส่วนบน Linux ยังไม่ได้อ่านค่านี้
 - เบราว์เซอร์มีกติกาย่อยของ `position` อีกสามข้อที่ Recur ต่างไป ดู [ต่างจากเบราว์เซอร์ตรงไหน](../LANGUAGE.md#ต่างจากเบราว์เซอร์ตรงไหน)
 
 ## ภาพเคลื่อนไหว
@@ -51,7 +51,7 @@ svg.busy { animation: spin 800ms linear infinite; }
 - แต่ละช่วงใส่ `animation-timing-function` ของตัวเองได้
 - เริ่มเมื่อกล่องปรากฏ เริ่มใหม่เมื่อกล่องถูกซ่อนแล้วกลับมา หรือเมื่อ `key` เปลี่ยน
 - **ไม่ใช้ CPU เมื่อไม่มีใครเห็น:** กล่องที่เลื่อนพ้นจอ หรือหน้าต่างที่ย่ออยู่ หยุดวาดเอง แล้วกลับมาตรงจังหวะเดิม
-- ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows แอปข้ามไปภาพสุดท้าย หรืออยู่นิ่งถ้าเป็นแบบไม่จบ
+- ถ้าผู้ใช้ปิดภาพเคลื่อนไหวใน Windows หรือ macOS แอปข้ามไปภาพสุดท้าย หรืออยู่นิ่งถ้าเป็นแบบไม่จบ
 
 **เลือกอย่างไรให้เบา:** `transform`, `opacity` และสี วาดใหม่เฉพาะส่วนที่ขยับ ส่วน `width`, `height`, `margin` และ `top` ทำให้ต้องจัดหน้าใหม่และวาดทั้งหน้าต่างทุกภาพ ตัวเลขอยู่ใน [MEMORY.md](../MEMORY.md)
 

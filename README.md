@@ -30,7 +30,8 @@
 Recur is a framework for building desktop apps. You write the interface in React-style `.tsx` files and `.css` files, and Recur compiles them to Rust at build time. The finished program contains no browser and no JavaScript engine.
 
 - **Light on resources:** 11 of the 12 example apps use 3.2 to 7.7 MB of memory when idle on Windows.
-- **Familiar to write:** `useState`, `useEffect`, `useRef`, `async`/`await`, grid, transitions and `@media`.
+- **Familiar to write:** the common React hooks, `async`/`await`, grid, transitions and `@media`. Most of Tailwind CSS 4 works too.
+- **Ready-made components:** buttons, fields, cards, dialogs and a title bar, in light and dark, come with Recur.
 - **Instant feedback:** `recur dev` shows your edits without a rebuild.
 - **Declared permissions:** the interface can only use the commands and servers that the app declares.
 - **Ready to distribute:** build a Windows installer, and updates signed with your own key.
@@ -54,7 +55,7 @@ Open `my-app/src/app.css`, change a color and save. The app window updates right
 - **Linux:** you need `libxkbcommon-x11`, plus `zenity` or `kdialog` if your app opens the user's files.
 - **Building Windows installers on Linux:** you need `gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`.
 - **Windows may warn you** when you open `recur.exe`, because it is not signed yet.
-- **From the source code:** clone this repository and run `cargo install --path crates/recur-cli` in it. Set `RECUR_HOME` if you move the folder later.
+- **macOS, or from the source code:** there is no download for macOS yet. Clone this repository and run `cargo install --path crates/recur-cli` in it. Set `RECUR_HOME` if you move the folder later.
 
 ## Example
 
@@ -90,6 +91,8 @@ Run any of the apps in `examples/` with `recur run`, for example `recur run exam
 
 ## Commands
 
+Inside the folder of the app you can leave out `my-app`.
+
 | Command | What it does |
 |---|---|
 | `recur new my-app` | Creates a new app |
@@ -97,6 +100,8 @@ Run any of the apps in `examples/` with `recur run`, for example `recur run exam
 | `recur check my-app` | Checks the code without building |
 | `recur run my-app` | Builds the app and opens it |
 | `recur build my-app` | Creates the program in `my-app/dist/` |
+| `recur clean my-app` | Removes what `recur build` made. Installers and your own files stay |
+| `recur doctor my-app` | Checks Rust, the files of Recur, and the app |
 | `recur installer my-app` | Creates a Windows installer in `my-app/dist/` |
 | `recur key C:\keys\my-app.key` | Creates a key for signing updates |
 | `recur update my-app --key ...` | Creates an installer and a signed update file |
@@ -174,6 +179,7 @@ On Windows, nobody has yet confirmed these by hand: opening and saving text file
 |---|---|
 | Windows | `%LOCALAPPDATA%\<app id>`, for example `C:\Users\you\AppData\Local\recur-todo` |
 | Linux | `~/.local/share/<app id>`, or inside `$XDG_DATA_HOME` if it is set |
+| macOS | `~/Library/Application Support/<app id>` |
 
 The folder contains `files` (data), `logs` (problem reports) and `lock`.
 
@@ -190,6 +196,9 @@ The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them 
 | Document | Contents |
 |---|---|
 | [LANGUAGE.md](docs/LANGUAGE.md) | Which TSX features work and which do not yet, with links to every topic |
+| [Components](docs/components/start.md) | Ready-made buttons, fields, dialogs and more. [Try them in the browser](https://mifuyuu.github.io/Recur/components/) |
+| [Tailwind CSS](docs/guide/tailwind.md) | How to set it up, and which classes work |
+| [Packages](docs/guide/packages.md) | Sharing components and Rust code between apps |
 | [WINDOW.md](docs/WINDOW.md) | Custom title bars |
 | [INSTALLER.md](docs/INSTALLER.md) | Installers and code signing |
 | [UPDATE.md](docs/UPDATE.md) | Self-updating and keys |
@@ -216,7 +225,7 @@ The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them 
 
 ```sh
 cargo test                      # everything that does not need a display
-cargo test -p recur-tests --features live   # the same test apps, run the way recur dev runs them
+cargo test -p recur-tests --features live --tests   # the same test apps, run the way recur dev runs them
 tests/types.sh                  # checks the editor types against every app (needs Node.js)
 tests/installer/build.sh OUT    # builds test installers, then tries them in Wine:
 tests/installer/wine.py OUT
@@ -267,12 +276,12 @@ Every app you build has parts of Recur in it, so include the text of the license
 - The installer uses `lzma-rust2` (Apache 2.0) to unpack files.
 - The Sarabun and IBM Plex Sans Thai fonts and the symbols from Noto are under the SIL OFL 1.1.
 - The Thai word list from ICU is under the Unicode license.
-- On Linux, apps that use the network include `ureq` (MIT or Apache 2.0), `rustls` (Apache 2.0, ISC or MIT) and `ring` (Apache 2.0 and ISC). On Windows they use the system's WinHTTP instead.
+- On Linux and macOS, apps that use the network include `ureq` (MIT or Apache 2.0), `rustls` (Apache 2.0, ISC or MIT) and `ring` (Apache 2.0 and ISC). On Windows they use the system's WinHTTP instead.
 - Apps that open external images include `image-webp` (MIT or Apache 2.0). Apps that update themselves include `ed25519-dalek` and `curve25519-dalek` (BSD 3-Clause) and `sha2` (MIT or Apache 2.0). If you distribute an app that updates itself, include [docs/LICENSES-update.txt](docs/LICENSES-update.txt).
 - The sample web images in the album app come from Lorem Picsum (picsum.photos) and are downloaded only when you click. None of them are included here.
 - Exchange rates in the example app come from Frankfurter, which needs no account and no key.
 - Rust libraries from crates.io use open source licenses (such as MIT, Apache 2.0, MPL 2.0 and Zlib). They are listed in `Cargo.lock`.
-- The Tauri side in `windows/compare` of v0.4 contains React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `tests/compare/LICENSE-WebView2Loader.txt`).
+- The Tauri apps that Recur is compared with use React and Tauri (MIT or Apache 2.0) and Microsoft's `WebView2Loader.dll` (full text in `tests/compare/LICENSE-WebView2Loader.txt`).
 
 The full license texts for the fonts and the Thai word list are in `crates/recur-runtime/assets/`.
 

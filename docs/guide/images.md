@@ -53,5 +53,5 @@ deleteFile("photos/1", { onError: (e) => setProblem(e.message) });
 
 - **They share the same `imageMemory` limit** with the images in the app. Loaded files are kept in a temporary file that disappears when the app closes, not in memory.
 - **Images are decoded in a separate program that closes right away**, so a file made to do harm cannot crash the app. This helper is limited to 88 MB of memory and 10 seconds, and gets no access to the app's data or window.
-- On Linux the helper cannot open other files or use the network. **On Windows the protection is weaker:** it cannot write to the user's files, but if the image decoder really has a vulnerability, it could still read files or use the network.
+- On Linux the helper cannot open other files or use the network. **On Windows the protection is weaker:** it cannot write to the user's files, but if the image decoder really has a vulnerability, it could still read files or use the network. macOS gets the same limits as Linux, but nobody has checked whether all of them hold there.
 - The image's server sees the user's IP address, and which images they look at and when, as with a website.
