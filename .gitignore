@@ -15,3 +15,14 @@ tests/windows/*
 # เว็บ docs
 docs/node_modules/
 docs/.vitepress/cache/
+
+# แผนงาน และเครื่องมือที่รันเองด้วยมือ เก็บไว้ในเครื่องเท่านั้น
+docs/PLAN.md
+docs/brand/readme.mjs
+tests/cpu.py
+tests/memory.sh
+tests/growth.sh
+tests/dev.sh
+tests/latency/
+tests/screen-reader/
+tests/webkit/

@@ -206,7 +206,6 @@ export default function App() {
 | [UPDATE.md](docs/th/UPDATE.md) | การอัปเดตตัวเองและกุญแจ |
 | [SUPPORT.md](docs/th/SUPPORT.md) | ระบบที่รองรับพร้อมหลักฐาน |
 | [MEMORY.md](docs/th/MEMORY.md) | ผลวัดแรมและ CPU |
-| [PLAN.md](docs/PLAN.md) | แผนและความคืบหน้า |
 
 ## โครงสร้าง repo
 
@@ -230,17 +229,9 @@ export default function App() {
 cargo test                      # ทั้งหมดที่ไม่ต้องใช้หน้าจอ
 cargo test -p recur-tests --features live   # แอปทดสอบชุดเดียวกัน แต่ทำงานแบบ recur dev
 tests/types.sh                  # ตรวจชนิดสำหรับ editor กับแอปทุกตัว (ต้องมี Node.js)
-tests/dev.sh RECUR              # recur dev กับหน้าต่างจริง (Linux)
-tests/webkit/run.sh             # เทียบตำแหน่งกล่องและภาพกับ WebKit (Linux)
-tests/memory.sh                 # วัดแรมซ้ำ (Linux)
-tests/growth.sh                 # ใช้ซ้ำแล้วดูว่าแรมโตไหม (Linux)
-tests/cpu.py โฟลเดอร์แอป           # CPU และเวลาวาดต่อภาพ ตอนนิ่งและตอนขยับ (Linux)
-tests/latency/run.sh            # กดแล้วจอตอบเร็วแค่ไหน ระหว่างทำงานหนัก (Linux)
-tests/screen-reader/run.sh      # อ่านแอปแบบโปรแกรมอ่านหน้าจอ (Linux)
 tests/installer/build.sh OUT    # สร้างตัวติดตั้งทดสอบ แล้วลองใน Wine:
 tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # สร้างชุดลองอัปเดตด้วยมือ กุญแจทำใหม่และทิ้งทุกครั้ง
-tests/screen-reader/memory.sh   # วัดแรมตอนมีโปรแกรมขอข้อมูลอ่านหน้าจอ (Linux)
 ```
 
 ตั้ง GitHub Actions ไว้ให้รัน `cargo test` ทั้งสองบรรทัดและตรวจชนิดบน Windows และ Ubuntu แล้ว (`.github/workflows/test.yml`)

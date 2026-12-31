@@ -206,7 +206,6 @@ The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them 
 | [UPDATE.md](docs/UPDATE.md) | Self-updating and keys |
 | [SUPPORT.md](docs/SUPPORT.md) | Supported platforms, with evidence |
 | [MEMORY.md](docs/MEMORY.md) | Memory and CPU measurements. The full record is in Thai |
-| [PLAN.md](docs/PLAN.md) | Plan and progress, in Thai |
 
 ## Repository layout
 
@@ -230,17 +229,9 @@ The same pages are in `docs/`, with the Thai version in `docs/th/`. To see them 
 cargo test                      # everything that does not need a display
 cargo test -p recur-tests --features live   # the same test apps, run the way recur dev runs them
 tests/types.sh                  # checks the editor types against every app (needs Node.js)
-tests/dev.sh RECUR              # recur dev with a real window (Linux)
-tests/webkit/run.sh             # compares box positions and pictures with WebKit (Linux)
-tests/memory.sh                 # measures memory again (Linux)
-tests/growth.sh                 # checks whether memory grows with repeated use (Linux)
-tests/cpu.py APP_FOLDER         # CPU and paint time per frame, still and moving (Linux)
-tests/latency/run.sh            # how fast the screen responds to a click under heavy work (Linux)
-tests/screen-reader/run.sh      # reads an app the way a screen reader does (Linux)
 tests/installer/build.sh OUT    # builds test installers, then tries them in Wine:
 tests/installer/wine.py OUT
 tests/installer/album.sh OUT    # builds a set for trying updates by hand, with a new throwaway key each time
-tests/screen-reader/memory.sh   # measures memory while a program requests screen reader data (Linux)
 ```
 
 GitHub Actions is set up to run both `cargo test` lines and the type check on Windows and Ubuntu (`.github/workflows/test.yml`).

@@ -779,7 +779,6 @@ Recur คลี่เท่าขนาดที่แสดง และทั�
 - **Linux:** Ubuntu 24.04 ในคอนเทนเนอร์, Intel Xeon 4 คอร์, แรม 16 GB, จอจำลอง Xvfb
 - อ่านจาก `/proc/<pid>/smaps_rollup` รวมทุกโปรเซสที่แอปเปิด หลังเปิดไว้ 2 วินาที (WebView 3 วินาที)
 - ฝั่ง WebView ใช้ `.tsx` กับ `.css` ชุดเดียวกัน รันด้วย React จริงใน WebKitGTK โดยปิดการวาดด้วย GPU
-- **วัดซ้ำเอง:** `tests/webkit/run.sh` แล้ว `tests/memory.sh`, `tests/growth.sh`, `tests/latency/run.sh` และ `tests/screen-reader/memory.sh`
 - ตัวเลขดิบอยู่ใน `memory-linux-raw.txt`, `memory-windows-raw.txt`, `check-windows-raw.txt` (v0.5) และ `check-windows-v0.6-raw.txt` ถึง `check-windows-v0.9-raw.txt`
 
 ## อย่าเพิ่งสรุปเกินนี้

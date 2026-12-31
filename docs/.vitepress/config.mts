@@ -174,7 +174,7 @@ const edit = `${repo}/edit/main/docs/:path`;
 export default defineConfig({
   title: "Recur",
   base,
-  // The plan is for whoever works on Recur itself.
+  // Only on the computer of whoever works on Recur itself.
   srcExclude: ["PLAN.md"],
   head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}icon.svg` }]],
   transformPageData: (page) => ({ description: about.get(page.relativePath) ?? page.description }),
