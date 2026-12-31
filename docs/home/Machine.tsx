@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { LIGHT, side } from "./light";
+import { BEAT, LIGHT, beat, side } from "./light";
 
 // The two parts of docs/brand/icon.svg, on a square of 100.
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
@@ -35,11 +35,9 @@ export default function Machine({ label }: { label: string }) {
         </radialGradient>
       </defs>
       <ellipse className="glow" cx="280" cy="385" rx="270" ry="165" fill="url(#glow)" />
-      <g fill="none" stroke="#5d82f5" strokeWidth="1.5">
-        <path d="M198 420 92 481M362 420 468 481" opacity="0.6" />
-        <path className="pulse" d="M198 420 92 481" pathLength={100} />
-        <path className="pulse later" d="M362 420 468 481" pathLength={100} />
-      </g>
+      <style>{BEAT}</style>
+      <path d="M198 420 92 481M362 420 468 481" fill="none" stroke="#5d82f5" strokeWidth="1.5" opacity="0.6" />
+      <g dangerouslySetInnerHTML={{ __html: beat("M198 420 92 481") + beat("M362 420 468 481") }} />
       <Slab x={88} y={483} size={62} height={12} />
       <Slab x={472} y={483} size={62} height={12} />
       <g fill="#dbe4ff" fontSize="15" textAnchor="middle">

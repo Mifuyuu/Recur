@@ -88,9 +88,6 @@ pre { overflow-x: auto; scrollbar-width: thin; }
 .machine { display: block; width: 100%; max-width: 600px; margin: 0 auto; padding: 16px; overflow: visible; font-family: Sarabun, sans-serif; }
 .sheet { animation: fall 6s linear infinite backwards; }
 @keyframes fall { 0% { transform: translateY(-70px); opacity: 0; } 14% { opacity: 1; } 62% { opacity: 1; } 84%, 100% { transform: translateY(250px); opacity: 0; } }
-.pulse { stroke: #dbe4ff; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 16 200; animation: out 2s linear infinite; }
-.pulse.later { animation-delay: -1s; }
-@keyframes out { from { stroke-dashoffset: 18; } to { stroke-dashoffset: -102; } }
 .glow { animation: glow 2s ease-in-out infinite alternate; }
 @keyframes glow { from { opacity: 0.65; } }
 

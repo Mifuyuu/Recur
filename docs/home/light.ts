@@ -38,3 +38,15 @@ export function side(x: number, y: number, size: number, high: number) {
   const [end, far, near] = [0.866 * (size - 0.5858 * r), 0.866 * (size - r), 0.866 * r];
   return `M${(x - end).toFixed(2)} ${y}v${high}${arc(-far, r / 2)}${line(-near, (size - r) / 2)}${arc(near, (size - r) / 2)}${line(far, r / 2)}${arc(end, 0)}v${-high}z`;
 }
+
+const APART = 150; // from one beat to the next, along the line
+/** Beats of light along the line `d`: many strokes that end at the same point, so that together they fade out behind it. */
+export function beat(d: string) {
+  const strokes = [
+    ...Array.from({ length: 12 }, (_, i) => [6 + i * 8, 2.4, 0.17, i < 4 ? "#fff" : "#a9c2ff"]),
+    // Dots, one in the other: a soft light around the front.
+    ...Array.from({ length: 9 }, (_, i) => [0, 4 + i * 2.2, 0.075, "#a9c2ff"]),
+  ] as [number, number, number, string][];
+  return strokes.map(([long, wide, strong, colour]) => `<path class="beat" d="${d}" stroke="${colour}" stroke-width="${wide}" stroke-opacity="${strong}" stroke-dasharray="0 ${APART - long} ${long} 0"/>`).join("");
+}
+export const BEAT = `.beat{fill:none;stroke-linecap:round;animation:beat 2.2s linear infinite}@keyframes beat{from{stroke-dashoffset:${APART}}to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.beat{display:none}}`;
