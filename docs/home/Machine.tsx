@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { LIGHT, side } from "./light";
 
 // The two parts of docs/brand/icon.svg, on a square of 100.
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
@@ -9,17 +10,14 @@ const Flat = ({ x, y, children }: { x: number; y: number; children: ReactNode })
 
 const Square = ({ size, ...rest }: { size: number; fill: string; stroke?: string; strokeWidth?: number }) => <rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.14} {...rest} />;
 
-/** A square with a thickness, made of the same square again and again. */
-function Slab({ x, y, size, height, top, side }: { x: number; y: number; size: number; height: number; top: string; side: string }) {
+/** A square with a thickness. */
+function Slab({ x, y, size, height }: { x: number; y: number; size: number; height: number }) {
   return (
     <>
-      {Array.from({ length: height }, (_, i) => (
-        <Flat x={x} y={y + height - i} key={i}>
-          <Square size={size} fill={side} />
-        </Flat>
-      ))}
+      <path d={side(x, y, size, height)} fill="url(#side)" />
+      <path d={side(x, y, size, height)} fill="url(#light)" />
       <Flat x={x} y={y}>
-        <Square size={size} fill={top} stroke="#7d9dff" strokeWidth={1.5} />
+        <Square size={size} fill="#0d1530" stroke="url(#rim)" strokeWidth={1.8} />
       </Flat>
     </>
   );
@@ -29,11 +27,8 @@ function Slab({ x, y, size, height, top, side }: { x: number; y: number; size: n
 export default function Machine({ label }: { label: string }) {
   return (
     <svg className="machine" viewBox="0 0 560 590" role="img" aria-label={label}>
+      <defs dangerouslySetInnerHTML={{ __html: LIGHT }} />
       <defs>
-        <linearGradient id="side" x1="0" x2="1">
-          <stop offset="0" stopColor="#4d79ff" />
-          <stop offset="1" stopColor="#16339c" />
-        </linearGradient>
         <radialGradient id="glow">
           <stop offset="0" stopColor="#3f6dff" stopOpacity="0.75" />
           <stop offset="1" stopColor="#3f6dff" stopOpacity="0" />
@@ -45,8 +40,8 @@ export default function Machine({ label }: { label: string }) {
         <path className="pulse" d="M198 420 92 481" pathLength={100} />
         <path className="pulse later" d="M362 420 468 481" pathLength={100} />
       </g>
-      <Slab x={88} y={483} size={62} height={12} top="#0d1530" side="url(#side)" />
-      <Slab x={472} y={483} size={62} height={12} top="#0d1530" side="url(#side)" />
+      <Slab x={88} y={483} size={62} height={12} />
+      <Slab x={472} y={483} size={62} height={12} />
       <g fill="#dbe4ff" fontSize="15" textAnchor="middle">
         <text x="88" y="556">Windows</text>
         <text x="472" y="556">Linux</text>
@@ -56,7 +51,7 @@ export default function Machine({ label }: { label: string }) {
           <path d="M-13-9h26v18h-26zM-13-3.500h26" fill="none" stroke="#9db5ff" strokeWidth="2" />
         </Flat>
       ))}
-      <Slab x={280} y={360} size={196} height={30} top="#0d1530" side="url(#side)" />
+      <Slab x={280} y={360} size={196} height={30} />
       {/* Lying down as well, but turned to whoever looks at it. */}
       <g transform="translate(280 360) scale(1.22 .7) translate(-50 -50)">
         <path d={LEG} fill="#fff" />
