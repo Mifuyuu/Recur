@@ -181,6 +181,25 @@ declare namespace JSX {
     tabIndex?: number;
     "aria-label"?: string;
     "aria-live"?: "polite" | "assertive" | "off";
+    "aria-checked"?: boolean;
+    "aria-pressed"?: boolean;
+    "aria-selected"?: boolean;
+    "aria-expanded"?: boolean;
+    "aria-valuenow"?: number;
+    "aria-valuemin"?: number;
+    "aria-valuemax"?: number;
+    role?: Role;
+    style?: Style;
+  }
+  type Role = "alert" | "alertdialog" | "button" | "cell" | "checkbox" | "columnheader" | "combobox" | "dialog" | "group" | "img" | "link" | "list" | "listbox" | "listitem" | "menu" | "menubar" | "menuitem" | "navigation" | "option" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "separator" | "slider" | "status" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "tooltip";
+  /** What can be set from values. Everything else goes into a class in a .css file. */
+  interface Style {
+    width?: number | string; height?: number | string;
+    minWidth?: number | string; minHeight?: number | string;
+    maxWidth?: number | string; maxHeight?: number | string;
+    top?: number | string; right?: number | string; bottom?: number | string; left?: number | string;
+    opacity?: number; flexGrow?: number; aspectRatio?: number;
+    color?: string; backgroundColor?: string;
   }
   interface Box<T = HTMLElement> extends Common<T> { children?: import("recur").ReactNode }
   interface Field<T> extends Common<T> {
@@ -222,7 +241,9 @@ declare namespace JSX {
   }
 }
 
-interface HTMLElement { focus(): void; blur(): void; select(): void; scrollIntoView(): void }
+interface DOMRect { left: number; top: number; width: number; height: number; right: number; bottom: number }
+interface HTMLElement { focus(): void; blur(): void; select(): void; scrollIntoView(): void; getBoundingClientRect(): DOMRect }
+interface HTMLSpanElement extends HTMLElement {}
 interface HTMLDivElement extends HTMLElement {}
 interface HTMLFormElement extends HTMLElement {}
 interface HTMLButtonElement extends HTMLElement {}
@@ -230,6 +251,8 @@ interface HTMLInputElement extends HTMLElement {}
 interface HTMLTextAreaElement extends HTMLElement {}
 interface HTMLImageElement extends HTMLElement {}
 
+/** Whether the person asked the computer for less movement. */
+declare function matchMedia(query: "(prefers-reduced-motion: reduce)"): { matches: boolean };
 declare function setTimeout(run: () => void, ms?: number): number;
 declare function setInterval(run: () => void, ms?: number): number;
 declare function clearTimeout(timer: number): void;
@@ -237,10 +260,132 @@ declare function clearInterval(timer: number): void;
 declare const console: Record<"log" | "info" | "warn" | "error", (...parts: (string | number | boolean)[]) => void>;
 
 declare module "recur/ui" {
+  type Node = import("recur").ReactNode;
+  type Element = import("recur").ReactElement;
+  type Look = "outline" | "plain" | "main";
+  type Kind = "good" | "warn" | "bad";
+
   /** The whole app below a title bar of its own. Needs `"titleBar": "custom"` in recur.json. */
-  export function Window(props: { title: string; children: import("recur").ReactNode }): import("recur").ReactElement;
+  export function Window(props: { title: string; children: Node }): Element;
+
+  // On top of the page
+  type OnTop = { open: boolean; title: string; onClose: () => void; children: Node };
   /** A window on top of the page. Esc and a click beside it close it. */
-  export function Dialog(props: { open: boolean; title: string; onClose: () => void; children: import("recur").ReactNode }): import("recur").ReactElement;
+  export function Dialog(props: OnTop): Element;
+  /** Asks before something important. A click beside it does not close it. */
+  export function AlertDialog(props: { open: boolean; title: string; text: string; action: string; cancel?: string; bad?: boolean; onAction: () => void; onClose: () => void }): Element;
+  /** A panel that comes in from a side of the window. */
+  export function Sheet(props: OnTop & { side?: "left" | "right" | "top" | "bottom" }): Element;
+  /** A panel from below that can be pulled down to close it. */
+  export function Drawer(props: OnTop): Element;
+  /** A few words about something, while the mouse or the keyboard is on it. */
+  export function Tooltip(props: { text: string; children: Node }): Element;
+  /** A small card about something, while the mouse is on it. */
+  export function HoverCard(props: { trigger: Node; children: Node }): Element;
+  /** A button that opens a small panel for anything. */
+  export function Popover(props: { trigger: Node; label: string; look?: Look; children: Node }): Element;
+
+  // Menus
+  export interface Entry { label: string; onSelect?: () => void; hint?: string; icon?: Node; group?: string; checked?: boolean; bad?: boolean; disabled?: boolean; line?: boolean }
+  /** A button with a menu. `label` says what it is where `trigger` is only an icon. */
+  export function DropdownMenu(props: { trigger: Node; label: string; look?: Look; items: Entry[] }): Element;
+  /** A menu for the right mouse button on what is in it. */
+  export function ContextMenu(props: { label?: string; items: Entry[]; children: Node }): Element;
+  /** A row of menus, as at the top of a window. */
+  export function Menubar(props: { menus: { label: string; items: Entry[] }[] }): Element;
+  export interface NavEntry { label: string; onSelect?: () => void; links?: { label: string; text?: string; onSelect: () => void }[] }
+  /** The main places of an app in a row. An entry with `links` opens a panel. */
+  export function NavigationMenu(props: { items: NavEntry[] }): Element;
+  /** A list of things to do, found by typing. */
+  export function Command(props: { items: Entry[]; placeholder?: string; empty?: string }): Element;
+  /** `Command` on top of the page. */
+  export function CommandDialog(props: { open: boolean; onClose: () => void; items: Entry[]; placeholder?: string; empty?: string }): Element;
+
+  // Choosing
+  export interface Option { value: string; label: string; group?: string; disabled?: boolean }
+  type Choice = { value: string; options: Option[]; onChange: (value: string) => void; label: string; placeholder?: string; disabled?: boolean };
+  /** One of a few. */
+  export function Select(props: Choice): Element;
+  /** One of many, found by typing. */
+  export function Combobox(props: Choice & { search?: string; empty?: string }): Element;
+  /** On or off, at once. */
+  export function Switch(props: { checked: boolean; onChange: (on: boolean) => void; disabled?: boolean; children: Node }): Element;
+  /** A button that stays down. */
+  export function Toggle(props: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean; children: Node }): Element;
+  /** Buttons of which one is down. */
+  export function ToggleGroup(props: { value: string; options: { value: string; label: string; icon?: Node }[]; onChange: (value: string) => void; label: string }): Element;
+  /** A code from a message, one box for every character. */
+  export function InputOTP(props: { value: string; onChange: (value: string) => void; length?: number; label: string; letters?: boolean }): Element;
+  export interface Names { months: string[]; days: string[] }
+  type Days = { value: Date | null; onChange: (day: Date) => void; least?: Date; most?: Date; names?: Names };
+  /** The days of a month. */
+  export function Calendar(props: Days): Element;
+  /** A field that opens a calendar. */
+  export function DatePicker(props: Days & { label: string; placeholder?: string; format?: (day: Date) => string }): Element;
+
+  // Showing and hiding
+  /** Titles that open what is under them, one at a time unless `several`. */
+  export function Accordion(props: { items: { title: string; body: Node }[]; start?: number; several?: boolean }): Element;
+  /** One title that shows and hides what is under it. */
+  export function Collapsible(props: { title: string; start?: boolean; children: Node }): Element;
+  /** Pages in the same place, one at a time. */
+  export function Tabs(props: { tabs: { title: string; body: Node }[]; start?: number }): Element;
+  /** Slides next to each other, one at a time. */
+  export function Carousel(props: { slides: Node[]; label: string }): Element;
+  /** Two parts with a line between them that can be moved. */
+  export function Resizable(props: { first: Node; second: Node; start?: number; least?: number; down?: boolean }): Element;
+  export interface SidebarEntry { value: string; label: string; icon?: Node; group?: string; badge?: string }
+  /** The places of an app, down the side. `small` leaves only the icons. */
+  export function Sidebar(props: { items: SidebarEntry[]; value: string; onChange: (value: string) => void; head?: Node; foot?: Node; small?: boolean }): Element;
+
+  // Saying something
+  export interface Toast { title: string; text?: string; kind?: Kind; action?: string; onAction?: () => void }
+  /** Goes around the app, and shows the messages of `useToast` in the corner. */
+  export function Toaster(props: { children: Node }): Element;
+  /** Gives the function that shows a short message. Needs `<Toaster>` around the app. */
+  export function useToast(): (toast: Toast) => void;
+  /** Something people should know, in the page. */
+  export function Alert(props: { title: string; kind?: Kind; icon?: Node; children?: Node }): Element;
+  /** How far something is, from 0 to 100. Without `value` it only says that something goes on. */
+  export function Progress(props: { value?: number; label: string }): Element;
+  /** Turns while something goes on. */
+  export function Spinner(props: { label?: string }): Element;
+  /** Says that there is nothing here yet, and what to do about it. */
+  export function Empty(props: { title: string; icon?: Node; children?: Node }): Element;
+  /** A person as a round picture, or as the first letters of the name. */
+  export function Avatar(props: { name: string; children?: Node }): Element;
+  /** One line of a list: a picture, a name, a few words, and what can be done with it. */
+  export function Item(props: { title: string; text?: string; icon?: Node; end?: Node; onClick?: () => void }): Element;
+  /** Keeps the same shape at every width, such as 16 / 9. */
+  export function AspectRatio(props: { ratio: number; children: Node }): Element;
+
+  // Finding the way
+  /** Where people are, and the way back. */
+  export function Breadcrumb(props: { items: { label: string; onSelect?: () => void }[] }): Element;
+  /** Page numbers. The first page is 1. */
+  export function Pagination(props: { page: number; pages: number; onChange: (page: number) => void; previous?: string; next?: string }): Element;
+  export interface Column { title: string; grow?: number; end?: boolean; number?: boolean }
+  /** Rows and columns. `grow` makes a column wider than the others. */
+  export function Table(props: { columns: Column[]; rows: Node[][]; foot?: Node[] }): Element;
+  /** A table that sorts, searches and has pages. `number` sorts a column by size. */
+  export function DataTable(props: { columns: Column[]; rows: string[][]; size?: number; search?: string; empty?: string; previous?: string; next?: string; onSelect?: (row: number) => void }): Element;
+
+  // Charts
+  export interface Series { name: string; values: number[] }
+  export interface Part { name: string; value: number }
+  type Chart = { label: string; labels: string[]; series: Series[]; height?: number; format?: (value: number) => string };
+  /** Bars that stand, next to or on top of each other, or lie down with `across`. */
+  export function BarChart(props: Chart & { stacked?: boolean; across?: boolean; numbers?: boolean }): Element;
+  /** Lines, for how something changes over time. */
+  export function LineChart(props: Chart & { straight?: boolean }): Element;
+  /** Lines with the space under them filled, also on top of each other. */
+  export function AreaChart(props: Chart & { stacked?: boolean; straight?: boolean }): Element;
+  /** The parts of a whole. `hole` is how much of the middle is empty, from 0 to 1. */
+  export function PieChart(props: { label: string; parts: Part[]; size?: number; hole?: number; title?: string; text?: string; format?: (value: number) => string }): Element;
+  /** Several things compared on the same sides, around a middle. */
+  export function RadarChart(props: { label: string; labels: string[]; series: Series[]; size?: number; format?: (value: number) => string }): Element;
+  /** Rings that fill up, each on its own. */
+  export function RadialChart(props: { label: string; parts: Part[]; most: number; size?: number; title?: string; text?: string; format?: (value: number) => string }): Element;
 }
 
 declare module "*.png" { const src: string; export default src }

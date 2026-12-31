@@ -307,3 +307,22 @@ fn buttons_of_the_window_have_names() {
     ask(&mut s, Action::Click, id, None);
     assert_eq!(s.take_asks(), [recur_runtime::bar::Ask::Minimize]);
 }
+
+#[test]
+fn components_say_what_they_are() {
+    let mut s = open(&kit::APP);
+    let all = |s: &mut Session| outline(&tree(s)).iter().map(|l| l.trim().to_string()).collect::<Vec<_>>();
+    let t = all(&mut s);
+    for want in ["Switch \"Sounds\" on", "ComboBox \"Fruit: Banana\"", "TabList", "Tab \"Day\"", "TabPanel \"Day\""] {
+        assert!(t.iter().any(|l| l.starts_with(want)), "{want}: {t:#?}");
+    }
+    s.click("Banana");
+    let t = all(&mut s);
+    assert!(t.iter().any(|l| l.starts_with("ListBox \"Fruit\"")) && t.iter().any(|l| l.starts_with("ListBoxOption \"Banana\"")), "{t:#?}");
+    s.press("Escape");
+    s.click("Ask");
+    assert!(all(&mut s).iter().any(|l| l.starts_with("AlertDialog \"Sure?\"")));
+    s.press("Escape");
+    s.click("Charts");
+    assert!(all(&mut s).iter().any(|l| l.starts_with("Image \"Visits. Jan: Web 23. Feb: Web 11\"")));
+}
