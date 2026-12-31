@@ -1,7 +1,5 @@
 # Button
 
-<Soon />
-
 A plain `<button>` is the main button. Use one on a screen, for what people came to do, and give the others a quieter class.
 
 <Example name="button">

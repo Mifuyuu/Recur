@@ -1,7 +1,5 @@
 # Window
 
-<Soon />
-
 The system's title bar has its own color, and does not follow the theme of your app. `Window` draws one that does, and puts your app below it.
 
 <Example name="window" :height="320" :width="0">

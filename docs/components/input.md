@@ -1,7 +1,5 @@
 # Input
 
-<Soon />
-
 `<input>` and `<textarea>` get their look by themselves. Put them in a `ui-field` with a `<label>`, so that people always know what to type.
 
 <Example name="input" :width="340" :height="170">

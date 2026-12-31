@@ -45,32 +45,6 @@ const pages: [string, string, [string, string, string, string, string][]][] = [
       "Part 5 of the Recur tutorial: build a real program and a Windows installer that people can open without installing anything else.",
       "บทเรียน Recur ตอนที่ 5 สร้างโปรแกรมจริงและตัวติดตั้ง Windows ที่คนอื่นเปิดได้โดยไม่ต้องลงอะไรเพิ่ม"],
   ]],
-  ["Components", "คอมโพเนนต์", [
-    ["/components/", "Overview", "ภาพรวม",
-      "Ready-made components for Recur desktop apps: buttons, fields, cards, dialogs and a title bar, in light and dark. Try them in the browser and copy the code.",
-      "คอมโพเนนต์พร้อมใช้สำหรับแอปเดสก์ท็อป Recur ทั้งปุ่ม ช่องกรอก การ์ด กล่องโต้ตอบ และแถบหัวหน้าต่าง มีทั้งโหมดสว่างและมืด ลองกดและคัดลอกโค้ดได้"],
-    ["/components/button", "Button", "Button",
-      "Buttons for a Recur desktop app: main, outline, plain and delete, in two sizes, with icons and disabled.",
-      "ปุ่มสำหรับแอปเดสก์ท็อป Recur ทั้งปุ่มหลัก ปุ่มมีกรอบ ปุ่มเรียบ และปุ่มลบ มีสองขนาด ใส่ไอคอนและปิดใช้งานได้"],
-    ["/components/input", "Input", "Input",
-      "Text fields for a Recur desktop app, with labels, help text, several lines and a form.",
-      "ช่องกรอกข้อความสำหรับแอปเดสก์ท็อป Recur พร้อมป้ายชื่อ คำอธิบาย หลายบรรทัด และฟอร์ม"],
-    ["/components/checkbox", "Checkbox and Radio", "Checkbox และ Radio",
-      "Checkboxes and radio buttons for a Recur desktop app, in the colors of your theme.",
-      "ช่องติ๊กและปุ่มตัวเลือกสำหรับแอปเดสก์ท็อป Recur ใช้สีตามธีมของแอป"],
-    ["/components/card", "Card", "Card",
-      "Cards that group what belongs together in a Recur desktop app: a heading, content and buttons.",
-      "การ์ดสำหรับจัดกลุ่มเนื้อหาในแอปเดสก์ท็อป Recur มีหัวข้อ เนื้อหา และปุ่ม"],
-    ["/components/badge", "Badge", "Badge",
-      "Small labels that show a state in a Recur desktop app: neutral, good, warning and bad.",
-      "ป้ายเล็กบอกสถานะในแอปเดสก์ท็อป Recur ทั้งแบบทั่วไป ดี เตือน และมีปัญหา"],
-    ["/components/dialog", "Dialog", "Dialog",
-      "A dialog for a Recur desktop app that keeps the keyboard inside, closes with Esc and stops the page behind it from scrolling.",
-      "กล่องโต้ตอบสำหรับแอปเดสก์ท็อป Recur ปุ่ม Tab ไม่หลุดออกไป ปิดด้วย Esc และหน้าด้านหลังเลื่อนไม่ได้"],
-    ["/components/window", "Window", "Window",
-      "A title bar for a Recur desktop app that follows your theme, with minimize, maximize and close buttons.",
-      "แถบหัวหน้าต่างสำหรับแอปเดสก์ท็อป Recur ที่เข้ากับธีม พร้อมปุ่มย่อ ขยาย และปิด"],
-  ]],
   ["Screen", "หน้าจอ", [
     ["/guide/dark-mode", "Dark mode", "โหมดมืด",
       "Give a Recur app a dark mode with CSS variables and prefers-color-scheme, and let people switch it themselves.",
@@ -158,13 +132,51 @@ const pages: [string, string, [string, string, string, string, string][]][] = [
       "ผลวัดแรมและ CPU ของแอปตัวอย่าง Recur บน Windows และ Linux"],
   ]],
 ];
-const sidebar = (thai: boolean) =>
-  pages.map(([en, th, items]) => ({
+/** The components are a part of their own, with their own menu and look (theme/components.css). */
+const components: typeof pages = [
+  ["Recur UI", "Recur UI", [
+    ["/components/", "Overview", "ภาพรวม",
+      "Ready-made components for Recur desktop apps: buttons, fields, cards, dialogs and a title bar, in light and dark. Try them in the browser and copy the code.",
+      "คอมโพเนนต์พร้อมใช้สำหรับแอปเดสก์ท็อป Recur ทั้งปุ่ม ช่องกรอก การ์ด กล่องโต้ตอบ และแถบหัวหน้าต่าง มีทั้งโหมดสว่างและมืด ลองกดและคัดลอกโค้ดได้"],
+    ["/components/start", "Start", "เริ่มใช้",
+      "Use recur/ui in a desktop app: one import for the look, your own colors, and small helpers for the layout.",
+      "ใช้ recur/ui ในแอปเดสก์ท็อป import บรรทัดเดียวได้หน้าตา เปลี่ยนเป็นสีของคุณเอง และตัวช่วยจัดวาง"],
+  ]],
+  ["Components", "คอมโพเนนต์", [
+    ["/components/button", "Button", "Button",
+      "Buttons for a Recur desktop app: main, outline, plain and delete, in two sizes, with icons and disabled.",
+      "ปุ่มสำหรับแอปเดสก์ท็อป Recur ทั้งปุ่มหลัก ปุ่มมีกรอบ ปุ่มเรียบ และปุ่มลบ มีสองขนาด ใส่ไอคอนและปิดใช้งานได้"],
+    ["/components/input", "Input", "Input",
+      "Text fields for a Recur desktop app, with labels, help text, several lines and a form.",
+      "ช่องกรอกข้อความสำหรับแอปเดสก์ท็อป Recur พร้อมป้ายชื่อ คำอธิบาย หลายบรรทัด และฟอร์ม"],
+    ["/components/checkbox", "Checkbox and Radio", "Checkbox และ Radio",
+      "Checkboxes and radio buttons for a Recur desktop app, in the colors of your theme.",
+      "ช่องติ๊กและปุ่มตัวเลือกสำหรับแอปเดสก์ท็อป Recur ใช้สีตามธีมของแอป"],
+    ["/components/card", "Card", "Card",
+      "Cards that group what belongs together in a Recur desktop app: a heading, content and buttons.",
+      "การ์ดสำหรับจัดกลุ่มเนื้อหาในแอปเดสก์ท็อป Recur มีหัวข้อ เนื้อหา และปุ่ม"],
+    ["/components/badge", "Badge", "Badge",
+      "Small labels that show a state in a Recur desktop app: neutral, good, warning and bad.",
+      "ป้ายเล็กบอกสถานะในแอปเดสก์ท็อป Recur ทั้งแบบทั่วไป ดี เตือน และมีปัญหา"],
+    ["/components/dialog", "Dialog", "Dialog",
+      "A dialog for a Recur desktop app that keeps the keyboard inside, closes with Esc and stops the page behind it from scrolling.",
+      "กล่องโต้ตอบสำหรับแอปเดสก์ท็อป Recur ปุ่ม Tab ไม่หลุดออกไป ปิดด้วย Esc และหน้าด้านหลังเลื่อนไม่ได้"],
+    ["/components/window", "Window", "Window",
+      "A title bar for a Recur desktop app that follows your theme, with minimize, maximize and close buttons.",
+      "แถบหัวหน้าต่างสำหรับแอปเดสก์ท็อป Recur ที่เข้ากับธีม พร้อมปุ่มย่อ ขยาย และปิด"],
+  ]],
+];
+const menu = (list: typeof pages, thai: boolean) =>
+  list.map(([en, th, items]) => ({
     text: thai ? th : en,
     items: items.map(([link, en, th]) => ({ text: thai ? th : en, link: thai ? "/th" + link : link })),
   }));
+const sidebar = (thai: boolean) => {
+  const front = thai ? "/th/" : "/";
+  return { [front]: menu(pages, thai), [`${front}components/`]: menu(components, thai) };
+};
 
-const about = new Map(pages.flatMap(([, , items]) => items.flatMap(([link, , , en, th]) => {
+const about = new Map([...pages, ...components].flatMap(([, , items]) => items.flatMap(([link, , , en, th]) => {
   const file = link.replace(/\/$/, "/index") + ".md";
   return [[file.slice(1), en], ["th" + file, th]] as [string, string][];
 })));
@@ -177,7 +189,10 @@ export default defineConfig({
   // Only on the computer of whoever works on Recur itself.
   srcExclude: ["PLAN.md"],
   head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}icon.svg` }]],
-  transformPageData: (page) => ({ description: about.get(page.relativePath) ?? page.description }),
+  transformPageData: (page) => ({
+    description: about.get(page.relativePath) ?? page.description,
+    frontmatter: /^(th\/)?components\//.test(page.relativePath) ? { ...page.frontmatter, pageClass: "components" } : page.frontmatter,
+  }),
   transformHead: ({ pageData: { relativePath: path }, title, description }) =>
     about.has(path) ? tags(path.replace(/^th\//, "").replace(/index\.md$|md$/, (end) => (end === "md" ? "html" : "")), path.startsWith("th/"), title, description) : [],
   sitemap: {
@@ -215,10 +230,8 @@ export default defineConfig({
       description: "Write it like React, ship a single desktop program. No browser inside.",
       themeConfig: {
         nav: [
-          { text: "Get started", link: "/start" },
-          { text: "Tutorial", link: "/tutorial/1-screen" },
-          { text: "Components", link: "/components/" },
-          { text: "Supported language", link: "/LANGUAGE" },
+          { text: "Docs", link: "/start", activeMatch: "^/(?!components/)" },
+          { text: "Components", link: "/components/", activeMatch: "^/components/" },
         ],
         sidebar: sidebar(false),
         editLink: { pattern: edit, text: "Edit this page on GitHub" },
@@ -231,10 +244,8 @@ export default defineConfig({
       description: "เขียนแบบ React ได้โปรแกรมเดสก์ท็อปไฟล์เดียว ไม่มีเบราว์เซอร์อยู่ข้างใน",
       themeConfig: {
         nav: [
-          { text: "เริ่มใช้งาน", link: "/th/start" },
-          { text: "บทเรียน", link: "/th/tutorial/1-screen" },
-          { text: "คอมโพเนนต์", link: "/th/components/" },
-          { text: "ภาษาที่ใช้ได้", link: "/th/LANGUAGE" },
+          { text: "คู่มือ", link: "/th/start", activeMatch: "^/th/(?!components/)" },
+          { text: "คอมโพเนนต์", link: "/th/components/", activeMatch: "^/th/components/" },
         ],
         sidebar: sidebar(true),
         editLink: { pattern: edit, text: "แก้หน้านี้บน GitHub" },
@@ -264,8 +275,13 @@ export default defineConfig({
             tokenize: (text: string) =>
               Array.from(new Intl.Segmenter("th", { granularity: "word" }).segment(text)).filter((s) => s.isWordLike).map((s) => s.segment),
           },
-          // Every word has to be there, or half of all pages match.
-          searchOptions: { combineWith: "AND", fuzzy: false },
+          searchOptions: {
+            // Every word has to be there, or half of all pages match.
+            combineWith: "AND",
+            fuzzy: false,
+            // The docs and the components are searched apart, from wherever one is.
+            filter: ({ id }: { id: string }) => id.includes("/components/") === location.pathname.includes("/components/"),
+          },
         },
       },
     },

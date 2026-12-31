@@ -1,7 +1,5 @@
 # Card
 
-<Soon />
-
 `ui-card` groups what belongs together. It puts its content in a column with even spaces, so you rarely need CSS of your own.
 
 <Example name="card" :width="400" :height="220">

@@ -1,7 +1,5 @@
 # Checkbox และ Radio
 
-<Soon />
-
 Checkbox ใช้กับคำถามใช่หรือไม่ วางไว้ใน `<label className="ui-check">` พร้อมข้อความ คลิกที่ข้อความจะได้ผลด้วย
 
 <Example name="checkbox">

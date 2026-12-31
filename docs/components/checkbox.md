@@ -1,7 +1,5 @@
 # Checkbox and Radio
 
-<Soon />
-
 A checkbox is for yes or no. Put it in a `<label className="ui-check">` together with its text, so that a click on the text counts too.
 
 <Example name="checkbox">

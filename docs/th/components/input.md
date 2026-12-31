@@ -1,7 +1,5 @@
 # Input
 
-<Soon />
-
 `<input>` และ `<textarea>` ได้หน้าตาเองโดยไม่ต้องใส่ class วางไว้ใน `ui-field` คู่กับ `<label>` คนใช้จะได้รู้เสมอว่าต้องพิมพ์อะไร
 
 <Example name="input" :width="340" :height="170">

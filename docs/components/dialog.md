@@ -1,7 +1,5 @@
 # Dialog
 
-<Soon />
-
 A dialog asks something on top of the page, and the page waits. Your app decides when it is open.
 
 <Example name="dialog" :height="300">

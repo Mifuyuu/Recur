@@ -1,7 +1,5 @@
 # Badge
 
-<Soon />
-
 A badge says in a word or two how something is doing. Add a color only when it means something.
 
 <Example name="badge">
