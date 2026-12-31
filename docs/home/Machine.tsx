@@ -23,16 +23,17 @@ function Slab({ x, y, size, height }: { x: number; y: number; size: number; heig
   );
 }
 
+// Each stands off the middle of a side, never off a corner.
 const PROGRAMS = [
-  { name: "Windows", mark: MARKS.win, x: 88, y: 483, way: "M198 420 92 481" },
-  { name: "Linux", mark: MARKS.linux, x: 280, y: 562, way: "M280 440V560" },
-  { name: "macOS", mark: MARKS.mac, x: 472, y: 483, way: "M362 420 468 481" },
+  { name: "Windows", mark: MARKS.win, x: 74, y: 491, way: "M198 420 78 489" },
+  { name: "Linux", mark: MARKS.linux, x: 486, y: 491, way: "M362 420 482 489" },
+  { name: "macOS", mark: MARKS.mac, x: 74, y: 241, way: "M213 321 78 243" },
 ];
 
 /** Source files fall into Recur, one set at a time, and programs come out. The times fit those of `.sheet` in home.css. */
 export default function Machine({ label }: { label: string }) {
   return (
-    <svg className="machine" viewBox="0 0 560 650" role="img" aria-label={label}>
+    <svg className="machine" viewBox="0 0 560 590" role="img" aria-label={label}>
       <defs dangerouslySetInnerHTML={{ __html: LIGHT }} />
       <defs>
         <radialGradient id="glow">
