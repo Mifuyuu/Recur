@@ -11,6 +11,7 @@
 | `packages` | Local packages: `{ "ui-kit": "./packages/ui-kit" }` or `{ "name": { "path": "...", "version": "1.0.0" } }`. See [Packages](../guide/packages.md) |
 | `update` | The address and key for self-updating. See [self-updating](../UPDATE.md) |
 | `fileLimit` | The size limit for one file, in MB. The default is 4 and the most is 64 |
+| `encryptFiles` | `true` encrypts the app's own files. Windows only. See [encrypting the files](../guide/files.md#encrypting-the-files) |
 | `networkLimit` | The size limit for one answer from the network, in MB. The default is 4 and the most is 64 |
 | `version` | The version number, such as `"1.2.0"`, with 1 to 4 numbers. Required for an installer |
 | `publisher` | The developer's name that people see when installing |

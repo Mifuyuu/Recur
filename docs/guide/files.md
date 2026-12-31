@@ -45,6 +45,21 @@ saveData("notes.json", { notes }, { onError: (e) => setProblem(e.message) });
 - A damaged file is kept as `.recur-damaged` and not deleted.
 - Recur knows a file is damaged because it cannot be read as JSON. If letters inside a text change while the JSON is still valid, Recur does not notice.
 
+## Encrypting the files
+
+Files are ordinary text unless you ask for something else. With `encryptFiles` in `recur.json`, what `saveData` and `writeText` save is encrypted with a key that Windows keeps for each user. Your code stays the same.
+
+```json
+{ "id": "my-notes", "permissions": ["files:read", "files:write"], "encryptFiles": true }
+```
+
+- **It protects** a copy of the folder: a backup, a synced folder, or a disk taken out of the computer.
+- **It does not protect** from other programs that the same user runs. They can ask Windows to open the files too, so still do not store passwords.
+- **Windows only.** On Linux and macOS, `recur build` stops with an error, and in `recur dev` saving fails with `cannot_encrypt`. Nothing is ever saved unencrypted by mistake.
+- Files saved before you turned it on still open. Each one is encrypted the next time it is saved. If you turn it off again, encrypted files still open too.
+- The files open only for the same user on the same Windows. Copied to another computer, after Windows is installed again, or after an administrator resets a forgotten password, they give `damaged`. If people need to move their data, let them [save a copy](picked-files.md) from inside the app.
+- Not encrypted: file names, pictures kept with [`keepImage`](images.md), and files that the user picks.
+
 ## When the data changes in a new version of your app
 
 A file from the old version gives you `mismatch`, and the file is left alone. Try loading it with the old type, then convert it.

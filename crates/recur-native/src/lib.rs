@@ -15,6 +15,7 @@ pub mod open;
 mod picks;
 #[cfg(feature = "pictures")]
 pub mod pictures;
+mod seal;
 #[cfg(feature = "update")]
 pub mod update;
 pub mod zone;
@@ -77,6 +78,7 @@ impl Failure {
             "in_use" => "This app is open in another window, so this window cannot save",
             "busy" => "Too much is still waiting to be done. Try again",
             "cancelled" => "Cancelled",
+            "cannot_encrypt" => "The data could not be encrypted, so it was not saved",
             "unavailable" => "The app's data folder cannot be opened",
             "crashed" => "This task stopped because of an error in its code",
             "closing" => "The app is closing",

@@ -31,6 +31,8 @@ pub struct App {
     pub file_limit: usize,
     /// Most bytes in one answer from the network.
     pub network_limit: usize,
+    /// Encrypt the app's own files.
+    pub encrypt_files: bool,
     /// The app draws its own title bar.
     pub own_bar: bool,
     /// How the app finds newer versions of itself.

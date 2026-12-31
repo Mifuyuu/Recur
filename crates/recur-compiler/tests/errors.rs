@@ -370,6 +370,7 @@ fn wrong_settings_are_refused() {
         ("{\"id\":\"con\"}", "The id in recur.json"),
         ("{\"id\":5}", "The id in recur.json"),
         ("{\"fileLimit\":100000}", "The value of fileLimit"),
+        ("{\"encryptFiles\":\"yes\"}", "The value of encryptFiles"),
     ] {
         let r = run_native(json, app, None);
         assert!(r.errors.iter().any(|e| e.1.contains(words)), "{json}: {:?}", r.errors);

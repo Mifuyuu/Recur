@@ -185,7 +185,7 @@ The folder contains `files` (data), `logs` (problem reports) and `lock`.
 
 **Deleting the data:** close the app and delete the whole folder, or tick the option to delete data when you uninstall. If you do not tick it, the data stays.
 
-Data is stored as plain text and is not encrypted. Other programs running under your account can read it, so do not store passwords in it.
+Data is stored as plain text, unless the app turns on [`encryptFiles`](docs/guide/files.md#encrypting-the-files) (Windows only). Either way, other programs running under your account can read it, so do not store passwords in it.
 
 ## Documentation
 

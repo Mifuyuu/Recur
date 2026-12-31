@@ -396,7 +396,11 @@ fn write_bytes(path: &Path, bytes: &[u8]) {
 
 fn build(o: &Options) -> PathBuf {
     let name = app_name(&o.dir);
-    let made = program(o, &compile(&o.dir), &name);
+    let app = compile(&o.dir);
+    if app.config.encrypt_files && !o.windows() {
+        fail("encryptFiles works only in programs for Windows so far. Take it out of recur.json to build for this system. Files are then saved without encryption");
+    }
+    let made = program(o, &app, &name);
     let file = if o.windows() { format!("{name}.exe") } else { name };
     let out = place(&made, o.out.clone().unwrap_or_else(|| o.dir.join("dist").join(&file)));
     if let (true, Some(s)) = (o.windows(), &o.sign) {

@@ -11,7 +11,7 @@ fn folder() -> PathBuf {
 }
 fn engine(permissions: &'static [&'static str]) -> (Engine, PathBuf) {
     let d = folder();
-    (Engine::new(Setup { id: "test-app", permissions, limit: 1 << 20, net_limit: 1 << 20, data: Some(d.clone()) }), d)
+    (Engine::new(Setup { id: "test-app", permissions, limit: 1 << 20, net_limit: 1 << 20, encrypt: false, data: Some(d.clone()) }), d)
 }
 fn any<T: Send + 'static>(v: T) -> Box<dyn std::any::Any + Send> {
     Box::new(v)
@@ -94,7 +94,7 @@ fn each_right_allows_only_its_own() {
 #[test]
 fn an_app_without_a_proper_id_has_no_folder() {
     for id in ["", "..", "../x", "a/b", "C:x", "con", "Todo", "a..b", "ab", "todo ", "/tmp"] {
-        let e = Engine::new(Setup { id, permissions: ALL, limit: 100, net_limit: 100, data: Some(folder()) });
+        let e = Engine::new(Setup { id, permissions: ALL, limit: 100, net_limit: 100, encrypt: false, data: Some(folder()) });
         assert_eq!(code(&e, e.file(write("a", "x"))), "unavailable", "{id:?}");
     }
 }

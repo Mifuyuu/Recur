@@ -19,7 +19,7 @@ impl Place {
         Place(p)
     }
     fn open(&self) -> Files {
-        Files::new(self.0.join("app"), LIMIT, true)
+        Files::new(self.0.join("app"), LIMIT, true, false)
     }
     fn own(&self, n: &str) -> PathBuf {
         self.0.join("app/files").join(n)
@@ -255,7 +255,7 @@ fn number(t: &str) -> u64 {
 #[ignore]
 fn child_that_saves() {
     let Some(dir) = std::env::var_os("RECUR_CHILD") else { return };
-    let mut f = Files::new(PathBuf::from(dir), LIMIT, true);
+    let mut f = Files::new(PathBuf::from(dir), LIMIT, true, false);
     let mut n = json(&mut f, "d.json").map_or(0, |t| number(&t.0));
     println!("ready");
     loop {
@@ -287,7 +287,7 @@ fn killed_in_the_middle_of_saving() {
         c.wait().unwrap();
         let said = out.lines().filter_map(|l| l.strip_prefix("saved ")).filter_map(|n| n.parse::<u64>().ok()).max().unwrap_or(last);
         half += Path::new(&format!("{}.recur-tmp", base.join("files/d.json").display())).exists() as u32;
-        let mut f = Files::new(base.clone(), LIMIT, true);
+        let mut f = Files::new(base.clone(), LIMIT, true, false);
         match json(&mut f, "d.json") {
             Ok((t, info)) => {
                 let n = number(&t);
@@ -303,6 +303,47 @@ fn killed_in_the_middle_of_saving() {
     assert!(last > 20, "the child hardly saved anything: {last}");
 }
 
+#[cfg(windows)]
+#[test]
+fn encrypted_files_leave_nothing_to_read() {
+    let p = Place::new();
+    let locked = || Files::new(p.0.join("app"), LIMIT, true, true);
+    let readable = || fs::read_dir(p.own("")).unwrap().filter(|e| {
+        let b = fs::read(e.as_ref().unwrap().path()).unwrap();
+        b.windows(6).any(|w| w == b"secret")
+    }).count();
+    // Saved before the app encrypted anything: still opens, and no copy of it stays.
+    p.open().write("d.json", "[\"secret 1\"]", true).unwrap();
+    assert_eq!(readable(), 1);
+    assert_eq!(json(&mut locked(), "d.json").unwrap().0, "[\"secret 1\"]");
+    locked().write("d.json", "[\"secret 2\"]", true).unwrap();
+    assert_eq!(readable(), 0);
+    assert_eq!(json(&mut locked(), "d.json").unwrap(), ("[\"secret 2\"]".into(), Info::default()));
+    // One changed byte: the version before is used, as for every other damaged file.
+    let mut b = fs::read(p.own("d.json")).unwrap();
+    *b.last_mut().unwrap() ^= 1;
+    fs::write(p.own("d.json"), &b).unwrap();
+    assert_eq!(json(&mut locked(), "d.json").unwrap(), ("[\"secret 1\"]".into(), Info { recovered: true, read_only: false }));
+    // The limit is that of the text, and an app that no longer encrypts can still read.
+    let full = "x".repeat(LIMIT);
+    locked().write("full", &full, false).unwrap();
+    assert_eq!(text(&mut p.open(), "full").unwrap().0, full);
+    assert_eq!(code(locked().write("full", &(full + "x"), false)), "too_large");
+    locked().write("empty", "", false).unwrap();
+    assert_eq!(text(&mut locked(), "empty").unwrap().0, "");
+    p.untouched();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn nothing_is_saved_where_it_cannot_be_encrypted() {
+    let p = Place::new();
+    p.open().write("d", "before", false).unwrap();
+    assert_eq!(code(Files::new(p.0.join("app"), LIMIT, true, true).write("d", "secret", false)), "cannot_encrypt");
+    assert_eq!(text(&mut p.open(), "d").unwrap().0, "before");
+    assert_eq!(fs::read_dir(p.own("")).unwrap().count(), 1);
+}
+
 /// Needs a disk of about 256 KB: `RECUR_SMALL_DISK=<folder> cargo test -p recur-native -- --ignored full`.
 #[test]
 #[ignore]
@@ -310,7 +351,7 @@ fn a_full_disk_costs_nothing() {
     let Some(d) = std::env::var_os("RECUR_SMALL_DISK") else { panic!("set RECUR_SMALL_DISK") };
     let base = PathBuf::from(d).join("app");
     let _ = fs::remove_dir_all(&base);
-    let mut f = Files::new(base.clone(), 16 * LIMIT, true);
+    let mut f = Files::new(base.clone(), 16 * LIMIT, true, false);
     f.write("d.json", "[1]", true).unwrap();
     f.write("d.json", "[2]", true).unwrap();
     let big = format!("[\"{}\"]", "x".repeat(4 * LIMIT));

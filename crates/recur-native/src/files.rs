@@ -2,7 +2,7 @@
 //! the version before is kept, so that a crash, a full disk or a damaged file never costs everything.
 use crate::json::{self, Bad};
 use crate::name::{self, OWN};
-use crate::Failure;
+use crate::{seal, Failure};
 use std::any::Any;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -36,6 +36,8 @@ pub struct Files {
     /// Most bytes in one file.
     limit: usize,
     writes: bool,
+    /// Encrypt what is saved. Reading understands both kinds, whatever this says.
+    encrypt: bool,
     lock: Lock,
     /// What happened that the log should know about.
     pub(crate) notes: Vec<String>,
@@ -144,14 +146,15 @@ pub(crate) fn patiently(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::
 }
 
 enum Slurp {
-    Text(String),
+    /// The text, and whether the file is encrypted.
+    Text(String, bool),
     Gone,
     Damaged,
 }
 
 impl Files {
-    pub fn new(base: PathBuf, limit: usize, writes: bool) -> Files {
-        Files { base, limit, writes, lock: Lock::NotTried, notes: Vec::new() }
+    pub fn new(base: PathBuf, limit: usize, writes: bool, encrypt: bool) -> Files {
+        Files { base, limit, writes, encrypt, lock: Lock::NotTried, notes: Vec::new() }
     }
     fn root(&self) -> PathBuf {
         self.base.join("files")
@@ -219,12 +222,18 @@ impl Files {
         if !m.is_file() {
             return Err(Failure::known("bad_name").detail("not a file"));
         }
-        if m.len() > self.limit as u64 {
+        let most = (self.limit + seal::EXTRA) as u64;
+        if m.len() > most {
             return Err(Failure::known("too_large"));
         }
         let mut b = Vec::with_capacity(m.len() as usize + 1);
         // It may grow while we read.
-        f.take(self.limit as u64 + 1).read_to_end(&mut b)?;
+        f.take(most + 1).read_to_end(&mut b)?;
+        let sealed = seal::is_sealed(&b);
+        if sealed {
+            let Some(text) = seal::open(&b) else { return Ok(Slurp::Damaged) };
+            b = text;
+        }
         if b.len() > self.limit {
             return Err(Failure::known("too_large"));
         }
@@ -232,7 +241,7 @@ impl Files {
         if !b.is_empty() && b.iter().all(|&b| b == 0) {
             return Ok(Slurp::Damaged);
         }
-        Ok(String::from_utf8(b).map_or(Slurp::Damaged, Slurp::Text))
+        Ok(String::from_utf8(b).map_or(Slurp::Damaged, |t| Slurp::Text(t, sealed)))
     }
 
     /// Reads a file, or the version before it if the file is damaged.
@@ -245,7 +254,7 @@ impl Files {
             Ok(match self.slurp(path)? {
                 Slurp::Gone => None,
                 Slurp::Damaged => Some(Err(())),
-                Slurp::Text(t) => match parse(t) {
+                Slurp::Text(t, _) => match parse(t) {
                     Ok(v) => Some(Ok(v)),
                     Err(Bad::Syntax) => Some(Err(())),
                     Err(Bad::Shape(s)) => return Err(Failure::known("mismatch").detail(s)),
@@ -360,7 +369,8 @@ impl Files {
             return Err(Failure::known("in_use"));
         }
         let main = self.place(name, true)?;
-        self.write_new(&tmp(&main), text.as_bytes())?;
+        let sealed = if self.encrypt { Some(seal::seal(text)?) } else { None };
+        self.write_new(&tmp(&main), sealed.as_deref().unwrap_or(text.as_bytes()))?;
         let r = self.swap(&main, data);
         if r.is_err() {
             let _ = fs::remove_file(tmp(&main));
@@ -369,16 +379,24 @@ impl Files {
     }
 
     fn swap(&mut self, main: &Path, data: bool) -> Result<(), Failure> {
-        let good = match self.slurp(main) {
+        let now = self.slurp(main);
+        let good = match &now {
             Ok(Slurp::Gone) => None,
             Ok(Slurp::Damaged) => Some(false),
-            Ok(Slurp::Text(t)) => Some(!data || json::check(&t).is_ok()),
+            Ok(Slurp::Text(t, _)) => Some(!data || json::check(t).is_ok()),
             // Cannot tell, so treat it as worth keeping.
             Err(_) => Some(true),
         };
         let aside = match good {
             None => None,
-            Some(true) => Some(old(main)),
+            Some(true) => match now {
+                // From before the app encrypted its files. It must not stay readable beside the new one.
+                Ok(Slurp::Text(t, false)) if self.encrypt => {
+                    self.write_new(&old(main), &seal::seal(&t)?)?;
+                    None
+                }
+                _ => Some(old(main)),
+            },
             Some(false) => {
                 self.notes.push("a damaged file was set aside while saving".into());
                 Some(damaged(main))

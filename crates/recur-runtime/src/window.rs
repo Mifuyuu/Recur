@@ -339,7 +339,7 @@ impl Shell {
             // The old one has to be gone before the new one starts.
             static NOTHING: App = App {
                 title: "", width: 1.0, height: 1.0, sheet: &crate::style::Sheet { rules: &[], class_names: &[], outer_states: 0, has_structural: false, media: &[], scheme: 0 }, fonts: &[], images: &[], drawings: &[],
-                image_memory: 0, root: |_| {}, id: "", permissions: &[], file_limit: 0, network_limit: 0, own_bar: false, update: None,
+                image_memory: 0, root: |_| {}, id: "", permissions: &[], file_limit: 0, network_limit: 0, encrypt_files: false, own_bar: false, update: None,
             };
             r.session = again(&NOTHING);
             if (app.width, app.height) != (self.app.width, self.app.height) {

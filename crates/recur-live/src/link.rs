@@ -217,7 +217,7 @@ impl Builder {
         self.functions = functions;
 
         let c = &output.config;
-        let settings = format!("{:?}", (&c.title, c.width, c.height, c.image_memory, &c.id, &c.permissions, c.file_limit, c.network_limit, &c.update, &c.version));
+        let settings = format!("{:?}", (&c.title, c.width, c.height, c.image_memory, &c.id, &c.permissions, c.file_limit, c.network_limit, c.encrypt_files, &c.update, &c.version));
         let permissions: Vec<&'static str> = c.permissions.iter().map(|p| intern(p)).collect();
         let list = |v: &[String]| -> &'static [&'static str] { Vec::leak(v.iter().map(|s| intern(s)).collect()) };
         // The id is the real one: that is what updates are made for.
@@ -225,7 +225,7 @@ impl Builder {
         let app: &'static App = Box::leak(Box::new(App {
             title: intern(&c.title), width: c.width, height: c.height, sheet, fonts: Vec::leak(fonts), images: Vec::leak(images), drawings: Vec::leak(drawn),
             image_memory: (c.image_memory * 1048576.0) as usize, root, id: if self.apart && !c.id.is_empty() { intern(&format!("{}.dev", c.id)) } else { intern(&c.id) }, permissions: Vec::leak(permissions),
-            file_limit: (c.file_limit * 1048576.0) as usize, network_limit: (c.network_limit * 1048576.0) as usize, own_bar: c.own_bar, update,
+            file_limit: (c.file_limit * 1048576.0) as usize, network_limit: (c.network_limit * 1048576.0) as usize, encrypt_files: c.encrypt_files, own_bar: c.own_bar, update,
         }));
         let code_changed = std::mem::replace(&mut self.code, hash(&all)) != hash(&all);
         let start_over = std::mem::replace(&mut self.settings, settings.clone()) != settings;

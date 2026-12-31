@@ -71,7 +71,7 @@ fn wine() -> bool {
 }
 fn engine(origins: &[&str]) -> Engine {
     let list: Vec<&'static str> = origins.iter().map(|o| &*format!("network:{o}").leak()).collect();
-    Engine::new(Setup { id: "", permissions: list.leak(), limit: 1 << 20, net_limit: 100_000, data: None })
+    Engine::new(Setup { id: "", permissions: list.leak(), limit: 1 << 20, net_limit: 100_000, encrypt: false, data: None })
 }
 fn get(to: impl Into<String>) -> Request {
     Request { method: "GET", address: to.into(), headers: Vec::new(), body: None, time: Duration::from_secs(20) }

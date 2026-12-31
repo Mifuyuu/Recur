@@ -329,6 +329,8 @@ pub struct Setup<'a> {
     pub limit: usize,
     /// Most bytes in one answer from the network.
     pub net_limit: usize,
+    /// Encrypt the app's own files.
+    pub encrypt: bool,
     /// Instead of the system's folder for data, for tests.
     pub data: Option<PathBuf>,
 }
@@ -373,7 +375,7 @@ impl Engine {
                 shelf: Mutex::default(),
                 #[cfg(feature = "update")]
                 base: base.clone(),
-                files: Mutex::new(base.map(|b| Files::new(b, s.limit, writes))),
+                files: Mutex::new(base.map(|b| Files::new(b, s.limit, writes, s.encrypt))),
                 limit: s.limit,
                 #[cfg(feature = "network")]
                 net_limit: s.net_limit,

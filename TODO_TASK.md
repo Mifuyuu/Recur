@@ -21,3 +21,12 @@ How to use it is in [the guide](docs/guide/tailwind.md), with the classes that d
   - เพิ่ม class ของ Tailwind ที่คนใช้บ่อยแต่ยังใช้ไม่ได้
 
 Not planned: using shadcn/ui as it is. It needs npm packages made for browsers, such as Radix. `recur/ui` keeps names close to it instead, so that people find their way.
+
+## Encrypted files
+
+`encryptFiles` works on Windows. How it behaves is in [the guide](docs/guide/files.md#encrypting-the-files).
+
+- [ ] **macOS and Linux**, with the Keychain and the Secret Service. Has to be tried on a real Mac: an app without a paid signature may ask for permission after every new version.
+  - เข้ารหัสไฟล์ของแอปบน macOS และ Linux
+- [ ] **Pictures** kept with `keepImage`.
+  - เข้ารหัสรูปที่แอปเก็บไว้ด้วย

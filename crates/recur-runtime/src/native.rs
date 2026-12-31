@@ -100,7 +100,7 @@ pub struct Natives {
 }
 impl Natives {
     pub fn new(app: &App, data: Option<PathBuf>) -> Natives {
-        Natives { engine: Engine::new(Setup { id: app.id, permissions: app.permissions, limit: app.file_limit, net_limit: app.network_limit, data }), waiting: HashMap::new(), #[cfg(feature = "update")] update: app.update, owner: 0 }
+        Natives { engine: Engine::new(Setup { id: app.id, permissions: app.permissions, limit: app.file_limit, net_limit: app.network_limit, encrypt: app.encrypt_files, data }), waiting: HashMap::new(), #[cfg(feature = "update")] update: app.update, owner: 0 }
     }
 }
 

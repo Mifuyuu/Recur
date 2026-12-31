@@ -9,12 +9,13 @@
 | `denied` | The app did not ask for this permission |
 | `not_found` | There is no such file |
 | `bad_name` | The file name is not allowed |
-| `damaged` | The file is damaged, and there is no usable earlier version |
+| `damaged` | The file is damaged, and there is no usable earlier version. Also an encrypted file from another user or computer |
 | `mismatch` | The data does not match the type you gave |
 | `too_large`, `too_deep` | Larger or more deeply nested than the limit |
 | `too_many` | More files were picked, or are in the picked folder, than the limit |
 | `disk_full` | The disk is full |
 | `in_use` | The app is open in another window |
+| `cannot_encrypt` | The app uses [`encryptFiles`](../guide/files.md#encrypting-the-files), and this system cannot do it. Nothing was saved |
 | `busy` | The queue is full |
 | `cancelled` | It was cancelled |
 | `crashed` | The command's code panicked |

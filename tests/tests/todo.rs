@@ -248,6 +248,24 @@ fn two_windows_do_not_undo_each_other() {
 }
 
 #[test]
+fn an_app_that_encrypts_never_saves_plain_text() {
+    let d = folder();
+    let locked = recur_runtime::App { encrypt_files: true, ..todo::APP };
+    let mut a = open_in(&locked, &d);
+    add(&mut a, "private words");
+    a.wait_native(5000);
+    if cfg!(windows) {
+        let saved = std::fs::read(file(&d, "todos.json")).unwrap();
+        assert!(!saved.windows(7).any(|w| w == b"private"));
+        a.close();
+        expect(&open_in(&locked, &d), &["private words"]);
+    } else {
+        expect(&a, &["ยังไม่ได้บันทึก: The data could not be encrypted, so it was not saved"]);
+        assert!(!file(&d, "todos.json").exists());
+    }
+}
+
+#[test]
 fn a_todo_app_without_rights_says_so() {
     let bare = recur_runtime::App { permissions: &[], ..todo::APP };
     expect(&open(&bare), &["เปิดรายการที่บันทึกไว้ไม่ได้: This app does not have permission to do this"]);
