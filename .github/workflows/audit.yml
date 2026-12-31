@@ -1,0 +1,21 @@
+name: Audit
+on:
+  # Holes are found in libraries that did not change, so ask every Monday too.
+  schedule:
+    - cron: "0 3 * * 1"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  pull_request:
+    paths: [Cargo.lock]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Fails for known holes. Libraries that nobody looks after any more are only named.
+      - run: cargo install cargo-audit --locked && cargo audit
