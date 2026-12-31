@@ -1,34 +1,32 @@
-// The sides of the slabs: streaks of light that lean like the leg of the R, and like the background.
-const [WIDE, HIGH, LEAN] = [340, 150, 0.6];
+// The sides of the slabs: light that leans like the leg of the R, made of soft waves like the background (Beams.tsx).
+const [WIDE, LEAN, STOPS] = [390, 0.6, 260];
 
 let seed = 11;
-const random = (from: number, to: number) => from + (to - from) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
-/** How many, how wide, how strong, and in which colours. The later ones are on top. */
-const KINDS: [number, [number, number], [number, number], string[]][] = [
-  [9, [22, 52], [0.35, 0.75], ["low", "mid"]],
-  [16, [5, 13], [0.3, 0.8], ["mid", "low", "high"]],
-  [46, [0.6, 2.4], [0.35, 1], ["high", "mid", "high", "low"]],
-];
-const streaks = KINDS.flatMap(([many, wide, strong, colours]) =>
-  Array.from({ length: many }, (_, i) => {
-    const [w, long] = [random(...wide), random(55, HIGH)];
-    const [x, y] = [((i + random(0, 1)) / many) * WIDE, random(0, HIGH)];
-    const paint = `fill="url(#${colours[i % colours.length]})" opacity="${random(...strong).toFixed(2)}"`;
-    // What sticks out on the right or below comes in again on the other side.
-    const at = (left: number, top: number) => `M${left.toFixed(1)} ${top.toFixed(1)}h${w.toFixed(1)}l${(LEAN * long).toFixed(1)} ${long.toFixed(1)}h${(-w).toFixed(1)}z`;
-    const row = (top: number) => `<path d="${at(x, top)}${x + w + LEAN * long > WIDE ? at(x - WIDE, top) : ""}" ${paint}/>`;
-    return row(y) + (y + long > HIGH ? row(y - HIGH) : "");
-  }),
-).join("");
-const fade = (id: string, colour: string) =>
-  `<linearGradient id="${id}" x2="0" y2="1"><stop offset="0" stop-color="${colour}" stop-opacity="0"/><stop offset=".45" stop-color="${colour}"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></linearGradient>`;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+/** How far apart the waves are, and how strong. They end as they begin, so that the light can go on and on. */
+const waves = [[60, 0.46], [21, 0.26], [8, 0.16], [3, 0.12]].map(([step, strong]) => {
+  const at = Array.from({ length: Math.round(WIDE / step) }, random);
+  return (x: number) => {
+    const i = Math.floor(x * at.length);
+    const f = x * at.length - i;
+    return strong * (at[i % at.length] + (at[(i + 1) % at.length] - at[i % at.length]) * f * f * (3 - 2 * f));
+  };
+});
+const COLOURS = [[15, 34, 138], [33, 78, 234], [118, 157, 255], [228, 236, 255]];
+const stops = Array.from({ length: STOPS + 1 }, (_, i) => {
+  const light = Math.min(1, Math.max(0, (waves.reduce((sum, wave) => sum + wave(i / STOPS), 0) - 0.29) / 0.52)) * 2.999;
+  const [from, to] = [COLOURS[Math.floor(light)], COLOURS[Math.floor(light) + 1]];
+  return `<stop offset="${(i / STOPS).toFixed(4)}" stop-color="rgb(${from.map((c, k) => Math.round(c + (to[k] - c) * (light % 1)))})"/>`;
+}).join("");
+const across = WIDE / (1 + LEAN * LEAN);
 
-/** For `<defs>`: `side` and then `light` fill a side, and `rim` is the line around the top. */
+/** For `<defs>`. The three of SIDES fill a side, one on the other, and `rim` is the line around the top. */
 export const LIGHT =
-  '<linearGradient id="side"><stop offset="0" stop-color="#2f5cf0"/><stop offset=".5" stop-color="#2148d2"/><stop offset="1" stop-color="#0f2580"/></linearGradient>' +
-  '<linearGradient id="rim"><stop offset="0" stop-color="#4d79ff"/><stop offset=".18" stop-color="#e6edff"/><stop offset=".42" stop-color="#5a82ff"/><stop offset=".7" stop-color="#2f55d8"/><stop offset=".86" stop-color="#b9ccff"/><stop offset="1" stop-color="#4d79ff"/></linearGradient>' +
-  fade("low", "#0a1a66") + fade("mid", "#5f8bff") + fade("high", "#dbe6ff") +
-  `<pattern id="light" patternUnits="userSpaceOnUse" width="${WIDE}" height="${HIGH}">${streaks}</pattern>`;
+  `<linearGradient id="streaks" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${across}" y2="${-LEAN * across}" spreadMethod="repeat">${stops}</linearGradient>` +
+  '<radialGradient id="shine" cx=".4" cy=".68" r=".34"><stop offset="0" stop-color="#7fa6ff" stop-opacity=".7"/><stop offset=".5" stop-color="#5a88ff" stop-opacity=".35"/><stop offset="1" stop-color="#4d79ff" stop-opacity="0"/></radialGradient>' +
+  '<linearGradient id="shade"><stop offset="0" stop-color="#1b3fd0" stop-opacity=".55"/><stop offset=".25" stop-color="#1b3fd0" stop-opacity="0"/><stop offset=".6" stop-color="#0a1660" stop-opacity="0"/><stop offset="1" stop-color="#0a1660" stop-opacity=".8"/></linearGradient>' +
+  '<linearGradient id="rim" x2="1" y2="1"><stop offset="0" stop-color="#5f86ff"/><stop offset=".14" stop-color="#dfe8ff"/><stop offset=".34" stop-color="#3a62ee"/><stop offset=".56" stop-color="#2f55dc"/><stop offset=".72" stop-color="#c6d5ff"/><stop offset=".88" stop-color="#3a62ee"/><stop offset="1" stop-color="#5f86ff"/></linearGradient>';
+export const SIDES = ["streaks", "shine", "shade"];
 
 /** The outline of what is below a square with round corners that lies at `x`, `y` and is `high` thick. */
 export function side(x: number, y: number, size: number, high: number) {

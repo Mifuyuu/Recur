@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { BEAT, LIGHT, MARKS, beat, side } from "./light";
+import { BEAT, LIGHT, MARKS, SIDES, beat, side } from "./light";
 
 // The two parts of docs/brand/icon.svg, on a square of 100.
 export const LEG = "M0 0H64A33 33 0 0 1 77.74 63L100 100H64L28 40H0Z";
@@ -14,10 +14,11 @@ const Square = ({ size, ...rest }: { size: number; fill: string; stroke?: string
 function Slab({ x, y, size, height }: { x: number; y: number; size: number; height: number }) {
   return (
     <>
-      <path d={side(x, y, size, height)} fill="url(#side)" />
-      <path d={side(x, y, size, height)} fill="url(#light)" />
+      {SIDES.map((fill) => (
+        <path d={side(x, y, size, height)} fill={`url(#${fill})`} key={fill} />
+      ))}
       <Flat x={x} y={y}>
-        <Square size={size} fill="#0d1530" stroke="url(#rim)" strokeWidth={1.8} />
+        <Square size={size} fill="#0d1530" stroke="url(#rim)" strokeWidth={1.3} />
       </Flat>
     </>
   );
